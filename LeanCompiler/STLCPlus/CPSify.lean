@@ -258,6 +258,8 @@ theorem splice_correct :
       e1)
       (e2 := e2) (k := k)
 
+abbrev CVar (t : Ty) : Type := PType.denote (cpsType t)
+
 class CpsTermCorrectness : Prop where
   correct :
     ∀ [TermParametricity] {t : Ty} (E : TermClosed t) (k : PType.denote (cpsType t) → Bool),
@@ -265,12 +267,413 @@ class CpsTermCorrectness : Prop where
         PTermClosed.denote (CpsTerm E) k = k r ∧
         LR t (TermClosed.denote E) r
 
+theorem cpsTerm_correct_of_equiv [TermParametricity] [CpsTermCorrectness] :
+    ∀ {t : Ty} {G : Source.Ctxt Ty.denote CVar}
+      {e1 : Term Ty.denote t} {e2 : Term CVar t},
+      TermEquiv (var1 := Ty.denote) (var2 := CVar) G e1 e2 →
+      (∀ {t : Ty} {v1 : Ty.denote t} {v2 : CVar t},
+        Source.mkPair v1 v2 ∈ G → LR t v1 v2) →
+      ∀ k, ∃ r,
+        PTerm.denote (cpsTerm (var := PType.denote) e2) k = k r ∧
+        LR t (Term.denote e1) r := by
+  intro t G e1 e2 hEq
+  induction hEq
+  case var G' t' v1 v2 hMem =>
+    intro hRel k
+    refine ⟨v2, ?_, ?_⟩
+    · simp [cpsTerm]
+    · exact hRel hMem
+  case tru G' =>
+    intro hRel k
+    refine ⟨true, ?_, ?_⟩
+    · simp [cpsTerm]
+    · simp [LR]
+  case fals G' =>
+    intro hRel k
+    refine ⟨false, ?_, ?_⟩
+    · simp [cpsTerm]
+    · simp [LR]
+  case app G' t1 t2 f1 x1 f2 x2 hEqf hEqx ihf ihx =>
+    intro hRel k
+    let kf : PType.denote (cpsType (t1 ==> t2)) → Bool :=
+      fun f => PTerm.denote (cpsTerm (var := PType.denote) x2) (fun x => f (x, fun r => k r))
+    rcases ihf hRel kf with ⟨rf, hrf, hLRf⟩
+    rcases ihx hRel (fun x => rf (x, fun r => k r)) with ⟨rx, hrx, hLRx⟩
+    rcases hLRf (Term.denote x1) rx hLRx (fun r => k r) with ⟨r, hrfRun, hLR⟩
+    refine ⟨r, ?_, hLR⟩
+    calc
+      PTerm.denote (cpsTerm (var := PType.denote) (.app f2 x2)) k
+          = PTerm.denote (cpsTerm (var := PType.denote) f2)
+              (fun f => PTerm.denote (cpsTerm (var := PType.denote) x2) (fun x => f (x, fun r => k r))) := by
+                simp [cpsTerm, splice_correct]
+      _ = PTerm.denote (cpsTerm (var := PType.denote) x2) (fun x => rf (x, fun r => k r)) := by
+            simpa [kf] using hrf
+      _ = rf (rx, fun r => k r) := by
+            simpa using hrx
+      _ = k r := hrfRun
+  case abs G' t1 t2 f1 f2 hEqBody ihBody =>
+    intro hRel k
+    let rf : PType.denote (cpsType (t1 ==> t2)) :=
+      fun p => PTerm.denote (cpsTerm (var := PType.denote) (f2 p.1)) (fun r => p.2 r)
+    refine ⟨rf, ?_, ?_⟩
+    · simp [cpsTerm, splice_correct, rf]
+    · intro x1 x2 hLRx k2
+      have hRel' :
+          ∀ {t : Ty} {v1 : Ty.denote t} {v2 : CVar t},
+            Source.mkPair v1 v2 ∈ (Source.mkPair x1 x2 :: G') → LR t v1 v2 := by
+        intro t v1 v2 hIn
+        rcases List.mem_cons.mp hIn with hHead | hTail
+        · cases hHead
+          simpa using hLRx
+        · exact hRel hTail
+      rcases ihBody x1 x2 hRel' k2 with ⟨r2, hRun, hLR2⟩
+      refine ⟨r2, ?_, hLR2⟩
+      simpa [rf] using hRun
+  case unitIntro G' =>
+    intro hRel k
+    refine ⟨PUnit.unit, ?_, ?_⟩
+    · simp [cpsTerm]
+    · simp [LR]
+  case pair G' t1 t2 x1 y1 x2 y2 hEqx hEqy ihx ihy =>
+    intro hRel k
+    let kx : PType.denote (cpsType t1) → Bool :=
+      fun x => PTerm.denote (cpsTerm (var := PType.denote) y2) (fun y => k (x, y))
+    rcases ihx hRel kx with ⟨rx, hrx, hLRx⟩
+    let ky : PType.denote (cpsType t2) → Bool := fun y => k (rx, y)
+    rcases ihy hRel ky with ⟨ry, hry, hLRy⟩
+    refine ⟨(rx, ry), ?_, ?_⟩
+    · calc
+        PTerm.denote (cpsTerm (var := PType.denote) (.pair x2 y2)) k
+            = PTerm.denote (cpsTerm (var := PType.denote) x2)
+                (fun x => PTerm.denote (cpsTerm (var := PType.denote) y2) (fun y => k (x, y))) := by
+                    simp [cpsTerm, splice_correct]
+        _ = PTerm.denote (cpsTerm (var := PType.denote) y2) (fun y => k (rx, y)) := by
+              simpa [kx] using hrx
+        _ = k (rx, ry) := by
+              simpa [ky] using hry
+    · simpa [LR, Term.denote] using And.intro hLRx hLRy
+  case fst G' t1 t2 e1 e2 hEqe ihe =>
+    intro hRel k
+    let kx : PType.denote (cpsType (.prod t1 t2)) → Bool := fun x => k x.1
+    rcases ihe hRel kx with ⟨rp, hrp, hLRp⟩
+    have hLRp' : LR t1 (Term.denote e1).1 rp.1 ∧ LR t2 (Term.denote e1).2 rp.2 := by
+      simpa [LR] using hLRp
+    refine ⟨rp.1, ?_, ?_⟩
+    · calc
+        PTerm.denote (cpsTerm (var := PType.denote) (.fst e2)) k
+            = PTerm.denote (cpsTerm (var := PType.denote) e2) (fun x => k x.1) := by
+                simp [cpsTerm, splice_correct]
+        _ = (fun x => k x.1) rp := by
+              simpa [kx] using hrp
+        _ = k rp.1 := rfl
+    · simpa [Term.denote] using hLRp'.1
+  case snd G' t1 t2 e1 e2 hEqe ihe =>
+    intro hRel k
+    let kx : PType.denote (cpsType (.prod t1 t2)) → Bool := fun x => k x.2
+    rcases ihe hRel kx with ⟨rp, hrp, hLRp⟩
+    have hLRp' : LR t1 (Term.denote e1).1 rp.1 ∧ LR t2 (Term.denote e1).2 rp.2 := by
+      simpa [LR] using hLRp
+    refine ⟨rp.2, ?_, ?_⟩
+    · calc
+        PTerm.denote (cpsTerm (var := PType.denote) (.snd e2)) k
+            = PTerm.denote (cpsTerm (var := PType.denote) e2) (fun x => k x.2) := by
+                simp [cpsTerm, splice_correct]
+        _ = (fun x => k x.2) rp := by
+              simpa [kx] using hrp
+        _ = k rp.2 := rfl
+    · simpa [Term.denote] using hLRp'.2
+  case inl G' t1 t2 e1 e2 hEqe ihe =>
+    intro hRel k
+    let kx : PType.denote (cpsType t1) → Bool := fun x => k (Sum.inl x)
+    rcases ihe hRel kx with ⟨rx, hrx, hLRx⟩
+    refine ⟨Sum.inl rx, ?_, ?_⟩
+    · calc
+        PTerm.denote (cpsTerm (var := PType.denote) (.inl (t2 := t2) e2)) k
+            = PTerm.denote (cpsTerm (var := PType.denote) e2) (fun x => k (Sum.inl x)) := by
+                simp [cpsTerm, splice_correct]
+        _ = (fun x => k (Sum.inl x)) rx := by
+              simpa [kx] using hrx
+        _ = k (Sum.inl rx) := rfl
+    · simpa [LR, Term.denote] using hLRx
+  case inr G' t1 t2 e1 e2 hEqe ihe =>
+    intro hRel k
+    let kx : PType.denote (cpsType t2) → Bool := fun x => k (Sum.inr x)
+    rcases ihe hRel kx with ⟨rx, hrx, hLRx⟩
+    refine ⟨Sum.inr rx, ?_, ?_⟩
+    · calc
+        PTerm.denote (cpsTerm (var := PType.denote) (.inr (t1 := t1) e2)) k
+            = PTerm.denote (cpsTerm (var := PType.denote) e2) (fun x => k (Sum.inr x)) := by
+                simp [cpsTerm, splice_correct]
+        _ = (fun x => k (Sum.inr x)) rx := by
+              simpa [kx] using hrx
+        _ = k (Sum.inr rx) := rfl
+    · simpa [LR, Term.denote] using hLRx
+  case case G' t1 t2 t e1 e11 e21 e2 e12 e22 hEqe hEq11 hEq21 ihe ih11 ih21 =>
+    intro hRel k
+    let ks : PType.denote (cpsType (.sum t1 t2)) → Bool :=
+      fun s =>
+        match s with
+        | .inl y1 => PTerm.denote (cpsTerm (var := PType.denote) (e2 y1)) k
+        | .inr y2 => PTerm.denote (cpsTerm (var := PType.denote) (e22 y2)) k
+    rcases ihe hRel ks with ⟨rs, hrs, hLRs⟩
+    cases hs : Term.denote e1 with
+    | inl sx =>
+        cases hrsv : rs with
+        | inl sy =>
+            have hLRxy : LR t1 sx sy := by
+              simpa [LR, hs, hrsv] using hLRs
+            have hRel' :
+                ∀ {t' : Ty} {v1 : Ty.denote t'} {v2 : CVar t'},
+                  Source.mkPair v1 v2 ∈ (Source.mkPair sx sy :: G') → LR t' v1 v2 := by
+              intro t' v1 v2 hIn
+              rcases List.mem_cons.mp hIn with hHead | hTail
+              · cases hHead
+                simpa using hLRxy
+              · exact hRel hTail
+            rcases ih11 sx sy hRel' k with ⟨r, hRun, hLRr⟩
+            refine ⟨r, ?_, ?_⟩
+            have hCont :
+                (fun r =>
+                  PTerm.denote
+                    (PTerm.case r
+                      (fun y1 => cpsTerm (var := PType.denote) (e2 y1))
+                      (fun y2 => cpsTerm (var := PType.denote) (e22 y2)))
+                    k) = ks := by
+              funext r
+              cases r <;> rfl
+            · calc
+                PTerm.denote (cpsTerm (var := PType.denote) (.case e11 e2 e22)) k
+                    = PTerm.denote (cpsTerm (var := PType.denote) e11)
+                        (fun r =>
+                          PTerm.denote
+                            (PTerm.case r
+                              (fun y1 => cpsTerm (var := PType.denote) (e2 y1))
+                              (fun y2 => cpsTerm (var := PType.denote) (e22 y2)))
+                            k) := by
+                              simp [cpsTerm, splice_correct]
+                _ = PTerm.denote (cpsTerm (var := PType.denote) e11) ks := by
+                      exact congrArg
+                        (fun f => PTerm.denote (cpsTerm (var := PType.denote) e11) f)
+                        hCont
+                _ = (fun s =>
+                      match s with
+                      | Sum.inl y1 => PTerm.denote (cpsTerm (var := PType.denote) (e2 y1)) k
+                      | Sum.inr y2 => PTerm.denote (cpsTerm (var := PType.denote) (e22 y2)) k) rs := by
+                        simpa [ks] using hrs
+                _ = PTerm.denote (cpsTerm (var := PType.denote) (e2 sy)) k := by
+                      simp [hrsv]
+                _ = k r := hRun
+            · simpa [Term.denote, hs] using hLRr
+        | inr sy =>
+            have : False := by
+              have hLRs' := hLRs
+              simp [LR, hs, hrsv] at hLRs'
+            exact False.elim this
+    | inr sx =>
+        cases hrsv : rs with
+        | inl sy =>
+            have : False := by
+              have hLRs' := hLRs
+              simp [LR, hs, hrsv] at hLRs'
+            exact False.elim this
+        | inr sy =>
+            have hLRxy : LR t2 sx sy := by
+              simpa [LR, hs, hrsv] using hLRs
+            have hRel' :
+                ∀ {t' : Ty} {v1 : Ty.denote t'} {v2 : CVar t'},
+                  Source.mkPair v1 v2 ∈ (Source.mkPair sx sy :: G') → LR t' v1 v2 := by
+              intro t' v1 v2 hIn
+              rcases List.mem_cons.mp hIn with hHead | hTail
+              · cases hHead
+                simpa using hLRxy
+              · exact hRel hTail
+            rcases ih21 sx sy hRel' k with ⟨r, hRun, hLRr⟩
+            refine ⟨r, ?_, ?_⟩
+            have hCont :
+                (fun r =>
+                  PTerm.denote
+                    (PTerm.case r
+                      (fun y1 => cpsTerm (var := PType.denote) (e2 y1))
+                      (fun y2 => cpsTerm (var := PType.denote) (e22 y2)))
+                    k) = ks := by
+              funext r
+              cases r <;> rfl
+            · calc
+                PTerm.denote (cpsTerm (var := PType.denote) (.case e11 e2 e22)) k
+                    = PTerm.denote (cpsTerm (var := PType.denote) e11)
+                        (fun r =>
+                          PTerm.denote
+                            (PTerm.case r
+                              (fun y1 => cpsTerm (var := PType.denote) (e2 y1))
+                              (fun y2 => cpsTerm (var := PType.denote) (e22 y2)))
+                            k) := by
+                              simp [cpsTerm, splice_correct]
+                _ = PTerm.denote (cpsTerm (var := PType.denote) e11) ks := by
+                      exact congrArg
+                        (fun f => PTerm.denote (cpsTerm (var := PType.denote) e11) f)
+                        hCont
+                _ = (fun s =>
+                      match s with
+                      | Sum.inl y1 => PTerm.denote (cpsTerm (var := PType.denote) (e2 y1)) k
+                      | Sum.inr y2 => PTerm.denote (cpsTerm (var := PType.denote) (e22 y2)) k) rs := by
+                        simpa [ks] using hrs
+                _ = PTerm.denote (cpsTerm (var := PType.denote) (e22 sy)) k := by
+                      simp [hrsv]
+                _ = k r := hRun
+            · simpa [Term.denote, hs] using hLRr
+  case zero G' =>
+    intro hRel k
+    refine ⟨Nat.zero, ?_, ?_⟩
+    · simp [cpsTerm]
+    · simp [LR]
+  case succ G' e1 e2 hEqe ihe =>
+    intro hRel k
+    let kx : PType.denote (cpsType .nat) → Bool := fun x => k (Nat.succ x)
+    rcases ihe hRel kx with ⟨rx, hrx, hLRx⟩
+    refine ⟨Nat.succ rx, ?_, ?_⟩
+    · calc
+        PTerm.denote (cpsTerm (var := PType.denote) (.succ e2)) k
+            = PTerm.denote (cpsTerm (var := PType.denote) e2) (fun x => k (Nat.succ x)) := by
+                simp [cpsTerm, splice_correct]
+        _ = (fun x => k (Nat.succ x)) rx := by
+              simpa [kx] using hrx
+        _ = k (Nat.succ rx) := rfl
+    · simpa [LR, Term.denote, hLRx]
+  case natCase G' t e1 e11 e21 e2 e12 e22 hEqe hEq11 hEq21 ihe ih11 ih21 =>
+    intro hRel k
+    let ks : PType.denote (cpsType .nat) → Bool :=
+      fun n =>
+        match n with
+        | Nat.zero => PTerm.denote (cpsTerm (var := PType.denote) e2) k
+        | Nat.succ m => PTerm.denote (cpsTerm (var := PType.denote) (e22 m)) k
+    rcases ihe hRel ks with ⟨rn, hrn, hLRn⟩
+    cases hn : Term.denote e1 with
+    | zero =>
+        have hEqn : rn = Nat.zero := by
+          simpa [LR, hn] using hLRn.symm
+        rcases ih11 hRel k with ⟨r, hRun, hLRr⟩
+        refine ⟨r, ?_, ?_⟩
+        have hCont :
+            (fun n =>
+              PTerm.denote
+                (PTerm.natCase n
+                  (cpsTerm (var := PType.denote) e2)
+                  (fun y => cpsTerm (var := PType.denote) (e22 y)))
+                k) = ks := by
+          funext n
+          cases n <;> rfl
+        · calc
+            PTerm.denote (cpsTerm (var := PType.denote) (.natCase e11 e2 e22)) k
+                = PTerm.denote (cpsTerm (var := PType.denote) e11)
+                    (fun n =>
+                      PTerm.denote
+                        (PTerm.natCase n
+                          (cpsTerm (var := PType.denote) e2)
+                          (fun y => cpsTerm (var := PType.denote) (e22 y)))
+                        k) := by
+                          simp [cpsTerm, splice_correct]
+            _ = PTerm.denote (cpsTerm (var := PType.denote) e11) ks := by
+                  exact congrArg
+                    (fun f => PTerm.denote (cpsTerm (var := PType.denote) e11) f)
+                    hCont
+            _ = (fun n =>
+                  match n with
+                  | Nat.zero => PTerm.denote (cpsTerm (var := PType.denote) e2) k
+                  | Nat.succ m => PTerm.denote (cpsTerm (var := PType.denote) (e22 m)) k) rn := by
+                    simpa [ks] using hrn
+            _ = PTerm.denote (cpsTerm (var := PType.denote) e2) k := by
+                  simp [hEqn]
+            _ = k r := hRun
+        · simpa [Term.denote, hn] using hLRr
+    | succ sn =>
+        have hEqn : rn = Nat.succ sn := by
+          simpa [LR, hn] using hLRn.symm
+        rcases ih21 sn sn (by
+          intro t' v1 v2 hIn
+          rcases List.mem_cons.mp hIn with hHead | hTail
+          · cases hHead
+            simp [LR]
+          · exact hRel hTail) k with ⟨r, hRun, hLRr⟩
+        refine ⟨r, ?_, ?_⟩
+        have hCont :
+            (fun n =>
+              PTerm.denote
+                (PTerm.natCase n
+                  (cpsTerm (var := PType.denote) e2)
+                  (fun y => cpsTerm (var := PType.denote) (e22 y)))
+                k) = ks := by
+          funext n
+          cases n <;> rfl
+        · calc
+            PTerm.denote (cpsTerm (var := PType.denote) (.natCase e11 e2 e22)) k
+                = PTerm.denote (cpsTerm (var := PType.denote) e11)
+                    (fun n =>
+                      PTerm.denote
+                        (PTerm.natCase n
+                          (cpsTerm (var := PType.denote) e2)
+                          (fun y => cpsTerm (var := PType.denote) (e22 y)))
+                        k) := by
+                          simp [cpsTerm, splice_correct]
+            _ = PTerm.denote (cpsTerm (var := PType.denote) e11) ks := by
+                  exact congrArg
+                    (fun f => PTerm.denote (cpsTerm (var := PType.denote) e11) f)
+                    hCont
+            _ = (fun n =>
+                  match n with
+                  | Nat.zero => PTerm.denote (cpsTerm (var := PType.denote) e2) k
+                  | Nat.succ m => PTerm.denote (cpsTerm (var := PType.denote) (e22 m)) k) rn := by
+                    simpa [ks] using hrn
+            _ = PTerm.denote (cpsTerm (var := PType.denote) (e22 sn)) k := by
+                  simp [hEqn]
+            _ = k r := hRun
+        · simpa [Term.denote, hn] using hLRr
+  case nil G' t =>
+    intro hRel k
+    refine ⟨[], ?_, ?_⟩
+    · simp [cpsTerm]
+    · simpa [LR] using All2.nil
+  case cons G' t h1 h2 t1 t2 hEqh hEqt ihh iht =>
+    intro hRel k
+    let kh : PType.denote (cpsType t) → Bool :=
+      fun h => PTerm.denote (cpsTerm (var := PType.denote) t2) (fun tl => k (h :: tl))
+    rcases ihh hRel kh with ⟨rh, hrh, hLRh⟩
+    let kt : PType.denote (cpsType (.list t)) → Bool := fun tl => k (rh :: tl)
+    rcases iht hRel kt with ⟨rt, hrt, hLRt⟩
+    refine ⟨rh :: rt, ?_, ?_⟩
+    · calc
+        PTerm.denote (cpsTerm (var := PType.denote) (.cons h2 t2)) k
+            = PTerm.denote (cpsTerm (var := PType.denote) h2)
+                (fun h => PTerm.denote (cpsTerm (var := PType.denote) t2) (fun tl => k (h :: tl))) := by
+                    simp [cpsTerm, splice_correct]
+        _ = PTerm.denote (cpsTerm (var := PType.denote) t2) (fun tl => k (rh :: tl)) := by
+              simpa [kh] using hrh
+        _ = k (rh :: rt) := by
+              simpa [kt] using hrt
+    · simpa [LR, Term.denote] using All2.cons hLRh hLRt
+  case fold G' tst tls =>
+    intro hRel k
+    simpa [CpsTerm, TermClosed.denote]
+      using CpsTermCorrectness.correct (t := (tls ==> tst ==> tst) ==> tst ==> .list tls ==> tst)
+        (E := fun _ => Term.fold (tst := tst) (tls := tls))
+        (k := k)
+
 theorem CpsTerm_correct [TermParametricity] [CpsTermCorrectness] :
   ∀ {t : Ty} (E : TermClosed t) (k : PType.denote (cpsType t) → Bool),
     ∃ r,
       PTermClosed.denote (CpsTerm E) k = k r ∧
-      LR t (TermClosed.denote E) r :=
-  CpsTermCorrectness.correct
+      LR t (TermClosed.denote E) r := by
+  intro t E k
+  have hEq :
+      TermEquiv (var1 := Ty.denote) (var2 := CVar)
+        ([] : Source.Ctxt Ty.denote CVar) (E Ty.denote) (E CVar) :=
+    termEquivClosed (E := E) (var1 := Ty.denote) (var2 := CVar)
+  have hRelNil :
+      ∀ {t : Ty} {v1 : Ty.denote t} {v2 : CVar t},
+        Source.mkPair v1 v2 ∈ ([] : Source.Ctxt Ty.denote CVar) → LR t v1 v2 := by
+    intro t v1 v2 hIn
+    cases hIn
+  simpa [PTermClosed.denote, CpsTerm, TermClosed.denote]
+    using cpsTerm_correct_of_equiv (e1 := E Ty.denote) (e2 := E CVar) hEq hRelNil k
 
 theorem CpsTerm_correct_bool [TermParametricity] [CpsTermCorrectness] :
   ∀ (E : TermClosed .bool) (k : Bool → Bool),
