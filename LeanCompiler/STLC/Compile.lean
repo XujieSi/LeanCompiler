@@ -15,7 +15,7 @@ open LeanCompiler.STLC.CCify
 @[simp] def compileTy (t : Ty) : CType :=
   .data (cpsType t)
 
-@[simp] noncomputable def compile [PTermParametricity] {t : Ty}
+@[simp] def compile [PTermParametricity] {t : Ty}
     (E : TermClosed t) : CProgClosed (cpsType t) :=
   CcTerm (CpsTerm E)
 

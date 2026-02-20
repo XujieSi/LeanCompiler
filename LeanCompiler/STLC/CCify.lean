@@ -887,7 +887,7 @@ theorem ccTerm_correct_of_equiv :
                 x := hRhs.symm)
       hEq)
 
-@[simp] noncomputable def CcTerm [PTermParametricity] {result : PType}
+@[simp] def CcTerm [PTermParametricity] {result : PType}
     (E : PTermClosed result) : CProgClosed result :=
   fun var =>
     mapFuncs (fun f => f PUnit.unit)

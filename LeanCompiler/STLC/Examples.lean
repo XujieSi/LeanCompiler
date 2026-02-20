@@ -68,16 +68,16 @@ section Parametric
 
 variable [TermParametricity] [PTermParametricity]
 
-noncomputable def ccFals := compile fals
-noncomputable def ccTru := compile tru
-noncomputable def ccIdent := compile ident
-noncomputable def ccFalsAgain := compile falsAgain
-noncomputable def ccFirst := compile first
-noncomputable def ccSecond := compile second
-noncomputable def ccTestFirst := compile testFirst
-noncomputable def ccTestSecond := compile testSecond
-noncomputable def ccApp := compile app
-noncomputable def ccFalsAgain2 := compile falsAgain2
+def ccFals := compile fals
+def ccTru := compile tru
+def ccIdent := compile ident
+def ccFalsAgain := compile falsAgain
+def ccFirst := compile first
+def ccSecond := compile second
+def ccTestFirst := compile testFirst
+def ccTestSecond := compile testSecond
+def ccApp := compile app
+def ccFalsAgain2 := compile falsAgain2
 
 example : CProgClosed.denote ccFals (fun b => b) = false := by
   simpa [ccFals, fals] using compile_correct fals
