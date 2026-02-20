@@ -18,9 +18,12 @@ Lean 4 port scaffold of `ltamer-2026/examples/STLC` with PHOAS-style embeddings.
 - `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/STLC/CPSify.lean`
   - CPS type/term translation and logical relation (`LR`).
   - Correctness theorems currently declared as `axiom` placeholders.
+- `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/STLC/CCify.lean`
+  - Closure conversion computation pass (`CcTerm`) with environment packing/unpacking and function hoisting utilities (`splice*`, `inside`, `mapFuncs`).
+  - Uses typed de Bruijn-style reification (`NatVar`) and well-formedness witnesses (`WfTerm`, `WfPrimop`).
+  - `ptermWf` and `CcTerm_correct` are currently axioms (proof work deferred).
 - `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/STLC/Compile.lean`
-  - `compile` pipeline and `compile_correct` theorem statement/proof skeleton.
-  - Closure conversion function/correctness currently `axiom` placeholders.
+  - `compile` pipeline and `compile_correct` theorem based on `CpsTerm` and `CcTerm`.
 - `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/STLC/Examples.lean`
   - Ported STLC examples (`fals`, `tru`, `ident`, `first`, `second`, etc.), CPS artifacts, and compile-level sanity lemmas.
 
