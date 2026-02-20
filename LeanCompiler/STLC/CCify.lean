@@ -284,6 +284,17 @@ end
   | .main v => .main (f v)
   | .abs e fs => .abs e (fun x => mapFuncs f (fs x))
 
+theorem mapFuncs_correct {result : PType} {α β : Type}
+    (f : α → β)
+    (fs : CFuncs CType.denote result α)
+    (k : PType.denote result → Bool) :
+    CFuncs.denote (mapFuncs f fs) k = f (CFuncs.denote fs k) := by
+  induction fs with
+  | main v =>
+      rfl
+  | abs e fs ih =>
+      simp [mapFuncs, CFuncs.denote, ih]
+
 theorem splicePrim_correct {t t' : PType}
     (ps : CPrimops CType.denote t)
     (ps' : CType.denote (.data t) → CPrimops CType.denote t') :
@@ -508,6 +519,70 @@ theorem ctxVal_extend {envT : List PType} {G : Ctxt NatVar PType.denote}
       simp [lookup, hn, hProofEq]
     exact hLookup.trans hVal
 
+def CtxRel (envT : List PType) (env : envOf CType.denote envT)
+    (G : Ctxt PType.denote NatVar) : Prop :=
+  ∀ {t : PType} {v1 : PType.denote t} {v2 : NatVar t},
+    mkPair v1 v2 ∈ G →
+      ∃ h : Ok envT v2.idx t, lookup envT v2.idx env (t := t) h = v1
+
+theorem ctxRel_nil (env : envOf CType.denote ([] : List PType)) :
+    CtxRel [] env ([] : Ctxt PType.denote NatVar) := by
+  intro t v1 v2 hIn
+  cases hIn
+
+theorem ctxRel_extend {envT : List PType} {G : Ctxt PType.denote NatVar}
+    (env : envOf CType.denote envT)
+    (hCtx : CtxRel envT env G)
+    {t : PType} (x : PType.denote t) :
+    CtxRel (t :: envT) (x, env)
+      (mkPair (v1 := x) (v2 := (⟨envT.length⟩ : NatVar t)) :: G) := by
+  intro t' v1 v2 hIn
+  rcases List.mem_cons.mp hIn with hHead | hTail
+  · cases hHead
+    refine ⟨by unfold Ok; simp [lookupType], ?_⟩
+    simp [lookup]
+  · rcases hCtx hTail with ⟨hOk, hVal⟩
+    have hWeak : Ok (t :: envT) v2.idx t' :=
+      ok_weaken (envT := envT) (n := v2.idx) (t := t') (t' := t) hOk
+    refine ⟨hWeak, ?_⟩
+    have hn : v2.idx ≠ envT.length := by
+      intro hEqIdx
+      have hOkLen : Ok envT envT.length t' := by
+        simpa [hEqIdx] using hOk
+      have hNone : lookupType envT envT.length = none := lookupType_length_none envT
+      have hSome : lookupType envT envT.length = some t' := hOkLen
+      have : (none : Option PType) = some t' := by
+        simp [hNone] at hSome
+      cases this
+    have hTailOk : Ok envT v2.idx t' := by
+      unfold Ok at hWeak ⊢
+      simpa [hn] using hWeak
+    have hProofEq :
+        lookup envT v2.idx env (t := t') hTailOk =
+          lookup envT v2.idx env (t := t') hOk := by
+      exact lookup_proof_irrel (env := env)
+        (h1 := hTailOk)
+        (h2 := hOk)
+    have hLookup :
+        lookup (t :: envT) v2.idx (x, env) (t := t') hWeak =
+          lookup envT v2.idx env (t := t') hOk := by
+      simp [lookup, hn, hProofEq]
+    exact hLookup.trans hVal
+
+theorem ctxRel_lookup {envT : List PType} {env : envOf CType.denote envT}
+    {G : Ctxt PType.denote NatVar}
+    (hCtx : CtxRel envT env G)
+    {t : PType} {v1 : PType.denote t} {v2 : NatVar t}
+    (hMem : mkPair v1 v2 ∈ G)
+    (hOk : Ok envT v2.idx t) :
+    lookup envT v2.idx env (t := t) hOk = v1 := by
+  rcases hCtx hMem with ⟨hOk', hVal⟩
+  calc
+    lookup envT v2.idx env (t := t) hOk
+        = lookup envT v2.idx env (t := t) hOk' := by
+            exact lookup_proof_irrel (env := env) (h1 := hOk) (h2 := hOk')
+    _ = v1 := hVal
+
 theorem ctxOk_nil : CtxOk [] ([] : Ctxt NatVar UnitVar) := by
   intro t v1 v2 hIn
   cases hIn
@@ -595,13 +670,262 @@ theorem ptermWf :
     ptermEquivClosed (E := E) (var1 := NatVar) (var2 := UnitVar)
   exact wfTerm_of_equiv (envT := []) hEq ctxOk_nil
 
+theorem ccTerm_correct_of_equiv :
+    ∀ {result G} {e1 : PTerm PType.denote result} {e2 : PTerm NatVar result},
+      PTermEquiv (result := result) (var1 := PType.denote) (var2 := NatVar) G e1 e2 →
+      ∀ {envT : List PType} (env : envOf CType.denote envT) (k : PType.denote result → Bool),
+        (hWf : WfTerm envT e2) →
+        CtxRel envT env G →
+        PTerm.denote e1 k =
+          CTerm.denote (CFuncs.denote (ccTerm CType.denote result e2 envT hWf) k env) k := by
+  intro result G e1 e2 hEq
+  exact
+    (PTermEquiv.rec
+      (motive_1 := fun G e1 e2 _hEq =>
+        ∀ {envT : List PType} (env : envOf CType.denote envT) (k : PType.denote result → Bool),
+          (hWf : WfTerm envT e2) →
+          CtxRel envT env G →
+          PTerm.denote e1 k =
+            CTerm.denote (CFuncs.denote (ccTerm CType.denote result e2 envT hWf) k env) k)
+      (motive_2 := fun G {t} p1 p2 _hEq =>
+        ∀ {envT : List PType} (env : envOf CType.denote envT) (k : PType.denote result → Bool),
+          (hWf : WfPrimop envT p2) →
+          CtxRel envT env G →
+          PPrimop.denote p1 k =
+            CPrimops.denote
+              (CFuncs.denote (ccPrimop CType.denote result t p2 envT hWf) k env))
+      (halt := by
+        intro G v1 v2 hMem envT env k hWf hCtx
+        have hLookup :
+            lookup envT v2.idx env (t := result) (wfTerm_halt_inv hWf) = v1 :=
+          ctxRel_lookup (hCtx := hCtx) (hMem := hMem) (hOk := wfTerm_halt_inv hWf)
+        simp [ccTerm, hLookup])
+      (app := by
+        intro G t f1 f2 x1 x2 hMemF hMemX envT env k hWf hCtx
+        have hLookupF :
+            lookup envT f2.idx env (t := .cont t) (wfTerm_app_inv hWf).1 = f1 :=
+          ctxRel_lookup (hCtx := hCtx) (hMem := hMemF) (hOk := (wfTerm_app_inv hWf).1)
+        have hLookupX :
+            lookup envT x2.idx env (t := t) (wfTerm_app_inv hWf).2 = x1 :=
+          ctxRel_lookup (hCtx := hCtx) (hMem := hMemX) (hOk := (wfTerm_app_inv hWf).2)
+        simp [ccTerm, hLookupF, hLookupX])
+      (bind := by
+        intro G t p1 p2 e1 e2 hp he ihp ihe envT env k hWf hCtx
+        have hBind := wfTerm_bind_inv hWf
+        have hPrim :
+            PPrimop.denote p1 k =
+              CPrimops.denote
+                (CFuncs.denote (ccPrimop CType.denote result t p2 envT hBind.1) k env) :=
+          ihp env k hBind.1 hCtx
+        have hCtx' :
+            CtxRel (t :: envT) (PPrimop.denote p1 k, env)
+              (mkPair (v1 := PPrimop.denote p1 k)
+                  (v2 := (⟨envT.length⟩ : NatVar t)) :: G) :=
+          ctxRel_extend env hCtx (x := PPrimop.denote p1 k)
+        have hBody :
+            PTerm.denote (e1 (PPrimop.denote p1 k)) k =
+              CTerm.denote
+                (CFuncs.denote
+                  (ccTerm CType.denote result (e2 ⟨envT.length⟩) (t :: envT) hBind.2)
+                  k
+                  (PPrimop.denote p1 k, env))
+                k :=
+          by
+            simpa using
+              (@ihe (PPrimop.denote p1 k) (⟨envT.length⟩) (t :: envT)
+                ((PPrimop.denote p1 k, env) : envOf CType.denote (t :: envT))
+                k
+                hBind.2
+                hCtx')
+        calc
+          PTerm.denote (.bind p1 e1) k
+              = PTerm.denote (e1 (PPrimop.denote p1 k)) k := by
+                  simp
+          _ = CTerm.denote
+                (CFuncs.denote
+                  (ccTerm CType.denote result (e2 ⟨envT.length⟩) (t :: envT) hBind.2)
+                  k
+                  (PPrimop.denote p1 k, env))
+                k := hBody
+          _ = CTerm.denote
+                (CFuncs.denote (ccTerm CType.denote result (.bind p2 e2) envT hWf) k env)
+                k := by
+                  simp [ccTerm, spliceFuncs_correct, spliceTerm_correct, hPrim.symm])
+      (var := by
+        intro G t v1 v2 hMem envT env k hWf hCtx
+        have hLookup :
+            lookup envT v2.idx env (t := t) (wfPrimop_var_inv hWf) = v1 :=
+          ctxRel_lookup (hCtx := hCtx) (hMem := hMem) (hOk := wfPrimop_var_inv hWf)
+        simp [ccPrimop, hLookup])
+      (tru := by
+        intro G envT env k hWf hCtx
+        simp [ccPrimop])
+      (fals := by
+        intro G envT env k hWf hCtx
+        simp [ccPrimop])
+      (pair := by
+        intro G t1 t2 x1 x2 y1 y2 hMemX hMemY envT env k hWf hCtx
+        have hLookupX :
+            lookup envT x2.idx env (t := t1) (wfPrimop_pair_inv hWf).1 = x1 :=
+          ctxRel_lookup (hCtx := hCtx) (hMem := hMemX) (hOk := (wfPrimop_pair_inv hWf).1)
+        have hLookupY :
+            lookup envT y2.idx env (t := t2) (wfPrimop_pair_inv hWf).2 = y1 :=
+          ctxRel_lookup (hCtx := hCtx) (hMem := hMemY) (hOk := (wfPrimop_pair_inv hWf).2)
+        simp [ccPrimop, hLookupX, hLookupY])
+      (fst := by
+        intro G t1 t2 x1 x2 hMem envT env k hWf hCtx
+        have hLookup :
+            lookup envT x2.idx env (t := .prod t1 t2) (wfPrimop_fst_inv hWf) = x1 :=
+          ctxRel_lookup (hCtx := hCtx) (hMem := hMem) (hOk := wfPrimop_fst_inv hWf)
+        simp [ccPrimop, hLookup])
+      (snd := by
+        intro G t1 t2 x1 x2 hMem envT env k hWf hCtx
+        have hLookup :
+            lookup envT x2.idx env (t := .prod t1 t2) (wfPrimop_snd_inv hWf) = x1 :=
+          ctxRel_lookup (hCtx := hCtx) (hMem := hMem) (hOk := wfPrimop_snd_inv hWf)
+        simp [ccPrimop, hLookup])
+      (abs := by
+        intro G t f1 f2 hEqBody ihBody envT env k hWf hCtx
+        funext x
+        have hBody :
+            PTerm.denote (f1 x) k =
+              CTerm.denote
+                (CFuncs.denote
+                  (ccTerm CType.denote result (f2 ⟨envT.length⟩) (t :: envT) (wfPrimop_abs_inv hWf))
+                  k
+                  (x, env))
+                k := by
+          have hCtx' :
+              CtxRel (t :: envT) (x, env)
+                (mkPair (v1 := x) (v2 := (⟨envT.length⟩ : NatVar t)) :: G) :=
+            ctxRel_extend env hCtx (x := x)
+          exact
+            by
+              simpa using
+                (@ihBody x (⟨envT.length⟩) (t :: envT)
+                  ((x, env) : envOf CType.denote (t :: envT))
+                  k
+                  (wfPrimop_abs_inv hWf)
+                  hCtx')
+        have hRhs :
+            (CPrimops.denote
+              (CFuncs.denote (ccPrimop CType.denote result (.cont t) (.abs f2) envT hWf) k env))
+              x =
+              CTerm.denote
+                (CFuncs.denote
+                  (ccTerm CType.denote result (f2 ⟨envT.length⟩) (t :: envT) (wfPrimop_abs_inv hWf))
+                  k
+                  (x, env))
+                k := by
+          calc
+            (CPrimops.denote
+              (CFuncs.denote (ccPrimop CType.denote result (.cont t) (.abs f2) envT hWf) k env))
+              x
+                = CTerm.denote
+                    (unpackTerm envT (.ret (envPackVal envT env))
+                      (fun env' =>
+                        CFuncs.denote
+                          (ccTerm CType.denote result (f2 ⟨envT.length⟩) (t :: envT)
+                            (wfPrimop_abs_inv hWf))
+                          k
+                          (x, env')))
+                    k := by
+                      simp [ccPrimop, inside_correct, splicePrim_correct, packTerm_correct]
+            _ = CTerm.denote
+                  (CFuncs.denote
+                    (ccTerm CType.denote result (f2 ⟨envT.length⟩) (t :: envT) (wfPrimop_abs_inv hWf))
+                    k
+                    (x, env))
+                  k := by
+                    calc
+                      CTerm.denote
+                        (unpackTerm envT (.ret (envPackVal envT env))
+                          (fun env' =>
+                            CFuncs.denote
+                              (ccTerm CType.denote result (f2 ⟨envT.length⟩) (t :: envT)
+                                (wfPrimop_abs_inv hWf))
+                              k
+                              (x, env')))
+                        k
+                          = CTerm.denote
+                              ((fun env' =>
+                                CFuncs.denote
+                                  (ccTerm CType.denote result (f2 ⟨envT.length⟩) (t :: envT)
+                                    (wfPrimop_abs_inv hWf))
+                                  k
+                                  (x, env'))
+                                (envUnpackVal envT (envPackVal envT env)))
+                              k := by
+                                  simpa using unpackTerm_correct (result := result)
+                                    (envT := envT)
+                                    (ps := (.ret (envPackVal envT env)))
+                                    (e := fun env' =>
+                                      CFuncs.denote
+                                        (ccTerm CType.denote result (f2 ⟨envT.length⟩) (t :: envT)
+                                          (wfPrimop_abs_inv hWf))
+                                        k
+                                        (x, env'))
+                                    (k := k)
+                      _ = CTerm.denote
+                            (CFuncs.denote
+                              (ccTerm CType.denote result (f2 ⟨envT.length⟩) (t :: envT)
+                                (wfPrimop_abs_inv hWf))
+                              k
+                              (x, env))
+                            k := by
+                              simp
+        calc
+          PPrimop.denote (.abs f1) k x = PTerm.denote (f1 x) k := rfl
+          _ = CTerm.denote
+                (CFuncs.denote
+                  (ccTerm CType.denote result (f2 ⟨envT.length⟩) (t :: envT) (wfPrimop_abs_inv hWf))
+                  k
+                  (x, env))
+                k := hBody
+          _ = (CPrimops.denote
+                (CFuncs.denote (ccPrimop CType.denote result (.cont t) (.abs f2) envT hWf) k env))
+                x := hRhs.symm)
+      hEq)
+
 @[simp] noncomputable def CcTerm {result : PType} (E : PTermClosed result) : CProgClosed result :=
   fun var =>
     mapFuncs (fun f => f PUnit.unit)
       (ccTerm var result (E NatVar) [] (ptermWf E))
 
-axiom CcTerm_correct :
+theorem CcTerm_correct :
   ∀ {result : PType} (E : PTermClosed result) (k : PType.denote result → Bool),
-    CProgClosed.denote (CcTerm E) k = PTermClosed.denote E k
+    CProgClosed.denote (CcTerm E) k = PTermClosed.denote E k := by
+  intro result E k
+  have hEq :
+      PTermEquiv (result := result) (var1 := PType.denote) (var2 := NatVar)
+        ([] : Ctxt PType.denote NatVar) (E PType.denote) (E NatVar) :=
+    ptermEquivClosed (E := E) (var1 := PType.denote) (var2 := NatVar)
+  have hCtx :
+      CtxRel ([] : List PType) (PUnit.unit : envOf CType.denote [])
+        ([] : Ctxt PType.denote NatVar) :=
+    ctxRel_nil (env := (PUnit.unit : envOf CType.denote []))
+  have hMain :
+      PTerm.denote (E PType.denote) k =
+        CTerm.denote
+          (CFuncs.denote (ccTerm CType.denote result (E NatVar) [] (ptermWf E)) k
+            (PUnit.unit : envOf CType.denote []))
+          k :=
+    ccTerm_correct_of_equiv (e1 := E PType.denote) (e2 := E NatVar) hEq
+      (envT := [])
+      (env := (PUnit.unit : envOf CType.denote []))
+      (k := k)
+      (hWf := ptermWf E)
+      hCtx
+  calc
+    CProgClosed.denote (CcTerm E) k
+        = CTerm.denote
+            ((CFuncs.denote (ccTerm CType.denote result (E NatVar) [] (ptermWf E)) k)
+              (PUnit.unit : envOf CType.denote []))
+            k := by
+                simp [CcTerm, CProgClosed.denote, CProg.denote, mapFuncs_correct]
+    _ = PTerm.denote (E PType.denote) k := by
+          simpa using hMain.symm
+    _ = PTermClosed.denote E k := by
+          simp [PTermClosed.denote]
 
 end LeanCompiler.STLC.CCify
