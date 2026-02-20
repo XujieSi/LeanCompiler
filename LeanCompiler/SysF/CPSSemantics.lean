@@ -128,4 +128,9 @@ theorem splice_correct (M : Model) [SpliceCorrectness M] :
         interpPTerm M e1 (fun r => interpPTerm M (e2 r) k) :=
   SpliceCorrectness.splice_correct (M := M)
 
+@[simp] noncomputable def PTermClosed.interp (M : Model) {T : PTyp}
+    (E : PTermClosed T)
+    (k : CVar M (T M.Ty) → M.El M.bool) : M.El M.bool :=
+  interpPTerm M (E M.Ty (CVar M)) k
+
 end LeanCompiler.SysF.CPSSemantics

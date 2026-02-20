@@ -12,6 +12,8 @@ structure Iso (A : Type u) (B : Type v) where
   left_inv : ∀ x, invFun (toFun x) = x
   right_inv : ∀ y, toFun (invFun y) = y
 
+attribute [simp] Iso.left_inv Iso.right_inv
+
 structure Model where
   Ty : Type u
   El : Ty → Type v
@@ -111,5 +113,9 @@ theorem interpTy_subst (M : Model) :
 
 abbrev ClosedTy (M : Model) := Ty M.Ty
 abbrev ClosedTerm (M : Model) (t : ClosedTy M) := Term (fun t => M.El (interpTy M t)) t
+
+@[simp] def TermClosed.interp (M : Model) {T : Typ} (E : TermClosed T) :
+    M.El (interpTy M (T M.Ty)) :=
+  interpTerm M (E M.Ty (fun t => M.El (interpTy M t)))
 
 end LeanCompiler.SysF.Semantics
