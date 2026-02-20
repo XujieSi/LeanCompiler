@@ -1,0 +1,6 @@
+name = "LeanCompiler"
+version = "0.1.0"
+defaultTargets = ["LeanCompiler"]
+
+[[lean_lib]]
+name = "LeanCompiler"
