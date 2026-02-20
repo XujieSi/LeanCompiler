@@ -160,6 +160,50 @@ inductive All2 {α β : Type} (R : α → β → Prop) : List α → List β →
   | .nat, n1, n2 => n1 = n2
   | .list t, ls1, ls2 => All2 (LR t) ls1 ls2
 
+theorem kfoldLeft_correct
+    {Tst Tls Tcst Tcls : Type}
+    (f : Tls → Tst → Tst)
+    (cf : ((Tcls × Tcst) × (Tcst → Bool)) → Bool)
+    (Rst : Tst → Tcst → Prop)
+    (Rls : Tls → Tcls → Prop)
+    (hStep :
+      ∀ (el : Tls) (st : Tst) (cel : Tcls) (cst : Tcst) (ck : Tcst → Bool),
+        Rls el cel →
+        Rst st cst →
+        ∃ r, cf ((cel, cst), ck) = ck r ∧ Rst (f el st) r) :
+    ∀ (ls : List Tls) (st : Tst) (cls : List Tcls) (cst : Tcst) (ck : Tcst → Bool),
+      All2 Rls ls cls →
+      Rst st cst →
+      ∃ r, kfoldLeft cf cst cls ck = ck r ∧
+        Rst (List.foldl (fun acc el => f el acc) st ls) r := by
+  intro ls
+  induction ls with
+  | nil =>
+      intro st cls cst ck hAll hSt
+      cases hAll with
+      | nil =>
+          refine ⟨cst, ?_, ?_⟩
+          · simp [kfoldLeft]
+          · simpa using hSt
+  | cons el ls ih =>
+      intro st cls cst ck hAll hSt
+      cases hAll with
+      | cons hRel hTail =>
+          rename_i cel clsTail
+          rcases hStep el st cel cst (fun cst' => kfoldLeft cf cst' clsTail ck) hRel hSt with
+            ⟨r1, hRun1, hR1⟩
+          rcases ih (st := f el st) (cls := clsTail) (cst := r1) (ck := ck) hTail hR1 with
+            ⟨r2, hRun2, hR2⟩
+          refine ⟨r2, ?_, ?_⟩
+          · calc
+              kfoldLeft cf cst (cel :: clsTail) ck
+                  = cf ((cel, cst), fun cst' => kfoldLeft cf cst' clsTail ck) := by
+                      simp [kfoldLeft]
+              _ = (fun cst' => kfoldLeft cf cst' clsTail ck) r1 := hRun1
+              _ = kfoldLeft cf r1 clsTail ck := rfl
+              _ = ck r2 := hRun2
+          · simpa [List.foldl] using hR2
+
 theorem splice_correct :
   ∀ {result1 result2 : PType}
     (e1 : PTerm PType.denote result1)
@@ -266,14 +310,96 @@ abbrev CVar (t : Ty) : Type := PType.denote (cpsType t)
 @[simp] def foldClosed (tls tst : Ty) : TermClosed (foldTy tls tst) :=
   fun _ => .fold
 
-class CpsFoldCorrectness : Prop where
-  correct :
+theorem cpsFold_correct :
     ∀ {tls tst : Ty} (k : PType.denote (cpsType (foldTy tls tst)) → Bool),
       ∃ r,
         PTermClosed.denote (CpsTerm (foldClosed tls tst)) k = k r ∧
-        LR (foldTy tls tst) (TermClosed.denote (foldClosed tls tst)) r
+        LR (foldTy tls tst) (TermClosed.denote (foldClosed tls tst)) r := by
+  intro tls tst k
+  let r : PType.denote (cpsType (foldTy tls tst)) :=
+    fun p1 =>
+      let f := p1.1
+      let k1 := p1.2
+      let f' :
+          ((PType.denote (cpsType tls) × PType.denote (cpsType tst)) ×
+              (PType.denote (cpsType tst) → Bool)) → Bool :=
+        fun fp1 =>
+          let ak := fp1.2
+          let fp2 := fp1.1
+          let ast := fp2.2
+          let al := fp2.1
+          f (al, fun rf => rf (ast, ak))
+      let a1 : PType.denote (cpsType (tst ==> .list tls ==> tst)) :=
+        fun p2 =>
+          let s := p2.1
+          let k2 := p2.2
+          let a2 : PType.denote (cpsType (.list tls ==> tst)) :=
+            fun p3 =>
+              let l := p3.1
+              let k3 := p3.2
+              kfoldLeft f' s l k3
+          k2 a2
+      k1 a1
+  refine ⟨r, ?_, ?_⟩
+  · simp [PTermClosed.denote, CpsTerm, foldClosed, cpsTerm, r]
+  · intro f1 f2 hLRf k1
+    let cf :
+        ((PType.denote (cpsType tls) × PType.denote (cpsType tst)) ×
+            (PType.denote (cpsType tst) → Bool)) → Bool :=
+      fun fp1 =>
+        let ck := fp1.2
+        let fp2 := fp1.1
+        let cst := fp2.2
+        let cel := fp2.1
+        f2 (cel, fun rf => rf (cst, ck))
+    let a1 : PType.denote (cpsType (tst ==> .list tls ==> tst)) :=
+      fun p2 =>
+        let cst := p2.1
+        let k2 := p2.2
+        let a2 : PType.denote (cpsType (.list tls ==> tst)) :=
+          fun p3 =>
+            let cls := p3.1
+            let k3 := p3.2
+            kfoldLeft cf cst cls k3
+        k2 a2
+    refine ⟨a1, ?_, ?_⟩
+    · simp [r, a1, cf]
+    · intro st cst hLRst k2
+      let a2 : PType.denote (cpsType (.list tls ==> tst)) :=
+        fun p3 =>
+          let cls := p3.1
+          let k3 := p3.2
+          kfoldLeft cf cst cls k3
+      refine ⟨a2, ?_, ?_⟩
+      · simp [a1, a2]
+      · intro ls cls hLRls k3
+        have hStep :
+            ∀ (el : Ty.denote tls) (st' : Ty.denote tst)
+              (cel : PType.denote (cpsType tls)) (cst' : PType.denote (cpsType tst))
+              (ck : PType.denote (cpsType tst) → Bool),
+              LR tls el cel →
+              LR tst st' cst' →
+              ∃ r',
+                cf ((cel, cst'), ck) = ck r' ∧
+                LR tst (f1 el st') r' := by
+          intro el st' cel cst' ck hLRel hLRst'
+          rcases hLRf el cel hLRel (fun rf => rf (cst', ck)) with ⟨rf, hRunf, hLRrf⟩
+          rcases hLRrf st' cst' hLRst' ck with ⟨r', hRunr', hLRr'⟩
+          refine ⟨r', ?_, hLRr'⟩
+          calc
+            cf ((cel, cst'), ck) = (fun rf => rf (cst', ck)) rf := by
+              simpa [cf] using hRunf
+            _ = rf (cst', ck) := rfl
+            _ = ck r' := hRunr'
+        rcases
+          kfoldLeft_correct (f := fun el st' => f1 el st') (cf := cf)
+            (Rst := LR tst) (Rls := LR tls) hStep ls st cls cst k3 hLRls hLRst with
+            ⟨r', hRun, hLRr'⟩
+        refine ⟨r', ?_, ?_⟩
+        · simpa [a2] using hRun
+        · simpa [foldClosed, TermClosed.denote, Term.denote, foldStep] using hLRr'
 
-theorem cpsTerm_correct_of_equiv [CpsFoldCorrectness] :
+theorem cpsTerm_correct_of_equiv :
     ∀ {t : Ty} {G : Source.Ctxt Ty.denote CVar}
       {e1 : Term Ty.denote t} {e2 : Term CVar t},
       TermEquiv (var1 := Ty.denote) (var2 := CVar) G e1 e2 →
@@ -659,9 +785,9 @@ theorem cpsTerm_correct_of_equiv [CpsFoldCorrectness] :
   case fold G' tst tls =>
     intro hRel k
     simpa [foldTy, foldClosed] using
-      (CpsFoldCorrectness.correct (tls := tls) (tst := tst) (k := k))
+      (cpsFold_correct (tls := tls) (tst := tst) (k := k))
 
-theorem CpsTerm_correct [TermParametricity] [CpsFoldCorrectness] :
+theorem CpsTerm_correct [TermParametricity] :
   ∀ {t : Ty} (E : TermClosed t) (k : PType.denote (cpsType t) → Bool),
     ∃ r,
       PTermClosed.denote (CpsTerm E) k = k r ∧
@@ -679,7 +805,7 @@ theorem CpsTerm_correct [TermParametricity] [CpsFoldCorrectness] :
   simpa [PTermClosed.denote, CpsTerm, TermClosed.denote]
     using cpsTerm_correct_of_equiv (e1 := E Ty.denote) (e2 := E CVar) hEq hRelNil k
 
-theorem CpsTerm_correct_bool [TermParametricity] [CpsFoldCorrectness] :
+theorem CpsTerm_correct_bool [TermParametricity] :
   ∀ (E : TermClosed .bool) (k : Bool → Bool),
     PTermClosed.denote (CpsTerm E) k = k (TermClosed.denote E) := by
   intro E k
