@@ -8,4 +8,7 @@ open LeanCompiler.Compose.SwapPre
 abbrev comp : Compilation := SwapPre.comp
 abbrev self : Compilation := comp
 
+theorem selfOk : CompilationOk self :=
+  SwapPre.selfOk
+
 end LeanCompiler.Compose.Swap

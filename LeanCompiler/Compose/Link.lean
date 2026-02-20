@@ -24,6 +24,28 @@ def both : Compilation :=
 def ffi : Compilation :=
   Join CPSifyCorrect.self Ident.self
 
+theorem bothOk : CompilationOk both := by
+  unfold both
+  exact compilationOk_join CPSifyCorrect.self CPSifyTailCorrect.self
+    CPSifyCorrect.selfOk CPSifyTailCorrect.selfOk
+
+theorem ffiOk : CompilationOk ffi := by
+  unfold ffi
+  exact compilationOk_join CPSifyCorrect.self Ident.self
+    CPSifyCorrect.selfOk Ident.selfOk
+
+theorem includesCpsifyInBoth : Includes CPSifyCorrect.self both :=
+  includes_join_left CPSifyCorrect.self CPSifyTailCorrect.self
+
+theorem includesTailInBoth : Includes CPSifyTailCorrect.self both :=
+  includes_join_right CPSifyCorrect.self CPSifyTailCorrect.self
+
+theorem includesCpsifyInFfi : Includes CPSifyCorrect.self ffi :=
+  includes_join_left CPSifyCorrect.self Ident.self
+
+theorem includesIdentInFfi : Includes Ident.self ffi :=
+  includes_join_right CPSifyCorrect.self Ident.self
+
 abbrev Exp1 : Type 1 := (var : Type) → var → Core.Exp var
 abbrev Exp2 : Type 1 := (var : Type) → var → var → Core.Exp var
 

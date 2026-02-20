@@ -76,4 +76,26 @@ theorem compFunc_intro :
       (SwapAppPair'Body CPS.Val) := by
   simp [comp]
 
+theorem compExp_intro
+    (F1 : Core.Val) (F2 : CPS.Val)
+    (x1 : Core.Val) (x2 kx kex : CPS.Val) :
+    comp.compExp [(x1, x2), (F1, F2)]
+      (SwapAppPairBody Core.Val F1 x1)
+      (fun x => .Call kx x)
+      (fun x => .Call kex x)
+      (SwapAppPair'Body CPS.Val F2 (.VPair x2 (.VPair kx kex))) := by
+  refine ⟨F1, F2, x1, x2, kx, kex, ?_⟩
+  simp
+
+theorem selfOk : CompilationOk self := by
+  intro G f1 f2 hCompFunc F1 F2 v1 v2 k ke
+  rcases hCompFunc with ⟨hG, rfl, rfl⟩
+  cases hG
+  refine ⟨SwapAppPair'Body CPS.Val F2 (.VPair v2 (.VPair k ke)), ?_⟩
+  constructor
+  · refine ⟨F1, F2, v1, v2, k, ke, ?_⟩
+    simp
+  · intro s h r hEval
+    simpa using hEval
+
 end LeanCompiler.Compose.SwapPre

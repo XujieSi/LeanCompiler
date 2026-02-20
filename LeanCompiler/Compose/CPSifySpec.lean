@@ -154,6 +154,18 @@ def CompilationOk (comp : Compilation) : Prop :=
         CPS.Eval s h f2' r →
         CPS.Eval s h (f2 F2 (.VPair v2 (.VPair k ke))) r)
 
+theorem compilationOk_join (c1 c2 : Compilation) :
+    CompilationOk c1 → CompilationOk c2 → CompilationOk (Join c1 c2) := by
+  intro h1 h2
+  intro G f1 f2 hCompFunc F1 F2 v1 v2 k ke
+  cases hCompFunc with
+  | inl hLeft =>
+      rcases h1 G f1 f2 hLeft F1 F2 v1 v2 k ke with ⟨f2', hExp, hRun⟩
+      exact ⟨f2', Or.inl hExp, hRun⟩
+  | inr hRight =>
+      rcases h2 G f1 f2 hRight F1 F2 v1 v2 k ke with ⟨f2', hExp, hRun⟩
+      exact ⟨f2', Or.inr hExp, hRun⟩
+
 def Spec (full self : Compilation)
     (s1 : Core.Closures) (h1 : Core.Heap)
     (e1 : Core.Exp Core.Val)
