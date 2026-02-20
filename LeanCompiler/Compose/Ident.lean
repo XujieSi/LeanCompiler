@@ -1,10 +1,12 @@
 import LeanCompiler.Compose.CPSifySpec
+import LeanCompiler.Compose.CPSifySpecS
 
 namespace LeanCompiler.Compose.Ident
 
 open LeanCompiler.Compose.Core
 open LeanCompiler.Compose.CPS
 open LeanCompiler.Compose.CPSifySpec
+open LeanCompiler.Compose.CPSifySpecS
 
 def comp : Compilation :=
   { compExp := fun G e1 k _ke e2 =>
@@ -163,6 +165,25 @@ theorem UnitCase (full : Compilation) :
     (s1' := s) (h1' := h) (r1 := .Ans .VUnit)
     (by intro x hx; cases hx)
 
+theorem AppCase (full : Compilation) :
+    Includes self full →
+      CompilationOk full →
+        ∀ e1 e2 s1 h1 s2 h2 l (f0 : Core.Closure) s3 h3 v1 s4 h4 r,
+          Core.Eval s1 h1 e1 s2 h2 (.Ans (.VFunc l)) →
+            Spec full full s1 h1 e1 s2 h2 (.Ans (.VFunc l)) →
+              Core.lookup? s2 l = some f0 →
+                Core.Eval s2 h2 e2 s3 h3 (.Ans v1) →
+                  Spec full full s2 h2 e2 s3 h3 (.Ans v1) →
+                    Core.Eval s3 h3 (f0 (.VFunc l) v1) s4 h4 r →
+                      Spec full full s3 h3 (f0 (.VFunc l) v1) s4 h4 r →
+                        Spec full self s1 h1 (.App e1 e2) s4 h4 r := by
+  intro _hIncl _hOk e1 e2 s1 h1 s2 h2 l f0 s3 h3 v1 s4 h4 r
+    _hEval1 _hSpec1 _hLookup _hEval2 _hSpec2 _hEval3 _hSpec3
+  exact spec_of_nonVar full
+    (s1 := s1) (h1 := h1) (e1 := .App e1 e2)
+    (s1' := s4) (h1' := h4) (r1 := r)
+    (by intro x hx; cases hx)
+
 theorem AppEx1Case (full : Compilation) :
     Includes self full →
       CompilationOk full →
@@ -174,6 +195,38 @@ theorem AppEx1Case (full : Compilation) :
   exact spec_of_nonVar full
     (s1 := s1) (h1 := h1) (e1 := .App e1 e2)
     (s1' := s2) (h1' := h2) (r1 := .Ex v)
+    (by intro x hx; cases hx)
+
+theorem AppEx2Case (full : Compilation) :
+    Includes self full →
+      CompilationOk full →
+        ∀ e1 e2 s1 h1 s2 h2 l s3 h3 v,
+          Core.Eval s1 h1 e1 s2 h2 (.Ans (.VFunc l)) →
+            Spec full full s1 h1 e1 s2 h2 (.Ans (.VFunc l)) →
+              Core.Eval s2 h2 e2 s3 h3 (.Ex v) →
+                Spec full full s2 h2 e2 s3 h3 (.Ex v) →
+                  Spec full self s1 h1 (.App e1 e2) s3 h3 (.Ex v) := by
+  intro _hIncl _hOk e1 e2 s1 h1 s2 h2 l s3 h3 v
+    _hEval1 _hSpec1 _hEval2 _hSpec2
+  exact spec_of_nonVar full
+    (s1 := s1) (h1 := h1) (e1 := .App e1 e2)
+    (s1' := s3) (h1' := h3) (r1 := .Ex v)
+    (by intro x hx; cases hx)
+
+theorem LetCase (full : Compilation) :
+    Includes self full →
+      CompilationOk full →
+        ∀ s1 h1 e1 s2 h2 v s3 h3 e2 r,
+          Core.Eval s1 h1 e1 s2 h2 (.Ans v) →
+            Spec full full s1 h1 e1 s2 h2 (.Ans v) →
+              Core.Eval s2 h2 (e2 v) s3 h3 r →
+                Spec full full s2 h2 (e2 v) s3 h3 r →
+                  Spec full self s1 h1 (.ELet e1 e2) s3 h3 r := by
+  intro _hIncl _hOk s1 h1 e1 s2 h2 v s3 h3 e2 r
+    _hEval1 _hSpec1 _hEval2 _hSpec2
+  exact spec_of_nonVar full
+    (s1 := s1) (h1 := h1) (e1 := .ELet e1 e2)
+    (s1' := s3) (h1' := h3) (r1 := r)
     (by intro x hx; cases hx)
 
 theorem LetExCase (full : Compilation) :
@@ -188,5 +241,365 @@ theorem LetExCase (full : Compilation) :
     (s1 := s1) (h1 := h1) (e1 := .ELet e1 e2)
     (s1' := s2) (h1' := h2) (r1 := .Ex v)
     (by intro x hx; cases hx)
+
+theorem PairCase (full : Compilation) :
+    Includes self full →
+      CompilationOk full →
+        ∀ s1 h1 e1 s2 h2 v1 e2 s3 h3 v2,
+          Core.Eval s1 h1 e1 s2 h2 (.Ans v1) →
+            Spec full full s1 h1 e1 s2 h2 (.Ans v1) →
+              Core.Eval s2 h2 e2 s3 h3 (.Ans v2) →
+                Spec full full s2 h2 e2 s3 h3 (.Ans v2) →
+                  Spec full self s1 h1 (.Pair e1 e2) s3 h3 (.Ans (.VPair v1 v2)) := by
+  intro _hIncl _hOk s1 h1 e1 s2 h2 v1 e2 s3 h3 v2
+    _hEval1 _hSpec1 _hEval2 _hSpec2
+  exact spec_of_nonVar full
+    (s1 := s1) (h1 := h1) (e1 := .Pair e1 e2)
+    (s1' := s3) (h1' := h3) (r1 := .Ans (.VPair v1 v2))
+    (by intro x hx; cases hx)
+
+theorem PairEx1Case (full : Compilation) :
+    Includes self full →
+      CompilationOk full →
+        ∀ s1 h1 e1 s2 h2 v e2,
+          Core.Eval s1 h1 e1 s2 h2 (.Ex v) →
+            Spec full full s1 h1 e1 s2 h2 (.Ex v) →
+              Spec full self s1 h1 (.Pair e1 e2) s2 h2 (.Ex v) := by
+  intro _hIncl _hOk s1 h1 e1 s2 h2 v e2 _hEval _hSpec
+  exact spec_of_nonVar full
+    (s1 := s1) (h1 := h1) (e1 := .Pair e1 e2)
+    (s1' := s2) (h1' := h2) (r1 := .Ex v)
+    (by intro x hx; cases hx)
+
+theorem PairEx2Case (full : Compilation) :
+    Includes self full →
+      CompilationOk full →
+        ∀ s1 h1 e1 s2 h2 v1 e2 s3 h3 v2,
+          Core.Eval s1 h1 e1 s2 h2 (.Ans v1) →
+            Spec full full s1 h1 e1 s2 h2 (.Ans v1) →
+              Core.Eval s2 h2 e2 s3 h3 (.Ex v2) →
+                Spec full full s2 h2 e2 s3 h3 (.Ex v2) →
+                  Spec full self s1 h1 (.Pair e1 e2) s3 h3 (.Ex v2) := by
+  intro _hIncl _hOk s1 h1 e1 s2 h2 v1 e2 s3 h3 v2
+    _hEval1 _hSpec1 _hEval2 _hSpec2
+  exact spec_of_nonVar full
+    (s1 := s1) (h1 := h1) (e1 := .Pair e1 e2)
+    (s1' := s3) (h1' := h3) (r1 := .Ex v2)
+    (by intro x hx; cases hx)
+
+theorem FstCase (full : Compilation) :
+    Includes self full →
+      CompilationOk full →
+        ∀ s1 h1 e s2 h2 v1 v2,
+          Core.Eval s1 h1 e s2 h2 (.Ans (.VPair v1 v2)) →
+            Spec full full s1 h1 e s2 h2 (.Ans (.VPair v1 v2)) →
+              Spec full self s1 h1 (.EFst e) s2 h2 (.Ans v1) := by
+  intro _hIncl _hOk s1 h1 e s2 h2 v1 v2 _hEval _hSpec
+  exact spec_of_nonVar full
+    (s1 := s1) (h1 := h1) (e1 := .EFst e)
+    (s1' := s2) (h1' := h2) (r1 := .Ans v1)
+    (by intro x hx; cases hx)
+
+theorem FstExCase (full : Compilation) :
+    Includes self full →
+      CompilationOk full →
+        ∀ s1 h1 e s2 h2 v,
+          Core.Eval s1 h1 e s2 h2 (.Ex v) →
+            Spec full full s1 h1 e s2 h2 (.Ex v) →
+              Spec full self s1 h1 (.EFst e) s2 h2 (.Ex v) := by
+  intro _hIncl _hOk s1 h1 e s2 h2 v _hEval _hSpec
+  exact spec_of_nonVar full
+    (s1 := s1) (h1 := h1) (e1 := .EFst e)
+    (s1' := s2) (h1' := h2) (r1 := .Ex v)
+    (by intro x hx; cases hx)
+
+theorem SndCase (full : Compilation) :
+    Includes self full →
+      CompilationOk full →
+        ∀ s1 h1 e s2 h2 v1 v2,
+          Core.Eval s1 h1 e s2 h2 (.Ans (.VPair v1 v2)) →
+            Spec full full s1 h1 e s2 h2 (.Ans (.VPair v1 v2)) →
+              Spec full self s1 h1 (.ESnd e) s2 h2 (.Ans v2) := by
+  intro _hIncl _hOk s1 h1 e s2 h2 v1 v2 _hEval _hSpec
+  exact spec_of_nonVar full
+    (s1 := s1) (h1 := h1) (e1 := .ESnd e)
+    (s1' := s2) (h1' := h2) (r1 := .Ans v2)
+    (by intro x hx; cases hx)
+
+theorem SndExCase (full : Compilation) :
+    Includes self full →
+      CompilationOk full →
+        ∀ s1 h1 e s2 h2 v,
+          Core.Eval s1 h1 e s2 h2 (.Ex v) →
+            Spec full full s1 h1 e s2 h2 (.Ex v) →
+              Spec full self s1 h1 (.ESnd e) s2 h2 (.Ex v) := by
+  intro _hIncl _hOk s1 h1 e s2 h2 v _hEval _hSpec
+  exact spec_of_nonVar full
+    (s1 := s1) (h1 := h1) (e1 := .ESnd e)
+    (s1' := s2) (h1' := h2) (r1 := .Ex v)
+    (by intro x hx; cases hx)
+
+theorem InlCase (full : Compilation) :
+    Includes self full →
+      CompilationOk full →
+        ∀ s1 h1 e s2 h2 v,
+          Core.Eval s1 h1 e s2 h2 (.Ans v) →
+            Spec full full s1 h1 e s2 h2 (.Ans v) →
+              Spec full self s1 h1 (.EInl e) s2 h2 (.Ans (.VInl v)) := by
+  intro _hIncl _hOk s1 h1 e s2 h2 v _hEval _hSpec
+  exact spec_of_nonVar full
+    (s1 := s1) (h1 := h1) (e1 := .EInl e)
+    (s1' := s2) (h1' := h2) (r1 := .Ans (.VInl v))
+    (by intro x hx; cases hx)
+
+theorem InlExCase (full : Compilation) :
+    Includes self full →
+      CompilationOk full →
+        ∀ s1 h1 e s2 h2 v,
+          Core.Eval s1 h1 e s2 h2 (.Ex v) →
+            Spec full full s1 h1 e s2 h2 (.Ex v) →
+              Spec full self s1 h1 (.EInl e) s2 h2 (.Ex v) := by
+  intro _hIncl _hOk s1 h1 e s2 h2 v _hEval _hSpec
+  exact spec_of_nonVar full
+    (s1 := s1) (h1 := h1) (e1 := .EInl e)
+    (s1' := s2) (h1' := h2) (r1 := .Ex v)
+    (by intro x hx; cases hx)
+
+theorem InrCase (full : Compilation) :
+    Includes self full →
+      CompilationOk full →
+        ∀ s1 h1 e s2 h2 v,
+          Core.Eval s1 h1 e s2 h2 (.Ans v) →
+            Spec full full s1 h1 e s2 h2 (.Ans v) →
+              Spec full self s1 h1 (.EInr e) s2 h2 (.Ans (.VInr v)) := by
+  intro _hIncl _hOk s1 h1 e s2 h2 v _hEval _hSpec
+  exact spec_of_nonVar full
+    (s1 := s1) (h1 := h1) (e1 := .EInr e)
+    (s1' := s2) (h1' := h2) (r1 := .Ans (.VInr v))
+    (by intro x hx; cases hx)
+
+theorem InrExCase (full : Compilation) :
+    Includes self full →
+      CompilationOk full →
+        ∀ s1 h1 e s2 h2 v,
+          Core.Eval s1 h1 e s2 h2 (.Ex v) →
+            Spec full full s1 h1 e s2 h2 (.Ex v) →
+              Spec full self s1 h1 (.EInr e) s2 h2 (.Ex v) := by
+  intro _hIncl _hOk s1 h1 e s2 h2 v _hEval _hSpec
+  exact spec_of_nonVar full
+    (s1 := s1) (h1 := h1) (e1 := .EInr e)
+    (s1' := s2) (h1' := h2) (r1 := .Ex v)
+    (by intro x hx; cases hx)
+
+theorem CaseLCase (full : Compilation) :
+    Includes self full →
+      CompilationOk full →
+        ∀ s1 h1 e e1 e2 s2 h2 v s3 h3 r,
+          Core.Eval s1 h1 e s2 h2 (.Ans (.VInl v)) →
+            Spec full full s1 h1 e s2 h2 (.Ans (.VInl v)) →
+              Core.Eval s2 h2 (e1 v) s3 h3 r →
+                Spec full full s2 h2 (e1 v) s3 h3 r →
+                  Spec full self s1 h1 (.ECase e e1 e2) s3 h3 r := by
+  intro _hIncl _hOk s1 h1 e e1 e2 s2 h2 v s3 h3 r
+    _hEval1 _hSpec1 _hEval2 _hSpec2
+  exact spec_of_nonVar full
+    (s1 := s1) (h1 := h1) (e1 := .ECase e e1 e2)
+    (s1' := s3) (h1' := h3) (r1 := r)
+    (by intro x hx; cases hx)
+
+theorem CaseRCase (full : Compilation) :
+    Includes self full →
+      CompilationOk full →
+        ∀ s1 h1 e e1 e2 s2 h2 v s3 h3 r,
+          Core.Eval s1 h1 e s2 h2 (.Ans (.VInr v)) →
+            Spec full full s1 h1 e s2 h2 (.Ans (.VInr v)) →
+              Core.Eval s2 h2 (e2 v) s3 h3 r →
+                Spec full full s2 h2 (e2 v) s3 h3 r →
+                  Spec full self s1 h1 (.ECase e e1 e2) s3 h3 r := by
+  intro _hIncl _hOk s1 h1 e e1 e2 s2 h2 v s3 h3 r
+    _hEval1 _hSpec1 _hEval2 _hSpec2
+  exact spec_of_nonVar full
+    (s1 := s1) (h1 := h1) (e1 := .ECase e e1 e2)
+    (s1' := s3) (h1' := h3) (r1 := r)
+    (by intro x hx; cases hx)
+
+theorem CaseExCase (full : Compilation) :
+    Includes self full →
+      CompilationOk full →
+        ∀ s1 h1 e e1 e2 s2 h2 v,
+          Core.Eval s1 h1 e s2 h2 (.Ex v) →
+            Spec full full s1 h1 e s2 h2 (.Ex v) →
+              Spec full self s1 h1 (.ECase e e1 e2) s2 h2 (.Ex v) := by
+  intro _hIncl _hOk s1 h1 e e1 e2 s2 h2 v _hEval _hSpec
+  exact spec_of_nonVar full
+    (s1 := s1) (h1 := h1) (e1 := .ECase e e1 e2)
+    (s1' := s2) (h1' := h2) (r1 := .Ex v)
+    (by intro x hx; cases hx)
+
+theorem NewCase (full : Compilation) :
+    Includes self full →
+      CompilationOk full →
+        ∀ s1 h1 e s2 h2 v,
+          Core.Eval s1 h1 e s2 h2 (.Ans v) →
+            Spec full full s1 h1 e s2 h2 (.Ans v) →
+              Spec full self s1 h1 (.New e) s2 (v :: h2) (.Ans (.VRef h2.length)) := by
+  intro _hIncl _hOk s1 h1 e s2 h2 v _hEval _hSpec
+  exact spec_of_nonVar full
+    (s1 := s1) (h1 := h1) (e1 := .New e)
+    (s1' := s2) (h1' := v :: h2) (r1 := .Ans (.VRef h2.length))
+    (by intro x hx; cases hx)
+
+theorem NewExCase (full : Compilation) :
+    Includes self full →
+      CompilationOk full →
+        ∀ s1 h1 e s2 h2 v,
+          Core.Eval s1 h1 e s2 h2 (.Ex v) →
+            Spec full full s1 h1 e s2 h2 (.Ex v) →
+              Spec full self s1 h1 (.New e) s2 h2 (.Ex v) := by
+  intro _hIncl _hOk s1 h1 e s2 h2 v _hEval _hSpec
+  exact spec_of_nonVar full
+    (s1 := s1) (h1 := h1) (e1 := .New e)
+    (s1' := s2) (h1' := h2) (r1 := .Ex v)
+    (by intro x hx; cases hx)
+
+theorem ReadCase (full : Compilation) :
+    Includes self full →
+      CompilationOk full →
+        ∀ s1 h1 e s2 h2 r v,
+          Core.Eval s1 h1 e s2 h2 (.Ans (.VRef r)) →
+            Spec full full s1 h1 e s2 h2 (.Ans (.VRef r)) →
+              Core.lookup? h2 r = some v →
+                Spec full self s1 h1 (.Read e) s2 h2 (.Ans v) := by
+  intro _hIncl _hOk s1 h1 e s2 h2 r v _hEval _hSpec _hLookup
+  exact spec_of_nonVar full
+    (s1 := s1) (h1 := h1) (e1 := .Read e)
+    (s1' := s2) (h1' := h2) (r1 := .Ans v)
+    (by intro x hx; cases hx)
+
+theorem ReadExCase (full : Compilation) :
+    Includes self full →
+      CompilationOk full →
+        ∀ s1 h1 e s2 h2 v,
+          Core.Eval s1 h1 e s2 h2 (.Ex v) →
+            Spec full full s1 h1 e s2 h2 (.Ex v) →
+              Spec full self s1 h1 (.Read e) s2 h2 (.Ex v) := by
+  intro _hIncl _hOk s1 h1 e s2 h2 v _hEval _hSpec
+  exact spec_of_nonVar full
+    (s1 := s1) (h1 := h1) (e1 := .Read e)
+    (s1' := s2) (h1' := h2) (r1 := .Ex v)
+    (by intro x hx; cases hx)
+
+theorem WriteCase (full : Compilation) :
+    Includes self full →
+      CompilationOk full →
+        ∀ s1 h1 e1 s2 h2 e2 r s3 h3 v,
+          Core.Eval s1 h1 e1 s2 h2 (.Ans (.VRef r)) →
+            Spec full full s1 h1 e1 s2 h2 (.Ans (.VRef r)) →
+              Core.Eval s2 h2 e2 s3 h3 (.Ans v) →
+                Spec full full s2 h2 e2 s3 h3 (.Ans v) →
+                  Spec full self s1 h1 (.Write e1 e2) s3 (Core.updateAt h3 r v) (.Ans .VUnit) := by
+  intro _hIncl _hOk s1 h1 e1 s2 h2 e2 r s3 h3 v
+    _hEval1 _hSpec1 _hEval2 _hSpec2
+  exact spec_of_nonVar full
+    (s1 := s1) (h1 := h1) (e1 := .Write e1 e2)
+    (s1' := s3) (h1' := Core.updateAt h3 r v) (r1 := .Ans .VUnit)
+    (by intro x hx; cases hx)
+
+theorem WriteEx1Case (full : Compilation) :
+    Includes self full →
+      CompilationOk full →
+        ∀ s1 h1 e1 s2 h2 e2 v,
+          Core.Eval s1 h1 e1 s2 h2 (.Ex v) →
+            Spec full full s1 h1 e1 s2 h2 (.Ex v) →
+              Spec full self s1 h1 (.Write e1 e2) s2 h2 (.Ex v) := by
+  intro _hIncl _hOk s1 h1 e1 s2 h2 e2 v _hEval _hSpec
+  exact spec_of_nonVar full
+    (s1 := s1) (h1 := h1) (e1 := .Write e1 e2)
+    (s1' := s2) (h1' := h2) (r1 := .Ex v)
+    (by intro x hx; cases hx)
+
+theorem WriteEx2Case (full : Compilation) :
+    Includes self full →
+      CompilationOk full →
+        ∀ s1 h1 e1 s2 h2 e2 r s3 h3 v,
+          Core.Eval s1 h1 e1 s2 h2 (.Ans (.VRef r)) →
+            Spec full full s1 h1 e1 s2 h2 (.Ans (.VRef r)) →
+              Core.Eval s2 h2 e2 s3 h3 (.Ex v) →
+                Spec full full s2 h2 e2 s3 h3 (.Ex v) →
+                  Spec full self s1 h1 (.Write e1 e2) s3 h3 (.Ex v) := by
+  intro _hIncl _hOk s1 h1 e1 s2 h2 e2 r s3 h3 v
+    _hEval1 _hSpec1 _hEval2 _hSpec2
+  exact spec_of_nonVar full
+    (s1 := s1) (h1 := h1) (e1 := .Write e1 e2)
+    (s1' := s3) (h1' := h3) (r1 := .Ex v)
+    (by intro x hx; cases hx)
+
+theorem ThrowCase (full : Compilation) :
+    Includes self full →
+      CompilationOk full →
+        ∀ s1 h1 e1 s2 h2 v,
+          Core.Eval s1 h1 e1 s2 h2 (.Ans v) →
+            Spec full full s1 h1 e1 s2 h2 (.Ans v) →
+              Spec full self s1 h1 (.EThrow e1) s2 h2 (.Ex v) := by
+  intro _hIncl _hOk s1 h1 e1 s2 h2 v _hEval _hSpec
+  exact spec_of_nonVar full
+    (s1 := s1) (h1 := h1) (e1 := .EThrow e1)
+    (s1' := s2) (h1' := h2) (r1 := .Ex v)
+    (by intro x hx; cases hx)
+
+theorem ThrowExCase (full : Compilation) :
+    Includes self full →
+      CompilationOk full →
+        ∀ s1 h1 e1 s2 h2 v,
+          Core.Eval s1 h1 e1 s2 h2 (.Ex v) →
+            Spec full full s1 h1 e1 s2 h2 (.Ex v) →
+              Spec full self s1 h1 (.EThrow e1) s2 h2 (.Ex v) := by
+  intro _hIncl _hOk s1 h1 e1 s2 h2 v _hEval _hSpec
+  exact spec_of_nonVar full
+    (s1 := s1) (h1 := h1) (e1 := .EThrow e1)
+    (s1' := s2) (h1' := h2) (r1 := .Ex v)
+    (by intro x hx; cases hx)
+
+theorem CatchCase (full : Compilation) :
+    Includes self full →
+      CompilationOk full →
+        ∀ s1 h1 e1 s2 h2 v e2,
+          Core.Eval s1 h1 e1 s2 h2 (.Ans v) →
+            Spec full full s1 h1 e1 s2 h2 (.Ans v) →
+              Spec full self s1 h1 (.ECatch e1 e2) s2 h2 (.Ans v) := by
+  intro _hIncl _hOk s1 h1 e1 s2 h2 v e2 _hEval _hSpec
+  exact spec_of_nonVar full
+    (s1 := s1) (h1 := h1) (e1 := .ECatch e1 e2)
+    (s1' := s2) (h1' := h2) (r1 := .Ans v)
+    (by intro x hx; cases hx)
+
+theorem CatchExCase (full : Compilation) :
+    Includes self full →
+      CompilationOk full →
+        ∀ s1 h1 e1 s2 h2 v e2 s3 h3 r,
+          Core.Eval s1 h1 e1 s2 h2 (.Ex v) →
+            Spec full full s1 h1 e1 s2 h2 (.Ex v) →
+              Core.Eval s2 h2 (e2 v) s3 h3 r →
+                Spec full full s2 h2 (e2 v) s3 h3 r →
+                  Spec full self s1 h1 (.ECatch e1 e2) s3 h3 r := by
+  intro _hIncl _hOk s1 h1 e1 s2 h2 v e2 s3 h3 r
+    _hEval1 _hSpec1 _hEval2 _hSpec2
+  exact spec_of_nonVar full
+    (s1 := s1) (h1 := h1) (e1 := .ECatch e1 e2)
+    (s1' := s3) (h1' := h3) (r1 := r)
+    (by intro x hx; cases hx)
+
+theorem Cases (full : Compilation) :
+    CasesProperty self full := by
+  intro hIncl hOk s1 h1 e1 s1' h1' r hEval _hSupport
+  cases hEval <;>
+    first
+    | simpa using (VarCase full hIncl hOk _ _ _)
+    | exact spec_of_nonVar full (hNonVar := by intro x hx; cases hx)
+
+def withCases : CompilationWithCases :=
+  { self := self
+    selfOk := selfOk
+    cases := Cases }
 
 end LeanCompiler.Compose.Ident

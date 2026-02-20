@@ -98,4 +98,27 @@ theorem selfOk : CompilationOk self := by
   · intro s h r hEval
     simpa using hEval
 
+theorem compExp_shape
+    {G : List (Core.Val × CPS.Val)}
+    {e1 : Core.Exp Core.Val}
+    {k ke : CPS.Val → CPS.Exp CPS.Val}
+    {e2 : CPS.Exp CPS.Val} :
+    comp.compExp G e1 k ke e2 →
+      ∃ F x, e1 = SwapAppPairBody Core.Val F x := by
+  intro hComp
+  rcases hComp with ⟨F1, _F2, x1, _x2, _kx, _kex, _hG, he1, _he2, _hk, _hke⟩
+  exact ⟨F1, x1, he1⟩
+
+theorem spec_of_nonSwapAppPairBody
+    (full : Compilation)
+    {s1 : Core.Closures} {h1 : Core.Heap}
+    {e1 : Core.Exp Core.Val}
+    {s1' : Core.Closures} {h1' : Core.Heap} {r1 : Core.Result}
+    (hNoMatch : ∀ F x, e1 ≠ SwapAppPairBody Core.Val F x) :
+    Spec full self s1 h1 e1 s1' h1' r1 := by
+  intro G e2 k ke hComp
+  exfalso
+  rcases compExp_shape hComp with ⟨F, x, hx⟩
+  exact hNoMatch F x hx
+
 end LeanCompiler.Compose.SwapPre

@@ -103,4 +103,25 @@ structure CompilationWithCases : Type where
   selfOk : CompilationOk self
   cases : ∀ full, CasesProperty self full
 
+theorem cases_join (C1 C2 : CompilationWithCases) :
+    ∀ full, CasesProperty (Join C1.self C2.self) full := by
+  intro full hIncl hFullOk s1 h1 e1 s1' h1' r hEval hSupport
+  intro G e2 k ke hComp s2 h2 hEnv hHeap
+  cases hComp with
+  | inl hComp1 =>
+      have hIncl1 : Includes C1.self full :=
+        uninclude_join_left C1.self C2.self full hIncl
+      exact C1.cases full hIncl1 hFullOk s1 h1 e1 s1' h1' r hEval hSupport
+        G e2 k ke hComp1 s2 h2 hEnv hHeap
+  | inr hComp2 =>
+      have hIncl2 : Includes C2.self full :=
+        uninclude_join_right C1.self C2.self full hIncl
+      exact C2.cases full hIncl2 hFullOk s1 h1 e1 s1' h1' r hEval hSupport
+        G e2 k ke hComp2 s2 h2 hEnv hHeap
+
+def join (C1 C2 : CompilationWithCases) : CompilationWithCases :=
+  { self := Join C1.self C2.self
+    selfOk := compilationOk_join C1.self C2.self C1.selfOk C2.selfOk
+    cases := cases_join C1 C2 }
+
 end LeanCompiler.Compose.CPSifySpecS
