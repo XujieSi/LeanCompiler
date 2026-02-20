@@ -4,4 +4,11 @@ import LeanCompiler.Compose.CPS
 import LeanCompiler.Compose.CPSify
 import LeanCompiler.Compose.CPSifyTail
 import LeanCompiler.Compose.CPSifySpec
+import LeanCompiler.Compose.CPSifySpecS
+import LeanCompiler.Compose.CPSifyCorrect
+import LeanCompiler.Compose.CPSifyTailCorrect
+import LeanCompiler.Compose.Ident
 import LeanCompiler.Compose.Link
+import LeanCompiler.Compose.SwapPre
+import LeanCompiler.Compose.Swap
+import LeanCompiler.Compose.LinkS

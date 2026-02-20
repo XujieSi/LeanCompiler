@@ -1,14 +1,28 @@
 import LeanCompiler.Compose.Core
 import LeanCompiler.Compose.CPS
 import LeanCompiler.Compose.CPSify
+import LeanCompiler.Compose.CPSifyCorrect
+import LeanCompiler.Compose.CPSifySpec
 import LeanCompiler.Compose.CPSifyTail
+import LeanCompiler.Compose.CPSifyTailCorrect
+import LeanCompiler.Compose.Ident
 
 namespace LeanCompiler.Compose.Link
 
 open LeanCompiler.Compose.Core
 open LeanCompiler.Compose.CPS
 open LeanCompiler.Compose.CPSify
+open LeanCompiler.Compose.CPSifyCorrect
+open LeanCompiler.Compose.CPSifySpec
 open LeanCompiler.Compose.CPSifyTail
+open LeanCompiler.Compose.CPSifyTailCorrect
+open LeanCompiler.Compose.Ident
+
+def both : Compilation :=
+  Join CPSifyCorrect.self CPSifyTailCorrect.self
+
+def ffi : Compilation :=
+  Join CPSifyCorrect.self Ident.self
 
 abbrev Exp1 : Type 1 := (var : Type) → var → Core.Exp var
 abbrev Exp2 : Type 1 := (var : Type) → var → var → Core.Exp var
