@@ -260,14 +260,20 @@ theorem splice_correct :
 
 abbrev CVar (t : Ty) : Type := PType.denote (cpsType t)
 
-class CpsTermCorrectness : Prop where
-  correct :
-    ∀ [TermParametricity] {t : Ty} (E : TermClosed t) (k : PType.denote (cpsType t) → Bool),
-      ∃ r,
-        PTermClosed.denote (CpsTerm E) k = k r ∧
-        LR t (TermClosed.denote E) r
+@[simp] def foldTy (tls tst : Ty) : Ty :=
+  (tls ==> tst ==> tst) ==> tst ==> .list tls ==> tst
 
-theorem cpsTerm_correct_of_equiv [TermParametricity] [CpsTermCorrectness] :
+@[simp] def foldClosed (tls tst : Ty) : TermClosed (foldTy tls tst) :=
+  fun _ => .fold
+
+class CpsFoldCorrectness : Prop where
+  correct :
+    ∀ {tls tst : Ty} (k : PType.denote (cpsType (foldTy tls tst)) → Bool),
+      ∃ r,
+        PTermClosed.denote (CpsTerm (foldClosed tls tst)) k = k r ∧
+        LR (foldTy tls tst) (TermClosed.denote (foldClosed tls tst)) r
+
+theorem cpsTerm_correct_of_equiv [CpsFoldCorrectness] :
     ∀ {t : Ty} {G : Source.Ctxt Ty.denote CVar}
       {e1 : Term Ty.denote t} {e2 : Term CVar t},
       TermEquiv (var1 := Ty.denote) (var2 := CVar) G e1 e2 →
@@ -652,12 +658,10 @@ theorem cpsTerm_correct_of_equiv [TermParametricity] [CpsTermCorrectness] :
     · simpa [LR, Term.denote] using All2.cons hLRh hLRt
   case fold G' tst tls =>
     intro hRel k
-    simpa [CpsTerm, TermClosed.denote]
-      using CpsTermCorrectness.correct (t := (tls ==> tst ==> tst) ==> tst ==> .list tls ==> tst)
-        (E := fun _ => Term.fold (tst := tst) (tls := tls))
-        (k := k)
+    simpa [foldTy, foldClosed] using
+      (CpsFoldCorrectness.correct (tls := tls) (tst := tst) (k := k))
 
-theorem CpsTerm_correct [TermParametricity] [CpsTermCorrectness] :
+theorem CpsTerm_correct [TermParametricity] [CpsFoldCorrectness] :
   ∀ {t : Ty} (E : TermClosed t) (k : PType.denote (cpsType t) → Bool),
     ∃ r,
       PTermClosed.denote (CpsTerm E) k = k r ∧
@@ -675,7 +679,7 @@ theorem CpsTerm_correct [TermParametricity] [CpsTermCorrectness] :
   simpa [PTermClosed.denote, CpsTerm, TermClosed.denote]
     using cpsTerm_correct_of_equiv (e1 := E Ty.denote) (e2 := E CVar) hEq hRelNil k
 
-theorem CpsTerm_correct_bool [TermParametricity] [CpsTermCorrectness] :
+theorem CpsTerm_correct_bool [TermParametricity] [CpsFoldCorrectness] :
   ∀ (E : TermClosed .bool) (k : Bool → Bool),
     PTermClosed.denote (CpsTerm E) k = k (TermClosed.denote E) := by
   intro E k
