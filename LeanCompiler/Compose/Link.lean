@@ -57,4 +57,17 @@ def ffiIdentCps (E : Exp1) : CPS.ExpClosed :=
             .Call k x))))) (fun f =>
       CPSify.cpsExp (E var f) (fun _ => .EHalt) (fun _ => .EUncaught))
 
+def LinkOneFuncStatement (F : Exp2) (E : Exp1) : Prop :=
+  ∀ s h r,
+    Core.Eval [] [] (linkOneFuncCore F E Core.Val) s h r →
+      Exp2Wf F →
+        Exp1Wf E →
+          CPS.Eval [] [] (linkOneFuncCps F E CPS.Val) (CPSifySpec.cpsResult r)
+
+def LinkFfiIdentStatement (E : Exp1) : Prop :=
+  ∀ s h r,
+    Core.Eval [] [] (ffiIdentCore E Core.Val) s h r →
+      Exp1Wf E →
+        CPS.Eval [] [] (ffiIdentCps E CPS.Val) (CPSifySpec.cpsResult r)
+
 end LeanCompiler.Compose.Link

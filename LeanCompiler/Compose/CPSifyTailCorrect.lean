@@ -46,4 +46,9 @@ theorem compFunc_intro
   intro hEq
   exact ⟨f2', rfl, hEq⟩
 
+def CpsExpCorrect (E : Core.ExpClosed) : Prop :=
+  ∀ s h r,
+    Core.Eval [] [] (E Core.Val) s h r →
+      CPS.Eval [] [] (CPSifyTail.CpsExp E CPS.Val) (CPSifySpec.cpsResult r)
+
 end LeanCompiler.Compose.CPSifyTailCorrect
