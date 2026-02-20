@@ -15,10 +15,11 @@ open LeanCompiler.STLC.CCify
 @[simp] def compileTy (t : Ty) : CType :=
   .data (cpsType t)
 
-@[simp] noncomputable def compile {t : Ty} (E : TermClosed t) : CProgClosed (cpsType t) :=
+@[simp] noncomputable def compile [PTermParametricity] {t : Ty}
+    (E : TermClosed t) : CProgClosed (cpsType t) :=
   CcTerm (CpsTerm E)
 
-theorem compile_correct (E : TermClosed .bool) :
+theorem compile_correct [TermParametricity] [PTermParametricity] (E : TermClosed .bool) :
     CProgClosed.denote (compile E) (fun b => b) = TermClosed.denote E := by
   unfold compile
   simpa using Eq.trans

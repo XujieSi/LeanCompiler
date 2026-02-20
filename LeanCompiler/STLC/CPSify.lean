@@ -184,7 +184,7 @@ theorem cpsTerm_correct_of_equiv :
       refine ⟨r2, ?_, hLR2⟩
       simpa [rf] using hRun
 
-theorem CpsTerm_correct :
+theorem CpsTerm_correct [TermParametricity] :
   ∀ {t : Ty} (E : TermClosed t) (k : PType.denote (cpsType t) → Bool),
     ∃ r,
       PTermClosed.denote (CpsTerm E) k = k r ∧
@@ -202,7 +202,7 @@ theorem CpsTerm_correct :
   simpa [PTermClosed.denote, CpsTerm, TermClosed.denote]
     using cpsTerm_correct_of_equiv (e1 := E Ty.denote) (e2 := E CVar) hEq hRelNil k
 
-theorem CpsTerm_correct_bool :
+theorem CpsTerm_correct_bool [TermParametricity] :
   ∀ (E : TermClosed .bool) (k : Bool → Bool),
     PTermClosed.denote (CpsTerm E) k = k (TermClosed.denote E) := by
   intro E k

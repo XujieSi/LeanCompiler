@@ -660,7 +660,7 @@ theorem wfTerm_of_equiv :
       hEq)
       hCtx
 
-theorem ptermWf :
+theorem ptermWf [PTermParametricity] :
   ∀ {result : PType} (E : PTermClosed result),
     WfTerm ([] : List PType) (E NatVar) := by
   intro result E
@@ -887,12 +887,13 @@ theorem ccTerm_correct_of_equiv :
                 x := hRhs.symm)
       hEq)
 
-@[simp] noncomputable def CcTerm {result : PType} (E : PTermClosed result) : CProgClosed result :=
+@[simp] noncomputable def CcTerm [PTermParametricity] {result : PType}
+    (E : PTermClosed result) : CProgClosed result :=
   fun var =>
     mapFuncs (fun f => f PUnit.unit)
       (ccTerm var result (E NatVar) [] (ptermWf E))
 
-theorem CcTerm_correct :
+theorem CcTerm_correct [PTermParametricity] :
   ∀ {result : PType} (E : PTermClosed result) (k : PType.denote result → Bool),
     CProgClosed.denote (CcTerm E) k = PTermClosed.denote E k := by
   intro result E k

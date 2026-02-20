@@ -3,6 +3,7 @@ import LeanCompiler.STLC.Compile
 namespace LeanCompiler.STLC.Examples
 
 open LeanCompiler.STLC.Source
+open LeanCompiler.STLC.CPS
 open LeanCompiler.STLC.CPSify
 open LeanCompiler.STLC.Compile
 open LeanCompiler.STLC.CC
@@ -63,6 +64,10 @@ def cpsTestSecond := CpsTerm testSecond
 def cpsApp := CpsTerm app
 def cpsFalsAgain2 := CpsTerm falsAgain2
 
+section Parametric
+
+variable [TermParametricity] [PTermParametricity]
+
 noncomputable def ccFals := compile fals
 noncomputable def ccTru := compile tru
 noncomputable def ccIdent := compile ident
@@ -79,5 +84,7 @@ example : CProgClosed.denote ccFals (fun b => b) = false := by
 
 example : CProgClosed.denote ccTestSecond (fun b => b) = true := by
   simpa [ccTestSecond, testSecond] using compile_correct testSecond
+
+end Parametric
 
 end LeanCompiler.STLC.Examples

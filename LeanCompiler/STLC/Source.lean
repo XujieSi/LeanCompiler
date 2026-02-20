@@ -57,8 +57,14 @@ inductive TermEquiv {var1 var2 : Ty → Type} :
       (∀ v1 v2, TermEquiv (mkPair v1 v2 :: G) (f1 v1) (f2 v2)) →
       TermEquiv G (.abs f1) (.abs f2)
 
-axiom termEquivClosed :
+class TermParametricity : Prop where
+  closed :
+    ∀ {t : Ty} (E : TermClosed t) (var1 var2 : Ty → Type),
+      TermEquiv ([] : Ctxt var1 var2) (E var1) (E var2)
+
+theorem termEquivClosed [TermParametricity] :
   ∀ {t : Ty} (E : TermClosed t) (var1 var2 : Ty → Type),
-    TermEquiv ([] : Ctxt var1 var2) (E var1) (E var2)
+    TermEquiv ([] : Ctxt var1 var2) (E var1) (E var2) :=
+  TermParametricity.closed
 
 end LeanCompiler.STLC.Source

@@ -111,8 +111,14 @@ mutual
         PPrimopEquiv G (.abs f1) (.abs f2)
 end
 
-axiom ptermEquivClosed :
+class PTermParametricity : Prop where
+  closed :
+    ∀ {result : PType} (E : PTermClosed result) (var1 var2 : PType → Type),
+      PTermEquiv ([] : Ctxt var1 var2) (E var1) (E var2)
+
+theorem ptermEquivClosed [PTermParametricity] :
   ∀ {result : PType} (E : PTermClosed result) (var1 var2 : PType → Type),
-    PTermEquiv ([] : Ctxt var1 var2) (E var1) (E var2)
+    PTermEquiv ([] : Ctxt var1 var2) (E var1) (E var2) :=
+  PTermParametricity.closed
 
 end LeanCompiler.STLC.CPS
