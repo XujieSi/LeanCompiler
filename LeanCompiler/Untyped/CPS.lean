@@ -121,12 +121,60 @@ inductive Eval : Closures → Heap → ExpV → Result → Prop where
   | EvalUncaught : ∀ s h v,
       Eval s h (.EUncaught v) (.Ex v)
 
--- Placeholder theorem surface for pass-correctness work.
-axiom eval_det :
+theorem evalP_det :
+    ∀ {s1 h1 p s2 h2 v},
+      EvalP s1 h1 p s2 h2 v →
+        ∀ {s2' h2' v'},
+          EvalP s1 h1 p s2' h2' v' →
+            s2 = s2' ∧ h2 = h2' ∧ v = v' := by
+  intro s1 h1 p s2 h2 v hEval1 s2' h2' v' hEval2
+  cases hEval1 <;> cases hEval2 <;> simp at *
+  case EvalRead.EvalRead hLookup hLookup2 =>
+    rw [hLookup] at hLookup2
+    cases hLookup2
+    simp
+
+theorem eval_det :
   ∀ {s h e r1},
     Eval s h e r1 →
       ∀ {r2},
         Eval s h e r2 →
-          r1 = r2
+          r1 = r2 := by
+  intro s h e r1 hEval1
+  induction hEval1 with
+  | EvalHalt s h v =>
+      intro r2 hEval2
+      cases hEval2
+      rfl
+  | EvalApp s1 h1 l v1 f v2 hLookup hCall ih =>
+      intro r2 hEval2
+      cases hEval2 with
+      | EvalApp _ _ _ _ _ _ hLookup2 hCall2 =>
+          rw [hLookup] at hLookup2
+          cases hLookup2
+          exact ih hCall2
+  | EvalBind s1 h1 p e s2 h2 v1 v2 hPrim hCont ih =>
+      intro r2 hEval2
+      cases hEval2 with
+      | EvalBind _ _ _ _ _ _ _ _ hPrim2 hCont2 =>
+          rcases evalP_det hPrim hPrim2 with ⟨hs, hh, hv⟩
+          cases hs
+          cases hh
+          cases hv
+          exact ih hCont2
+  | EvalCaseL s1 h1 v e1 e2 r hCase ih =>
+      intro r2 hEval2
+      cases hEval2 with
+      | EvalCaseL _ _ _ _ _ _ hCase2 =>
+          exact ih hCase2
+  | EvalCaseR s1 h1 v e1 e2 r hCase ih =>
+      intro r2 hEval2
+      cases hEval2 with
+      | EvalCaseR _ _ _ _ _ _ hCase2 =>
+          exact ih hCase2
+  | EvalUncaught s h v =>
+      intro r2 hEval2
+      cases hEval2
+      rfl
 
 end LeanCompiler.Untyped.CPS

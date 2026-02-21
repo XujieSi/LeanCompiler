@@ -215,6 +215,14 @@ def allocProg (pr : Flat.Prog) : Flat.Prog :=
     nslots := raMax pr.nslots ra
     body := er.build ra }
 
+@[simp] theorem allocProg_funcs (pr : Flat.Prog) :
+    (allocProg pr).funcs = pr.funcs.map allocFunc := by
+  simp [allocProg]
+
+@[simp] theorem allocProg_funcs_length (pr : Flat.Prog) :
+    (allocProg pr).funcs.length = pr.funcs.length := by
+  simp [allocProg]
+
 -- Placeholder theorem surface.
 axiom allocProg_correct :
   ∀ (pr : Flat.Prog) (_r : Flat.Result),
