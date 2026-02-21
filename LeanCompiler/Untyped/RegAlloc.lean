@@ -103,6 +103,20 @@ abbrev SlotAlloc := Nat → Option Nat
 @[simp] theorem allocVar_funcVar (ra : SlotAlloc) (n : Nat) :
     allocVar ra (.FuncVar n) = .FuncVar n := rfl
 
+def SlotCompatible (ra : SlotAlloc) (sls : List (Option Flat.Val)) : Prop :=
+  ∀ n, Flat.get sls (.Slot (allocSlot ra n)) = Flat.get sls (.Slot n)
+
+@[simp] theorem get_allocVar_of_compatible
+    {ra : SlotAlloc} {sls : List (Option Flat.Val)} {v : Flat.Var} :
+    SlotCompatible ra sls →
+      Flat.get sls (allocVar ra v) = Flat.get sls v := by
+  intro hCompat
+  cases v with
+  | Slot n =>
+      simpa [allocVar] using hCompat n
+  | FuncVar n =>
+      simp [allocVar]
+
 @[simp] def allocPrimop (ra : SlotAlloc) (p : Flat.Primop) : Flat.Primop :=
   match p with
   | .Unit => .Unit
@@ -116,6 +130,65 @@ abbrev SlotAlloc := Nat → Option Nat
   | .Write x y => .Write (allocVar ra x) (allocVar ra y)
   | .Const b => .Const b
   | .Eq x y => .Eq (allocVar ra x) (allocVar ra y)
+
+theorem evalP_allocPrimop
+    {sls : List (Option Flat.Val)} {h h' : List Flat.Val}
+    {p : Flat.Primop} {v : Flat.Val} {ra : SlotAlloc} :
+    SlotCompatible ra sls →
+      Flat.EvalP sls h p h' v →
+        Flat.EvalP sls h (allocPrimop ra p) h' v := by
+  intro hCompat hEval
+  have hget : ∀ x, Flat.get sls (allocVar ra x) = Flat.get sls x :=
+    fun x => get_allocVar_of_compatible (ra := ra) (sls := sls) (v := x) hCompat
+  induction hEval with
+  | EvalUnit =>
+      simpa [allocPrimop] using (Flat.EvalP.EvalUnit (slots := sls) (h := h))
+  | EvalPair x1 x2 v1 v2 hx1 hx2 =>
+      refine Flat.EvalP.EvalPair (slots := sls) (h := h)
+        (x1 := allocVar ra x1) (x2 := allocVar ra x2) (v1 := v1) (v2 := v2) ?_ ?_
+      · exact (hget x1).trans hx1
+      · exact (hget x2).trans hx2
+  | EvalFst x v1 v2 hx =>
+      refine Flat.EvalP.EvalFst (slots := sls) (h := h)
+        (x := allocVar ra x) (v1 := v1) (v2 := v2) ?_
+      exact (hget x).trans hx
+  | EvalSnd x v1 v2 hx =>
+      refine Flat.EvalP.EvalSnd (slots := sls) (h := h)
+        (x := allocVar ra x) (v1 := v1) (v2 := v2) ?_
+      exact (hget x).trans hx
+  | EvalInl x v hx =>
+      refine Flat.EvalP.EvalInl (slots := sls) (h := h)
+        (x := allocVar ra x) (v := v) ?_
+      exact (hget x).trans hx
+  | EvalInr x v hx =>
+      refine Flat.EvalP.EvalInr (slots := sls) (h := h)
+        (x := allocVar ra x) (v := v) ?_
+      exact (hget x).trans hx
+  | EvalNew x v hx =>
+      refine Flat.EvalP.EvalNew (slots := sls) (h := h)
+        (x := allocVar ra x) (v := v) ?_
+      exact (hget x).trans hx
+  | EvalRead x l v hx hl =>
+      refine Flat.EvalP.EvalRead (slots := sls) (h := h)
+        (x := allocVar ra x) (l := l) (v := v) ?_ hl
+      exact (hget x).trans hx
+  | EvalWrite x1 x2 l v hx1 hx2 =>
+      refine Flat.EvalP.EvalWrite (slots := sls) (h := h)
+        (x1 := allocVar ra x1) (x2 := allocVar ra x2) (l := l) (v := v) ?_ ?_
+      · exact (hget x1).trans hx1
+      · exact (hget x2).trans hx2
+  | EvalConst b =>
+      simpa [allocPrimop] using (Flat.EvalP.EvalConst (slots := sls) (h := h) (b := b))
+  | EvalEqT x1 x2 b hx1 hx2 =>
+      refine Flat.EvalP.EvalEqT (slots := sls) (h := h)
+        (x1 := allocVar ra x1) (x2 := allocVar ra x2) (b := b) ?_ ?_
+      · exact (hget x1).trans hx1
+      · exact (hget x2).trans hx2
+  | EvalEqF x1 x2 b1 b2 hx1 hx2 hne =>
+      refine Flat.EvalP.EvalEqF (slots := sls) (h := h)
+        (x1 := allocVar ra x1) (x2 := allocVar ra x2) (b1 := b1) (b2 := b2) ?_ ?_ hne
+      · exact (hget x1).trans hx1
+      · exact (hget x2).trans hx2
 
 structure AllocResult : Type where
   live : NSet
