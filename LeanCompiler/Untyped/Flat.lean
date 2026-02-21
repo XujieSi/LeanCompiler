@@ -57,6 +57,14 @@ inductive Val : Type where
   | _ :: xs, 0, v => v :: xs
   | x :: xs, n + 1, v => x :: updateAt xs n v
 
+@[simp] theorem updateAt_length {α : Type} (xs : List α) (n : Nat) (v : α) :
+    (updateAt xs n v).length = xs.length := by
+  induction xs generalizing n with
+  | nil =>
+      cases n <;> simp [updateAt]
+  | cons x xs ih =>
+      cases n <;> simp [updateAt, ih]
+
 @[simp] def lookup? {α : Type} (xs : List α) (n : Nat) : Option α :=
   xs[n]?
 

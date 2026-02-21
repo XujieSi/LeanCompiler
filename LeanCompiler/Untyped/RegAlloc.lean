@@ -241,6 +241,125 @@ theorem evalP_allocPrimop
   exact evalP_allocPrimop_of_slotRel
     (ra := ra) (src := sls) (dst := sls) hCompat hEval
 
+@[simp] def allocExpDirect (ra : SlotAlloc) : Flat.Exp → Flat.Exp
+  | .EHalt x =>
+      .EHalt (allocVar ra x)
+  | .Call f x =>
+      .Call (allocVar ra f) (allocVar ra x)
+  | .Assign sl p e =>
+      .Assign (allocSlot ra sl) (allocPrimop ra p) (allocExpDirect ra e)
+  | .ECase x sl1 e1 sl2 e2 =>
+      .ECase (allocVar ra x) (allocSlot ra sl1) (allocExpDirect ra e1) (allocSlot ra sl2) (allocExpDirect ra e2)
+  | .EUncaught x =>
+      .EUncaught (allocVar ra x)
+
+theorem eval_allocExpDirect_of_slotRel
+    {funcs h src e r ra} :
+    Flat.Eval funcs h src e r →
+      ∀ {dst},
+        SlotRel ra src dst →
+        AllocInjective ra →
+        (∀ n, n < src.length → allocSlot ra n < dst.length) →
+          Flat.Eval funcs h dst (allocExpDirect ra e) r := by
+  intro hEval
+  induction hEval with
+  | EvalHalt h src x v hGet =>
+      intro dst hRel _hInj _hBound
+      refine Flat.Eval.EvalHalt (funcs := funcs) (h := h) (sls := dst)
+        (x := allocVar ra x) (v := v) ?_
+      exact (get_allocVar_of_slotRel (ra := ra) (src := src) (dst := dst) (v := x) hRel).trans hGet
+  | EvalCall h src f fn fc x xv r hGetF hGetX hLookup hBody _ih =>
+      intro dst hRel _hInj _hBound
+      refine Flat.Eval.EvalCall (funcs := funcs) (h := h) (sls := dst)
+        (f := allocVar ra f) (fn := fn) (fc := fc) (x := allocVar ra x) (xv := xv) (r := r) ?_ ?_ ?_ ?_
+      · exact (get_allocVar_of_slotRel (ra := ra) (src := src) (dst := dst) (v := f) hRel).trans hGetF
+      · exact (get_allocVar_of_slotRel (ra := ra) (src := src) (dst := dst) (v := x) hRel).trans hGetX
+      · exact hLookup
+      · exact hBody
+  | EvalAssign src h1 p h2 v sl e r hPrim hlt hCont ih =>
+      intro dst hRel hInj hBound
+      have hPrim' : Flat.EvalP dst h1 (allocPrimop ra p) h2 v :=
+        evalP_allocPrimop_of_slotRel (ra := ra) (src := src) (dst := dst) hRel hPrim
+      have hsl' : allocSlot ra sl < dst.length := hBound sl hlt
+      have hRel' : SlotRel ra (Flat.updateAt src sl (some v))
+          (Flat.updateAt dst (allocSlot ra sl) (some v)) :=
+        slotRel_update_of_injective
+          (ra := ra) (src := src) (dst := dst) (sl := sl) (v := v)
+          hRel hInj hlt hsl'
+      have hBound' :
+          ∀ n, n < (Flat.updateAt src sl (some v)).length →
+            allocSlot ra n < (Flat.updateAt dst (allocSlot ra sl) (some v)).length := by
+        intro n hn
+        have hnSrc : n < src.length := by
+          simpa [Flat.updateAt_length] using hn
+        have hDstN : allocSlot ra n < dst.length := hBound n hnSrc
+        simpa [Flat.updateAt_length] using hDstN
+      have hCont' := ih
+        (dst := Flat.updateAt dst (allocSlot ra sl) (some v))
+        hRel' hInj hBound'
+      exact Flat.Eval.EvalAssign
+        (funcs := funcs) (sls := dst) (h1 := h1)
+        (p := allocPrimop ra p) (h2 := h2) (v := v)
+        (sl := allocSlot ra sl) (e := allocExpDirect ra e) (r := r)
+        hPrim' hsl' hCont'
+  | EvalCaseL src x v h sl1 e1 r sl2 e2 hGet hlt hCont ih =>
+      intro dst hRel hInj hBound
+      have hGet' : Flat.get dst (allocVar ra x) = some (.VInl v) :=
+        (get_allocVar_of_slotRel (ra := ra) (src := src) (dst := dst) (v := x) hRel).trans hGet
+      have hsl1' : allocSlot ra sl1 < dst.length := hBound sl1 hlt
+      have hRel' : SlotRel ra (Flat.updateAt src sl1 (some v))
+          (Flat.updateAt dst (allocSlot ra sl1) (some v)) :=
+        slotRel_update_of_injective
+          (ra := ra) (src := src) (dst := dst) (sl := sl1) (v := v)
+          hRel hInj hlt hsl1'
+      have hBound' :
+          ∀ n, n < (Flat.updateAt src sl1 (some v)).length →
+            allocSlot ra n < (Flat.updateAt dst (allocSlot ra sl1) (some v)).length := by
+        intro n hn
+        have hnSrc : n < src.length := by
+          simpa [Flat.updateAt_length] using hn
+        have hDstN : allocSlot ra n < dst.length := hBound n hnSrc
+        simpa [Flat.updateAt_length] using hDstN
+      have hCont' := ih
+        (dst := Flat.updateAt dst (allocSlot ra sl1) (some v))
+        hRel' hInj hBound'
+      exact Flat.Eval.EvalCaseL
+        (funcs := funcs) (sls := dst) (x := allocVar ra x) (v := v)
+        (h := h) (sl1 := allocSlot ra sl1) (e1 := allocExpDirect ra e1)
+        (r := r) (sl2 := allocSlot ra sl2) (e2 := allocExpDirect ra e2)
+        hGet' hsl1' hCont'
+  | EvalCaseR src x v h sl1 e1 r sl2 e2 hGet hlt hCont ih =>
+      intro dst hRel hInj hBound
+      have hGet' : Flat.get dst (allocVar ra x) = some (.VInr v) :=
+        (get_allocVar_of_slotRel (ra := ra) (src := src) (dst := dst) (v := x) hRel).trans hGet
+      have hsl2' : allocSlot ra sl2 < dst.length := hBound sl2 hlt
+      have hRel' : SlotRel ra (Flat.updateAt src sl2 (some v))
+          (Flat.updateAt dst (allocSlot ra sl2) (some v)) :=
+        slotRel_update_of_injective
+          (ra := ra) (src := src) (dst := dst) (sl := sl2) (v := v)
+          hRel hInj hlt hsl2'
+      have hBound' :
+          ∀ n, n < (Flat.updateAt src sl2 (some v)).length →
+            allocSlot ra n < (Flat.updateAt dst (allocSlot ra sl2) (some v)).length := by
+        intro n hn
+        have hnSrc : n < src.length := by
+          simpa [Flat.updateAt_length] using hn
+        have hDstN : allocSlot ra n < dst.length := hBound n hnSrc
+        simpa [Flat.updateAt_length] using hDstN
+      have hCont' := ih
+        (dst := Flat.updateAt dst (allocSlot ra sl2) (some v))
+        hRel' hInj hBound'
+      exact Flat.Eval.EvalCaseR
+        (funcs := funcs) (sls := dst) (x := allocVar ra x) (v := v)
+        (h := h) (sl1 := allocSlot ra sl1) (e1 := allocExpDirect ra e1)
+        (r := r) (sl2 := allocSlot ra sl2) (e2 := allocExpDirect ra e2)
+        hGet' hsl2' hCont'
+  | EvalUncaught h src x v hGet =>
+      intro dst hRel _hInj _hBound
+      refine Flat.Eval.EvalUncaught (funcs := funcs) (h := h) (sls := dst)
+        (x := allocVar ra x) (v := v) ?_
+      exact (get_allocVar_of_slotRel (ra := ra) (src := src) (dst := dst) (v := x) hRel).trans hGet
+
 structure AllocResult : Type where
   live : NSet
   interf : ESet
