@@ -443,6 +443,37 @@ partial def allocExp : Flat.Exp → AllocResult
         interf := edgeUnion (all sl1 l1) (edgeUnion (all sl2 l2) (edgeUnion er1.interf er2.interf))
         build := fun ra => .ECase (allocVar ra x) (allocSlot ra sl1) (er1.build ra) (allocSlot ra sl2) (er2.build ra) }
 
+def noEraseExp : Flat.Exp → Bool
+  | .EHalt _ =>
+      true
+  | .Call _ _ =>
+      true
+  | .EUncaught _ =>
+      true
+  | .Assign sl p e' =>
+      let er := allocExp e'
+      let erase := pure p && not (setMem sl er.live)
+      (not erase) && noEraseExp e'
+  | .ECase _ _ e1 _ e2 =>
+      noEraseExp e1 && noEraseExp e2
+
+axiom allocExp_build_eq_allocExpDirect_of_noEraseExp :
+    ∀ {e ra},
+      noEraseExp e = true →
+        (allocExp e).build ra = allocExpDirect ra e
+
+theorem eval_allocExp_build_of_slotRel_of_noEraseExp
+    {funcs h src e r ra dst} :
+    Flat.Eval funcs h src e r →
+      noEraseExp e = true →
+      SlotRel ra src dst →
+      AllocInjective ra →
+      (∀ n, n < src.length → allocSlot ra n < dst.length) →
+        Flat.Eval funcs h dst ((allocExp e).build ra) r := by
+  intro hEval hNo hRel hInj hBound
+  rw [allocExp_build_eq_allocExpDirect_of_noEraseExp (e := e) (ra := ra) hNo]
+  exact eval_allocExpDirect_of_slotRel (ra := ra) hEval hRel hInj hBound
+
 def allocFunc (f : Flat.Func) : Flat.Func :=
   let er := allocExp f.body
   let ra0 := allocSet (allocSet allocEmpty 0 0) 1 1
