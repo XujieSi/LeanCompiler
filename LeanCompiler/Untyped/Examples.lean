@@ -66,6 +66,15 @@ def run_econstEqT : Asm.Heap 4 × Asm.Result :=
 def run_econstEqF : Asm.Heap 4 × Asm.Result :=
   runCompiled econstEqF
 
+def run_ethrow : Asm.Heap 4 × Asm.Result :=
+  runCompiled ethrow
+
+def run_ecatchUnit : Asm.Heap 4 × Asm.Result :=
+  runCompiled ecatchUnit
+
+def run_eidentApp : Asm.Heap 4 × Asm.Result :=
+  runCompiled eidentApp
+
 theorem run_eunit_expected :
     run_eunit = (#[], .Ans 0) := by
   native_decide
@@ -80,6 +89,18 @@ theorem run_econstEqT_expected :
 
 theorem run_econstEqF_expected :
     run_econstEqF = (#[], .Ans 7) := by
+  native_decide
+
+theorem run_ethrow_expected :
+    run_ethrow = (#[], .Ex 0) := by
+  native_decide
+
+theorem run_ecatchUnit_expected :
+    run_ecatchUnit = (#[], .Ans 0) := by
+  native_decide
+
+theorem run_eidentApp_expected :
+    run_eidentApp = (#[0, 0, 0, 0, 0, 0, 0, 5, 0], .Ex 0) := by
   native_decide
 
 end LeanCompiler.Untyped.Examples
