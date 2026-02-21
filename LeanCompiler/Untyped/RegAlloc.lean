@@ -4,13 +4,199 @@ namespace LeanCompiler.Untyped.RegAlloc
 
 open LeanCompiler.Untyped.Flat
 
+abbrev NSet := List Nat
+abbrev ESet := List (Nat × Nat)
+
+@[simp] def setMem (x : Nat) (s : NSet) : Bool :=
+  s.any (fun y => y == x)
+
+@[simp] def setAdd (x : Nat) (s : NSet) : NSet :=
+  if setMem x s then s else x :: s
+
+@[simp] def setRemove (x : Nat) (s : NSet) : NSet :=
+  s.filter (fun y => not (y == x))
+
+@[simp] def setUnion (s1 s2 : NSet) : NSet :=
+  s1.foldl (fun acc x => setAdd x acc) s2
+
+@[simp] def edgeCanon (a b : Nat) : Nat × Nat :=
+  if a ≤ b then (a, b) else (b, a)
+
+@[simp] def edgeMem (e : Nat × Nat) (es : ESet) : Bool :=
+  es.any (fun e' => e' == e)
+
+@[simp] def edgeAdd (a b : Nat) (es : ESet) : ESet :=
+  if a == b then
+    es
+  else
+    let e := edgeCanon a b
+    if edgeMem e es then es else e :: es
+
+@[simp] def edgeUnion (es1 es2 : ESet) : ESet :=
+  es1.foldl (fun acc e => if edgeMem e acc then acc else e :: acc) es2
+
+@[simp] def all (sl : Nat) (s : NSet) : ESet :=
+  s.foldl (fun acc sl' => edgeAdd sl sl' acc) []
+
+@[simp] def liveV (v : Flat.Var) : NSet :=
+  match v with
+  | .Slot n => [n]
+  | .FuncVar _ => []
+
+@[simp] def liveP (p : Flat.Primop) : NSet :=
+  match p with
+  | .Unit => []
+  | .Pair x y => setUnion (liveV x) (liveV y)
+  | .EFst x => liveV x
+  | .ESnd x => liveV x
+  | .EInl x => liveV x
+  | .EInr x => liveV x
+  | .New x => liveV x
+  | .Read x => liveV x
+  | .Write x y => setUnion (liveV x) (liveV y)
+  | .Const _ => []
+  | .Eq x y => setUnion (liveV x) (liveV y)
+
+@[simp] def pure (p : Flat.Primop) : Bool :=
+  match p with
+  | .New _ => false
+  | .Write _ _ => false
+  | _ => true
+
+abbrev SlotAlloc := Nat → Option Nat
+
+@[simp] def allocEmpty : SlotAlloc :=
+  fun _ => none
+
+@[simp] def allocSet (ra : SlotAlloc) (sl reg : Nat) : SlotAlloc :=
+  fun x => if x = sl then some reg else ra x
+
+@[simp] def allocSlot (ra : SlotAlloc) (sl : Nat) : Nat :=
+  match ra sl with
+  | some r => r
+  | none => sl
+
+@[simp] def allocVar (ra : SlotAlloc) (v : Flat.Var) : Flat.Var :=
+  match v with
+  | .Slot n => .Slot (allocSlot ra n)
+  | .FuncVar n => .FuncVar n
+
+@[simp] def allocPrimop (ra : SlotAlloc) (p : Flat.Primop) : Flat.Primop :=
+  match p with
+  | .Unit => .Unit
+  | .Pair x y => .Pair (allocVar ra x) (allocVar ra y)
+  | .EFst x => .EFst (allocVar ra x)
+  | .ESnd x => .ESnd (allocVar ra x)
+  | .EInl x => .EInl (allocVar ra x)
+  | .EInr x => .EInr (allocVar ra x)
+  | .New x => .New (allocVar ra x)
+  | .Read x => .Read (allocVar ra x)
+  | .Write x y => .Write (allocVar ra x) (allocVar ra y)
+  | .Const b => .Const b
+  | .Eq x y => .Eq (allocVar ra x) (allocVar ra y)
+
+structure AllocResult : Type where
+  live : NSet
+  interf : ESet
+  build : SlotAlloc → Flat.Exp
+
+instance : Inhabited AllocResult where
+  default := { live := [], interf := [], build := fun _ => default }
+
+@[simp] def neighbors (interf : ESet) (sl : Nat) : NSet :=
+  interf.foldl
+    (fun acc e =>
+      match e with
+      | (a, b) =>
+          if a == sl then setAdd b acc
+          else if b == sl then setAdd a acc
+          else acc)
+    []
+
+@[simp] def pickColor (used : NSet) : Nat :=
+  let rec go (c fuel : Nat) : Nat :=
+    match fuel with
+    | 0 => c
+    | fuel + 1 =>
+        if setMem c used then go (c + 1) fuel else c
+  go 0 (used.length + 1)
+
+@[simp] def chooseReg (interf : ESet) (ra : SlotAlloc) (sl : Nat) : Nat :=
+  let used :=
+    (neighbors interf sl).foldl
+      (fun acc sl' =>
+        match ra sl' with
+        | some r => setAdd r acc
+        | none => acc)
+      []
+  pickColor used
+
+@[simp] def chooseRegs (nslots : Nat) (interf : ESet) (ra0 : SlotAlloc) : SlotAlloc :=
+  (List.range nslots).foldl
+    (fun ra sl =>
+      match ra sl with
+      | some _ => ra
+      | none => allocSet ra sl (chooseReg interf ra sl))
+    ra0
+
+@[simp] def raMax (nslots : Nat) (ra : SlotAlloc) : Nat :=
+  (List.range nslots).foldl (fun m sl => Nat.max m (allocSlot ra sl + 1)) 0
+
+partial def allocExp : Flat.Exp → AllocResult
+  | .EHalt x =>
+      { live := liveV x
+        interf := []
+        build := fun ra => .EHalt (allocVar ra x) }
+  | .EUncaught x =>
+      { live := liveV x
+        interf := []
+        build := fun ra => .EUncaught (allocVar ra x) }
+
+  | .Call f x =>
+      { live := setUnion (liveV f) (liveV x)
+        interf := []
+        build := fun ra => .Call (allocVar ra f) (allocVar ra x) }
+
+  | .Assign sl p e' =>
+      let er := allocExp e'
+      let erase := pure p && not (setMem sl er.live)
+      let after := setRemove sl er.live
+      { live := setUnion (if erase then [] else liveP p) after
+        interf := edgeUnion (all sl after) er.interf
+        build :=
+          if erase then
+            er.build
+          else
+            fun ra => .Assign (allocSlot ra sl) (allocPrimop ra p) (er.build ra) }
+
+  | .ECase x sl1 e1 sl2 e2 =>
+      let er1 := allocExp e1
+      let er2 := allocExp e2
+      let l1 := setRemove sl1 er1.live
+      let l2 := setRemove sl2 er2.live
+      { live := setUnion (liveV x) (setUnion l1 l2)
+        interf := edgeUnion (all sl1 l1) (edgeUnion (all sl2 l2) (edgeUnion er1.interf er2.interf))
+        build := fun ra => .ECase (allocVar ra x) (allocSlot ra sl1) (er1.build ra) (allocSlot ra sl2) (er2.build ra) }
+
+def allocFunc (f : Flat.Func) : Flat.Func :=
+  let er := allocExp f.body
+  let ra0 := allocSet (allocSet allocEmpty 0 0) 1 1
+  let ra := chooseRegs f.nslots er.interf ra0
+  { nslots := raMax f.nslots ra
+    body := er.build ra }
+
 def allocProg (pr : Flat.Prog) : Flat.Prog :=
-  pr
+  let fs := pr.funcs.map allocFunc
+  let er := allocExp pr.body
+  let ra := chooseRegs pr.nslots er.interf allocEmpty
+  { funcs := fs
+    nslots := raMax pr.nslots ra
+    body := er.build ra }
 
 -- Placeholder theorem surface.
 axiom allocProg_correct :
-  ∀ (pr : Flat.Prog) (r : Flat.Result),
-    Flat.evalPr pr r →
-      Flat.evalPr (allocProg pr) r
+  ∀ (pr : Flat.Prog) (_r : Flat.Result),
+    Flat.evalPr pr _r →
+      Flat.evalPr (allocProg pr) _r
 
 end LeanCompiler.Untyped.RegAlloc

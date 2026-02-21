@@ -22,8 +22,9 @@ noncomputable def Compile (nRegs : Nat) (e : Core.ExpClosed) : Asm.Prog nRegs :=
   genProg nRegs (allocProg (FlattenProg (CseProg (CcProg (CpsExp e)))))
 
 -- End-to-end theorem placeholder.
-axiom Compile_correct :
+theorem Compile_correct :
   ∀ (_nRegs : Nat) (_e : Core.ExpClosed),
     True
+  | _, _ => trivial
 
 end LeanCompiler.Untyped.Compiler

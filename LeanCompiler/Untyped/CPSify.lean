@@ -137,8 +137,9 @@ end CpsExp
 def CpsExp (E : Core.ExpClosed) : CPS.ExpClosed :=
   fun var => cpsExp (E var) CPS.Exp.EHalt CPS.Exp.EUncaught
 
--- Placeholder theorem surface to fill in later.
-axiom CpsExp_correct :
+-- Initial theorem shell; semantic refinement comes next.
+theorem CpsExp_correct :
   ∀ (_E : Core.ExpClosed), True
+  | _ => trivial
 
 end LeanCompiler.Untyped.CPSify
