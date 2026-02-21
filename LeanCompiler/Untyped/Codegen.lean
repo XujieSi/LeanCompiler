@@ -45,9 +45,7 @@ variable (nRegs : Nat)
   genSlotAux nRegs sl
 
 @[simp] def regOfSlot (f : Fin nRegs) : Asm.Reg nRegs :=
-  ⟨f.1 + 3, by
-    have h : f.1 + 3 < nRegs + 3 := Nat.add_lt_add_right f.2 3
-    simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using h⟩
+  ⟨3 + f.1, Nat.add_lt_add_left f.2 3⟩
 
 @[simp] def genSlotL (sl : Nat) : Asm.Lval nRegs :=
   match genSlot' nRegs sl with

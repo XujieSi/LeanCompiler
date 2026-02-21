@@ -30,25 +30,56 @@ def econstEqT : Core.ExpClosed :=
 def econstEqF : Core.ExpClosed :=
   fun _ => .Eq (.Const 7) (.Const 8)
 
-noncomputable def c_eunit : Asm.Prog 4 :=
+def c_eunit : Asm.Prog 4 :=
   Compile 4 eunit
 
-noncomputable def c_etrue : Asm.Prog 4 :=
+def c_etrue : Asm.Prog 4 :=
   Compile 4 etrue
 
-noncomputable def c_eidentApp : Asm.Prog 4 :=
+def c_eidentApp : Asm.Prog 4 :=
   Compile 4 eidentApp
 
-noncomputable def c_ethrow : Asm.Prog 4 :=
+def c_ethrow : Asm.Prog 4 :=
   Compile 4 ethrow
 
-noncomputable def c_ecatchUnit : Asm.Prog 4 :=
+def c_ecatchUnit : Asm.Prog 4 :=
   Compile 4 ecatchUnit
 
-noncomputable def c_econstEqT : Asm.Prog 4 :=
+def c_econstEqT : Asm.Prog 4 :=
   Compile 4 econstEqT
 
-noncomputable def c_econstEqF : Asm.Prog 4 :=
+def c_econstEqF : Asm.Prog 4 :=
   Compile 4 econstEqF
+
+def runCompiled (e : Core.ExpClosed) : Asm.Heap 4 × Asm.Result :=
+  Asm.evalPr (Compile 4 e)
+
+def run_eunit : Asm.Heap 4 × Asm.Result :=
+  runCompiled eunit
+
+def run_etrue : Asm.Heap 4 × Asm.Result :=
+  runCompiled etrue
+
+def run_econstEqT : Asm.Heap 4 × Asm.Result :=
+  runCompiled econstEqT
+
+def run_econstEqF : Asm.Heap 4 × Asm.Result :=
+  runCompiled econstEqF
+
+theorem run_eunit_expected :
+    run_eunit = (#[], .Ans 0) := by
+  native_decide
+
+theorem run_etrue_expected :
+    run_etrue = (#[], .Ans 0) := by
+  native_decide
+
+theorem run_econstEqT_expected :
+    run_econstEqT = (#[], .Ans 7) := by
+  native_decide
+
+theorem run_econstEqF_expected :
+    run_econstEqF = (#[], .Ans 7) := by
+  native_decide
 
 end LeanCompiler.Untyped.Examples

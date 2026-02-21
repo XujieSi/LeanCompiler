@@ -76,10 +76,32 @@ abbrev SlotAlloc := Nat → Option Nat
   | some r => r
   | none => sl
 
+@[simp] theorem allocSet_apply_eq (ra : SlotAlloc) (sl reg : Nat) :
+    allocSet ra sl reg sl = some reg := by
+  simp [allocSet]
+
+@[simp] theorem allocSet_apply_ne (ra : SlotAlloc) (sl reg x : Nat) (h : x ≠ sl) :
+    allocSet ra sl reg x = ra x := by
+  simp [allocSet, h]
+
+@[simp] theorem allocSlot_allocSet_eq (ra : SlotAlloc) (sl reg : Nat) :
+    allocSlot (allocSet ra sl reg) sl = reg := by
+  simp [allocSlot]
+
+@[simp] theorem allocSlot_allocSet_ne (ra : SlotAlloc) (sl reg x : Nat) (h : x ≠ sl) :
+    allocSlot (allocSet ra sl reg) x = allocSlot ra x := by
+  simp [allocSlot, allocSet, h]
+
 @[simp] def allocVar (ra : SlotAlloc) (v : Flat.Var) : Flat.Var :=
   match v with
   | .Slot n => .Slot (allocSlot ra n)
   | .FuncVar n => .FuncVar n
+
+@[simp] theorem allocVar_slot (ra : SlotAlloc) (n : Nat) :
+    allocVar ra (.Slot n) = .Slot (allocSlot ra n) := rfl
+
+@[simp] theorem allocVar_funcVar (ra : SlotAlloc) (n : Nat) :
+    allocVar ra (.FuncVar n) = .FuncVar n := rfl
 
 @[simp] def allocPrimop (ra : SlotAlloc) (p : Flat.Primop) : Flat.Primop :=
   match p with

@@ -29,6 +29,33 @@ Lean 4 port scaffold of `ltamer-2026/examples/STLC` with PHOAS-style embeddings.
 - `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/STLC/Examples.lean`
   - Ported STLC examples (`fals`, `tru`, `ident`, `first`, `second`, etc.), CPS artifacts, and compile-level sanity lemmas.
 
+### Untyped pipeline (work in progress)
+
+- `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/Untyped/Core.lean`
+  - Untyped source-like PHOAS core syntax and big-step relational semantics.
+- `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/Untyped/CPS.lean`
+  - CPS language and relational semantics.
+- `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/Untyped/CPSify.lean`
+  - Computational CPS translation.
+- `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/Untyped/CC.lean`
+  - Initial closure-conversion pass scaffold with executable transformation.
+- `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/Untyped/CSE.lean`
+  - Common-subexpression elimination computation over symbolic values.
+- `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/Untyped/Flatten.lean`
+  - Conversion from closed CPS to flat slot-based IR.
+- `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/Untyped/RegAlloc.lean`
+  - Liveness/interference-driven register allocation computation.
+- `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/Untyped/Codegen.lean`
+  - Flat-to-assembly code generation.
+- `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/Untyped/Compiler.lean`
+  - End-to-end compile pipeline wiring.
+- `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/Untyped/Examples.lean`
+  - Untyped example terms, compiled artifacts, and executable smoke outputs.
+
+Current caveats:
+- Some semantic-correctness theorems are still placeholders.
+- Closure conversion is still an initial executable scaffold, not yet proof-level faithful to the original Coq development.
+
 ## Build
 
 ```bash

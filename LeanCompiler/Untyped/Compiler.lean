@@ -18,7 +18,7 @@ open LeanCompiler.Untyped.RegAlloc
 open LeanCompiler.Untyped.Codegen
 open LeanCompiler.Untyped.Asm
 
-noncomputable def Compile (nRegs : Nat) (e : Core.ExpClosed) : Asm.Prog nRegs :=
+def Compile (nRegs : Nat) (e : Core.ExpClosed) : Asm.Prog nRegs :=
   genProg nRegs (allocProg (FlattenProg (CseProg (CcProg (CpsExp e)))))
 
 -- End-to-end theorem placeholder.
