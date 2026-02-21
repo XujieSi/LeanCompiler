@@ -60,6 +60,53 @@ inductive Val : Type where
 @[simp] def lookup? {α : Type} (xs : List α) (n : Nat) : Option α :=
   xs[n]?
 
+theorem lookup?_updateAt_eq_of_lt {α : Type} :
+    ∀ {xs : List α} {n : Nat} {v : α},
+      n < xs.length →
+        lookup? (updateAt xs n v) n = some v := by
+  intro xs
+  induction xs with
+  | nil =>
+      intro n v h
+      cases h
+  | cons x xs ih =>
+      intro n v h
+      cases n with
+      | zero =>
+          simp [lookup?, updateAt]
+      | succ n =>
+          simp at h
+          simpa [lookup?, updateAt] using ih (n := n) (v := v) h
+
+theorem lookup?_updateAt_ne {α : Type} :
+    ∀ {xs : List α} {n m : Nat} {v : α},
+      n ≠ m →
+        lookup? (updateAt xs m v) n = lookup? xs n := by
+  intro xs
+  induction xs with
+  | nil =>
+      intro n m v hne
+      cases n <;> cases m <;> simp [lookup?, updateAt] at *
+  | cons x xs ih =>
+      intro n m v hne
+      cases n with
+      | zero =>
+          cases m with
+          | zero =>
+              contradiction
+          | succ m =>
+              simp [lookup?, updateAt]
+      | succ n =>
+          cases m with
+          | zero =>
+              simp [lookup?, updateAt]
+          | succ m =>
+              have hne' : n ≠ m := by
+                intro hEq
+                apply hne
+                simp [hEq]
+              simpa [lookup?, updateAt] using ih (n := n) (m := m) (v := v) hne'
+
 @[simp] def get (slots : List (Option Val)) (x : Var) : Option Val :=
   match x with
   | .Slot f =>
@@ -67,6 +114,24 @@ inductive Val : Type where
       | some o => o
       | none => none
   | .FuncVar f => some (.VProc f)
+
+theorem get_updateAt_slot_eq_of_lt
+    {slots : List (Option Val)} {n : Nat} {v : Option Val}
+    (h : n < slots.length) :
+    get (updateAt slots n v) (.Slot n) = v := by
+  have hLookup : (updateAt slots n v)[n]? = some v := by
+    simpa [lookup?] using
+      (lookup?_updateAt_eq_of_lt (xs := slots) (n := n) (v := v) h)
+  simp [get, hLookup]
+
+theorem get_updateAt_slot_ne
+    {slots : List (Option Val)} {n m : Nat} {v : Option Val}
+    (h : n ≠ m) :
+    get (updateAt slots m v) (.Slot n) = get slots (.Slot n) := by
+  have hLookup : (updateAt slots m v)[n]? = slots[n]? := by
+    simpa [lookup?] using
+      (lookup?_updateAt_ne (xs := slots) (n := n) (m := m) (v := v) h)
+  simp [get, hLookup]
 
 inductive EvalP (slots : List (Option Val)) : List Val → Primop → List Val → Val → Prop where
   | EvalUnit : ∀ h,

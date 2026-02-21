@@ -109,6 +109,37 @@ def SlotRel (ra : SlotAlloc) (src dst : List (Option Flat.Val)) : Prop :=
 abbrev SlotCompatible (ra : SlotAlloc) (sls : List (Option Flat.Val)) : Prop :=
   SlotRel ra sls sls
 
+def AllocInjective (ra : SlotAlloc) : Prop :=
+  Function.Injective (allocSlot ra)
+
+theorem slotRel_update_of_injective
+    {ra : SlotAlloc} {src dst : List (Option Flat.Val)}
+    {sl : Nat} {v : Flat.Val} :
+    SlotRel ra src dst →
+      AllocInjective ra →
+      sl < src.length →
+      allocSlot ra sl < dst.length →
+        SlotRel ra
+          (Flat.updateAt src sl (some v))
+          (Flat.updateAt dst (allocSlot ra sl) (some v)) := by
+  intro hRel hInj hSrc hDst
+  intro n
+  by_cases hns : n = sl
+  · subst hns
+    rw [Flat.get_updateAt_slot_eq_of_lt
+      (slots := dst) (n := allocSlot ra n) (v := some v) hDst]
+    rw [Flat.get_updateAt_slot_eq_of_lt
+      (slots := src) (n := n) (v := some v) hSrc]
+  · have hAllocNe : allocSlot ra n ≠ allocSlot ra sl := by
+      intro hEq
+      apply hns
+      exact hInj hEq
+    rw [Flat.get_updateAt_slot_ne
+      (slots := dst) (n := allocSlot ra n) (m := allocSlot ra sl) (v := some v) hAllocNe]
+    rw [Flat.get_updateAt_slot_ne
+      (slots := src) (n := n) (m := sl) (v := some v) hns]
+    exact hRel n
+
 @[simp] theorem get_allocVar_of_slotRel
     {ra : SlotAlloc} {src dst : List (Option Flat.Val)} {v : Flat.Var} :
     SlotRel ra src dst →
