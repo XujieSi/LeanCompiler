@@ -157,4 +157,84 @@ inductive Eval (funcs : List Func) : List Val → List (Option Val) → Exp → 
 def evalPr (pr : Prog) (r : Result) : Prop :=
   Eval pr.funcs [] (filler pr.nslots) pr.body r
 
+theorem evalP_det :
+    ∀ {sls h1 p h2 v},
+      EvalP sls h1 p h2 v →
+        ∀ {h2' v'},
+          EvalP sls h1 p h2' v' →
+            h2 = h2' ∧ v = v' := by
+  intro sls h1 p h2 v hEval1 h2' v' hEval2
+  cases hEval1 <;> cases hEval2 <;> simp_all
+
+theorem eval_det :
+    ∀ {funcs h sls e r1},
+      Eval funcs h sls e r1 →
+        ∀ {r2},
+          Eval funcs h sls e r2 →
+            r1 = r2 := by
+  intro funcs h sls e r1 hEval1
+  induction hEval1 with
+  | EvalHalt h sls x v hGet =>
+      intro r2 hEval2
+      cases hEval2 with
+      | EvalHalt _ _ _ v2 hGet2 =>
+          rw [hGet] at hGet2
+          cases hGet2
+          rfl
+  | EvalCall h sls f fn fc x xv r hGetF hGetX hLookup hBody ih =>
+      intro r2 hEval2
+      cases hEval2 with
+      | EvalCall _ _ _ fn2 fc2 _ xv2 _ hGetF2 hGetX2 hLookup2 hBody2 =>
+          rw [hGetF] at hGetF2
+          cases hGetF2
+          rw [hGetX] at hGetX2
+          cases hGetX2
+          rw [hLookup] at hLookup2
+          cases hLookup2
+          exact ih hBody2
+  | EvalAssign sls h1 p h2 v sl e r hPrim hlt hCont ih =>
+      intro r2 hEval2
+      cases hEval2 with
+      | EvalAssign _ _ _ _ _ _ _ _ hPrim2 hlt2 hCont2 =>
+          rcases evalP_det hPrim hPrim2 with ⟨hh, hv⟩
+          cases hh
+          cases hv
+          exact ih hCont2
+  | EvalCaseL sls x v h sl1 e1 r sl2 e2 hGet hlt hCont ih =>
+      intro r2 hEval2
+      cases hEval2 with
+      | EvalCaseL _ _ _ _ _ _ _ _ _ hGet2 hlt2 hCont2 =>
+          rw [hGet] at hGet2
+          cases hGet2
+          exact ih hCont2
+      | EvalCaseR _ _ v2 _ _ _ _ _ _ hGet2 _ _ =>
+          rw [hGet] at hGet2
+          cases hGet2
+  | EvalCaseR sls x v h sl1 e1 r sl2 e2 hGet hlt hCont ih =>
+      intro r2 hEval2
+      cases hEval2 with
+      | EvalCaseL _ _ v2 _ _ _ _ _ _ hGet2 _ _ =>
+          rw [hGet] at hGet2
+          cases hGet2
+      | EvalCaseR _ _ _ _ _ _ _ _ _ hGet2 hlt2 hCont2 =>
+          rw [hGet] at hGet2
+          cases hGet2
+          exact ih hCont2
+  | EvalUncaught h sls x v hGet =>
+      intro r2 hEval2
+      cases hEval2 with
+      | EvalUncaught _ _ _ v2 hGet2 =>
+          rw [hGet] at hGet2
+          cases hGet2
+          rfl
+
+theorem evalPr_det :
+    ∀ {pr r1},
+      evalPr pr r1 →
+        ∀ {r2},
+          evalPr pr r2 →
+            r1 = r2 := by
+  intro pr r1 hEval1 r2 hEval2
+  exact eval_det hEval1 hEval2
+
 end LeanCompiler.Untyped.Flat
