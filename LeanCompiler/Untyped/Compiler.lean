@@ -71,19 +71,6 @@ def coreToClosedResult : Core.Result → Closed.Result
   | .Ans v => .Ans (coreToClosedVal v)
   | .Ex v => .Ex (coreToClosedVal v)
 
-def closedToFlatVal : Closed.Val → Flat.Val
-  | .VCont l => .VProc l
-  | .VUnit => .VUnit
-  | .VPair x y => .VPair (closedToFlatVal x) (closedToFlatVal y)
-  | .VInl v => .VInl (closedToFlatVal v)
-  | .VInr v => .VInr (closedToFlatVal v)
-  | .VRef l => .VRef l
-  | .VBase b => .VBase b
-
-def closedToFlatResult : Closed.Result → Flat.Result
-  | .Ans v => .Ans (closedToFlatVal v)
-  | .Ex v => .Ex (closedToFlatVal v)
-
 def coreToFlatVal : Core.Val → Flat.Val
   | .VFunc l => .VProc l
   | .VUnit => .VUnit
@@ -97,31 +84,31 @@ def coreToFlatResult : Core.Result → Flat.Result
   | .Ans v => .Ans (coreToFlatVal v)
   | .Ex v => .Ex (coreToFlatVal v)
 
-@[simp] theorem closedToFlatVal_coreToClosedVal (v : Core.Val) :
-    closedToFlatVal (coreToClosedVal v) = coreToFlatVal v := by
+@[simp] theorem toFlatVal_coreToClosedVal (v : Core.Val) :
+    toFlatVal (coreToClosedVal v) = coreToFlatVal v := by
   induction v with
   | VFunc l =>
       rfl
   | VUnit =>
       rfl
   | VPair x y ihx ihy =>
-      simp [coreToClosedVal, closedToFlatVal, coreToFlatVal, ihx, ihy]
+      simp [coreToClosedVal, toFlatVal, coreToFlatVal, ihx, ihy]
   | VInl v ih =>
-      simp [coreToClosedVal, closedToFlatVal, coreToFlatVal, ih]
+      simp [coreToClosedVal, toFlatVal, coreToFlatVal, ih]
   | VInr v ih =>
-      simp [coreToClosedVal, closedToFlatVal, coreToFlatVal, ih]
+      simp [coreToClosedVal, toFlatVal, coreToFlatVal, ih]
   | VRef l =>
       rfl
   | VBase b =>
       rfl
 
-@[simp] theorem closedToFlatResult_coreToClosedResult (r : Core.Result) :
-    closedToFlatResult (coreToClosedResult r) = coreToFlatResult r := by
+@[simp] theorem toFlatResult_coreToClosedResult (r : Core.Result) :
+    toFlatResult (coreToClosedResult r) = coreToFlatResult r := by
   cases r with
   | Ans v =>
-      simp [coreToClosedResult, closedToFlatResult, closedToFlatVal_coreToClosedVal, coreToFlatResult]
+      simp [coreToClosedResult, toFlatResult, toFlatVal_coreToClosedVal, coreToFlatResult]
   | Ex v =>
-      simp [coreToClosedResult, closedToFlatResult, closedToFlatVal_coreToClosedVal, coreToFlatResult]
+      simp [coreToClosedResult, toFlatResult, toFlatVal_coreToClosedVal, coreToFlatResult]
 
 theorem compile_correct_aux
     (cpsCc_correct :
@@ -131,7 +118,7 @@ theorem compile_correct_aux
     (flatten_correct :
       ∀ (P : Closed.ProgClosed) (r : Closed.Result),
         Closed.EvalPr [] (P Closed.Val) r →
-          Flat.evalPr (FlattenProg P) (closedToFlatResult r))
+          Flat.evalPr (FlattenProg P) (toFlatResult r))
     (regAlloc_correct :
       ∀ (e : Core.ExpClosed) (r : Core.Result),
         Flat.evalPr (compileFlat e) (coreToFlatResult r) →
@@ -153,7 +140,7 @@ theorem compile_correct_aux
     exact CseProg_correct (Pr := CcProg (CpsExp e)) (r := coreToClosedResult r1) hCc
   have hFlatClosed :
       Flat.evalPr (FlattenProg (CseProg (CcProg (CpsExp e))))
-        (closedToFlatResult (coreToClosedResult r1)) := by
+        (toFlatResult (coreToClosedResult r1)) := by
     exact flatten_correct (P := CseProg (CcProg (CpsExp e))) (r := coreToClosedResult r1) hCse
   have hFlat :
       Flat.evalPr (compileFlat e) (coreToFlatResult r1) := by
@@ -190,7 +177,7 @@ theorem Compile_correct_of_regAlloc_assumptions
     (flatten_correct :
       ∀ (P : Closed.ProgClosed) (r : Closed.Result),
         Closed.EvalPr [] (P Closed.Val) r →
-          Flat.evalPr (FlattenProg P) (closedToFlatResult r))
+          Flat.evalPr (FlattenProg P) (toFlatResult r))
     (compileFlat_regAlloc_assumptions :
       ∀ (e : Core.ExpClosed),
         (compileFlat e).funcs = [] ∧
@@ -218,7 +205,7 @@ theorem Compile_correct
     (flatten_correct :
       ∀ (P : Closed.ProgClosed) (r : Closed.Result),
         Closed.EvalPr [] (P Closed.Val) r →
-          Flat.evalPr (FlattenProg P) (closedToFlatResult r))
+          Flat.evalPr (FlattenProg P) (toFlatResult r))
     (regAlloc_correct :
       ∀ (e : Core.ExpClosed) (r : Core.Result),
         Flat.evalPr (compileFlat e) (coreToFlatResult r) →

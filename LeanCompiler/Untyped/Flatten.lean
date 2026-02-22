@@ -78,6 +78,27 @@ theorem comp_toFlatVal :
   | VBase b =>
       exact Comp.CompBase b
 
+theorem comp_toFlatVal_eq :
+    ∀ {v : Closed.Val} {v2 : Flat.Val},
+      Comp v v2 →
+      v2 = toFlatVal v := by
+  intro v v2 hComp
+  induction hComp with
+  | CompCont l =>
+      rfl
+  | CompUnit =>
+      rfl
+  | CompPair _ _ x' y' _ _ ihx ihy =>
+      simp [toFlatVal, ihx, ihy]
+  | CompInl _ _ _ ih =>
+      simp [toFlatVal, ih]
+  | CompInr _ _ _ ih =>
+      simp [toFlatVal, ih]
+  | CompRef l =>
+      rfl
+  | CompBase b =>
+      rfl
+
 theorem compR_toFlatResult :
     ∀ r, CompR r (toFlatResult r) := by
   intro r
@@ -86,6 +107,20 @@ theorem compR_toFlatResult :
       exact CompR.CompAns v (toFlatVal v) (comp_toFlatVal v)
   | Ex v =>
       exact CompR.CompEx v (toFlatVal v) (comp_toFlatVal v)
+
+def toFlatHeap (h : Closed.Heap) : List Flat.Val :=
+  h.map toFlatVal
+
+theorem heapComp_toFlatHeap :
+    ∀ h, HeapComp h (toFlatHeap h) := by
+  intro h
+  induction h with
+  | nil =>
+      simp [toFlatHeap]
+      exact HeapComp.nil
+  | cons x xs ih =>
+      simp [toFlatHeap]
+      exact HeapComp.cons (comp_toFlatVal x) ih
 
 def varOk (sls : List (Option Flat.Val)) (env : List Flat.Var) (v1 : Closed.Val) (n : Nat) : Prop :=
   ∃ v2, Flat.get sls (lookup env n) = some v2 ∧ Comp v1 v2
@@ -134,6 +169,16 @@ theorem heapComp_lookup :
           simp [Closed.lookup?] at hLookup
           rcases ih hLookup with ⟨v2, hLookup2, hVal⟩
           exact ⟨v2, by simpa using hLookup2, hVal⟩
+
+theorem toFlatHeap_lookup :
+    ∀ {h : Closed.Heap} {n : Nat} {v : Closed.Val},
+      Closed.lookup? h n = some v →
+      Flat.lookup? (toFlatHeap h) n = some (toFlatVal v) := by
+  intro h n v hLookup
+  have hHeap : HeapComp h (toFlatHeap h) := heapComp_toFlatHeap h
+  rcases heapComp_lookup hHeap hLookup with ⟨v2, hLookup2, hComp⟩
+  have hv2 : v2 = toFlatVal v := comp_toFlatVal_eq hComp
+  simpa [hv2] using hLookup2
 
 theorem heapComp_updateAt :
     ∀ {h1 : Closed.Heap} {h2 : List Flat.Val} {n : Nat} {v1 : Closed.Val} {v2 : Flat.Val},
@@ -373,6 +418,16 @@ partial def flattenPr (gf : Nat) (pr : Closed.Prog Nat) : Flat.Prog :=
       { funcs := p.funcs ++ [er]
         nslots := p.nslots
         body := p.body }
+
+partial def progLength (gf : Nat) (pr : Closed.Prog Nat) : Nat :=
+  match pr with
+  | .EBody _ => 0
+  | .Abs _ pr' => Nat.succ (progLength (Nat.succ gf) (pr' gf))
+
+partial def getBody2 (gf : Nat) (pr : Closed.Prog Nat) : Closed.Exp Nat :=
+  match pr with
+  | .EBody e => e
+  | .Abs _ pr' => getBody2 (Nat.succ gf) (pr' gf)
 
 def FlattenProg (P : Closed.ProgClosed) : Flat.Prog :=
   flattenPr 0 (P Nat)
