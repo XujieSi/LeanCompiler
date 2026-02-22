@@ -214,4 +214,94 @@ abbrev EvalPClosed (h1 : Heap) (P : PrimopClosed) (h2 : Heap) (v : Val) : Prop :
 abbrev EvalPrClosed (s : Closures) (P : ProgClosed) (r : Result) : Prop :=
   EvalPr s (P Val) r
 
+section Equiv
+
+variable {var1 var2 : Type}
+
+inductive PrimopEquiv : List (var1 × var2) → Primop var1 → Primop var2 → Prop where
+  | EqUnit : ∀ G,
+      PrimopEquiv G .Unit .Unit
+
+  | EqPair : ∀ G x y x' y',
+      (x, x') ∈ G →
+      (y, y') ∈ G →
+      PrimopEquiv G (.Pair x y) (.Pair x' y')
+  | EqFst : ∀ G v v',
+      (v, v') ∈ G →
+      PrimopEquiv G (.EFst v) (.EFst v')
+  | EqSnd : ∀ G v v',
+      (v, v') ∈ G →
+      PrimopEquiv G (.ESnd v) (.ESnd v')
+
+  | EqInl : ∀ G v v',
+      (v, v') ∈ G →
+      PrimopEquiv G (.EInl v) (.EInl v')
+  | EqInr : ∀ G v v',
+      (v, v') ∈ G →
+      PrimopEquiv G (.EInr v) (.EInr v')
+
+  | EqNew : ∀ G v1 v2,
+      (v1, v2) ∈ G →
+      PrimopEquiv G (.New v1) (.New v2)
+  | EqRead : ∀ G v1 v2,
+      (v1, v2) ∈ G →
+      PrimopEquiv G (.Read v1) (.Read v2)
+  | EqWrite : ∀ G v1 v1' v2 v2',
+      (v1, v2) ∈ G →
+      (v1', v2') ∈ G →
+      PrimopEquiv G (.Write v1 v1') (.Write v2 v2')
+
+  | EqConst : ∀ G b,
+      PrimopEquiv G (.Const b) (.Const b)
+  | EqEq : ∀ G v1 v1' v2 v2',
+      (v1, v2) ∈ G →
+      (v1', v2') ∈ G →
+      PrimopEquiv G (.Eq v1 v1') (.Eq v2 v2')
+
+inductive ExpEquiv : List (var1 × var2) → Exp var1 → Exp var2 → Prop where
+  | EqHalt : ∀ G v1 v2,
+      (v1, v2) ∈ G →
+      ExpEquiv G (.EHalt v1) (.EHalt v2)
+  | EqUncaught : ∀ G v1 v2,
+      (v1, v2) ∈ G →
+      ExpEquiv G (.EUncaught v1) (.EUncaught v2)
+
+  | EqBind : ∀ G p1 p2 e1 e2,
+      PrimopEquiv G p1 p2 →
+      (∀ v1 v2, ExpEquiv ((v1, v2) :: G) (e1 v1) (e2 v2)) →
+      ExpEquiv G (.Bind p1 e1) (.Bind p2 e2)
+
+  | EqApp : ∀ G f1 x1 f2 x2,
+      (f1, f2) ∈ G →
+      (x1, x2) ∈ G →
+      ExpEquiv G (.Call f1 x1) (.Call f2 x2)
+
+  | EqCase : ∀ G v v' e1 e1' e2 e2',
+      (v, v') ∈ G →
+      (∀ v1 v2, ExpEquiv ((v1, v2) :: G) (e1 v1) (e1' v2)) →
+      (∀ v1 v2, ExpEquiv ((v1, v2) :: G) (e2 v1) (e2' v2)) →
+      ExpEquiv G (.ECase v e1 e2) (.ECase v' e1' e2')
+
+inductive ProgEquiv : List (var1 × var2) → Prog var1 → Prog var2 → Prop where
+  | EqBody : ∀ G e1 e2,
+      ExpEquiv G e1 e2 →
+      ProgEquiv G (.EBody e1) (.EBody e2)
+  | EqAbs : ∀ G f1 f2 pr1 pr2,
+      (∀ F1 F2 v1 v2, ExpEquiv ((F1, F2) :: (v1, v2) :: G) (f1 F1 v1) (f2 F2 v2)) →
+      (∀ v1 v2, ProgEquiv ((v1, v2) :: G) (pr1 v1) (pr2 v2)) →
+      ProgEquiv G (.Abs f1 pr1) (.Abs f2 pr2)
+
+end Equiv
+
+def ProgWf (P : ProgClosed) : Prop :=
+  ∀ var1 var2, ProgEquiv (var1 := var1) (var2 := var2) [] (P var1) (P var2)
+
+class ProgParametricity (P : ProgClosed) : Prop where
+  closed :
+    ∀ var1 var2, ProgEquiv (var1 := var1) (var2 := var2) [] (P var1) (P var2)
+
+theorem progEquivClosed {P : ProgClosed} [ProgParametricity P] :
+    ∀ var1 var2, ProgEquiv (var1 := var1) (var2 := var2) [] (P var1) (P var2) :=
+  ProgParametricity.closed
+
 end LeanCompiler.Untyped.Closed

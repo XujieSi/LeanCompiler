@@ -11,6 +11,149 @@ open LeanCompiler.Untyped.Flat
   | some v => v
   | none => .Slot 0
 
+inductive Comp : Closed.Val → Flat.Val → Prop where
+  | CompCont : ∀ l,
+      Comp (.VCont l) (.VProc l)
+  | CompUnit :
+      Comp .VUnit .VUnit
+  | CompPair : ∀ x y x' y',
+      Comp x x' →
+      Comp y y' →
+      Comp (.VPair x y) (.VPair x' y')
+  | CompInl : ∀ v1 v2,
+      Comp v1 v2 →
+      Comp (.VInl v1) (.VInl v2)
+  | CompInr : ∀ v1 v2,
+      Comp v1 v2 →
+      Comp (.VInr v1) (.VInr v2)
+  | CompRef : ∀ l,
+      Comp (.VRef l) (.VRef l)
+  | CompBase : ∀ b,
+      Comp (.VBase b) (.VBase b)
+
+inductive HeapComp : Closed.Heap → List Flat.Val → Prop where
+  | nil : HeapComp [] []
+  | cons : ∀ {v1 v2 h1 h2},
+      Comp v1 v2 →
+      HeapComp h1 h2 →
+      HeapComp (v1 :: h1) (v2 :: h2)
+
+inductive CompR : Closed.Result → Flat.Result → Prop where
+  | CompAns : ∀ v1 v2,
+      Comp v1 v2 →
+      CompR (.Ans v1) (.Ans v2)
+  | CompEx : ∀ v1 v2,
+      Comp v1 v2 →
+      CompR (.Ex v1) (.Ex v2)
+
+def toFlatVal : Closed.Val → Flat.Val
+  | .VCont l => .VProc l
+  | .VUnit => .VUnit
+  | .VPair x y => .VPair (toFlatVal x) (toFlatVal y)
+  | .VInl v => .VInl (toFlatVal v)
+  | .VInr v => .VInr (toFlatVal v)
+  | .VRef l => .VRef l
+  | .VBase b => .VBase b
+
+def toFlatResult : Closed.Result → Flat.Result
+  | .Ans v => .Ans (toFlatVal v)
+  | .Ex v => .Ex (toFlatVal v)
+
+theorem comp_toFlatVal :
+    ∀ v, Comp v (toFlatVal v) := by
+  intro v
+  induction v with
+  | VCont l =>
+      exact Comp.CompCont l
+  | VUnit =>
+      exact Comp.CompUnit
+  | VPair x y ihx ihy =>
+      simpa [toFlatVal] using Comp.CompPair x y (toFlatVal x) (toFlatVal y) ihx ihy
+  | VInl v ih =>
+      simpa [toFlatVal] using Comp.CompInl v (toFlatVal v) ih
+  | VInr v ih =>
+      simpa [toFlatVal] using Comp.CompInr v (toFlatVal v) ih
+  | VRef l =>
+      exact Comp.CompRef l
+  | VBase b =>
+      exact Comp.CompBase b
+
+theorem compR_toFlatResult :
+    ∀ r, CompR r (toFlatResult r) := by
+  intro r
+  cases r with
+  | Ans v =>
+      exact CompR.CompAns v (toFlatVal v) (comp_toFlatVal v)
+  | Ex v =>
+      exact CompR.CompEx v (toFlatVal v) (comp_toFlatVal v)
+
+def varOk (sls : List (Option Flat.Val)) (env : List Flat.Var) (v1 : Closed.Val) (n : Nat) : Prop :=
+  ∃ v2, Flat.get sls (lookup env n) = some v2 ∧ Comp v1 v2
+
+theorem use_varOk {sls : List (Option Flat.Val)} {env : List Flat.Var} {v1 : Closed.Val} {n : Nat} :
+    varOk sls env v1 n →
+      ∃ v2, Flat.get sls (lookup env n) = some v2 ∧ Comp v1 v2 := by
+  intro h
+  exact h
+
+theorem heapComp_length :
+    ∀ {h1 : Closed.Heap} {h2 : List Flat.Val},
+      HeapComp h1 h2 →
+      h1.length = h2.length := by
+  intro h1 h2 hComp
+  induction hComp with
+  | nil =>
+      rfl
+  | cons _ _ ih =>
+      simp [ih]
+
+theorem heapComp_cons :
+    ∀ {h1 : Closed.Heap} {h2 : List Flat.Val} {v1 : Closed.Val} {v2 : Flat.Val},
+      HeapComp h1 h2 →
+      Comp v1 v2 →
+      HeapComp (v1 :: h1) (v2 :: h2) := by
+  intro h1 h2 v1 v2 hComp hVal
+  exact HeapComp.cons hVal hComp
+
+theorem heapComp_lookup :
+    ∀ {h1 : Closed.Heap} {h2 : List Flat.Val} {n : Nat} {v1 : Closed.Val},
+      HeapComp h1 h2 →
+      Closed.lookup? h1 n = some v1 →
+      ∃ v2, Flat.lookup? h2 n = some v2 ∧ Comp v1 v2 := by
+  intro h1 h2 n v1 hComp hLookup
+  induction hComp generalizing n v1 with
+  | nil =>
+      simp [Closed.lookup?] at hLookup
+  | @cons v1' v2' h1 h2 hHead hTail ih =>
+      cases n with
+      | zero =>
+          simp [Closed.lookup?] at hLookup
+          cases hLookup
+          exact ⟨v2', by simp, hHead⟩
+      | succ n =>
+          simp [Closed.lookup?] at hLookup
+          rcases ih hLookup with ⟨v2, hLookup2, hVal⟩
+          exact ⟨v2, by simpa using hLookup2, hVal⟩
+
+theorem heapComp_updateAt :
+    ∀ {h1 : Closed.Heap} {h2 : List Flat.Val} {n : Nat} {v1 : Closed.Val} {v2 : Flat.Val},
+      HeapComp h1 h2 →
+      Comp v1 v2 →
+      HeapComp (Closed.updateAt h1 n v1) (Flat.updateAt h2 n v2) := by
+  intro h1 h2 n v1 v2 hComp hVal
+  induction hComp generalizing n with
+  | nil =>
+      simp [Closed.updateAt, Flat.updateAt]
+      exact HeapComp.nil
+  | @cons x y xs ys hxy hrest ih =>
+      cases n with
+      | zero =>
+          simp [Closed.updateAt, Flat.updateAt]
+          exact HeapComp.cons hVal hrest
+      | succ n =>
+          simp [Closed.updateAt, Flat.updateAt]
+          exact HeapComp.cons hxy ih
+
 @[simp] def flattenP (p : Closed.Primop Nat) (env : List Flat.Var) : Flat.Primop :=
   match p with
   | .Unit => .Unit
@@ -28,6 +171,169 @@ open LeanCompiler.Untyped.Flat
 
   | .Const b => .Const b
   | .Eq x y => .Eq (lookup env x) (lookup env y)
+
+theorem flattenP_correct :
+    ∀ {h1 p1 h1' v1 G p2 env h2 sls},
+      Closed.EvalP h1 p1 h1' v1 →
+      Closed.PrimopEquiv (var1 := Closed.Val) (var2 := Nat) G p1 p2 →
+      HeapComp h1 h2 →
+      (∀ v n, (v, n) ∈ G → varOk sls env v n) →
+        ∃ h2' v2,
+          Flat.EvalP sls h2 (flattenP p2 env) h2' v2 ∧
+          HeapComp h1' h2' ∧
+          Comp v1 v2 := by
+  intro h1 p1 h1' v1 G p2 env h2 sls hEval hEq hHeap hVar
+  induction hEval generalizing G p2 env h2 sls with
+  | EvalUnit =>
+      cases hEq with
+      | EqUnit =>
+          refine ⟨h2, .VUnit, ?_, ?_, ?_⟩
+          · simpa [flattenP] using (Flat.EvalP.EvalUnit (slots := sls) (h := h2))
+          · exact hHeap
+          · exact Comp.CompUnit
+  | EvalPair v1 v2 =>
+      cases hEq with
+      | EqPair =>
+          rename_i _ _ hx hy
+          rcases use_varOk (hVar v1 _ hx) with ⟨vx, hGetX, hCompX⟩
+          rcases use_varOk (hVar v2 _ hy) with ⟨vy, hGetY, hCompY⟩
+          refine ⟨h2, .VPair vx vy, ?_, ?_, ?_⟩
+          · simpa [flattenP] using
+              (Flat.EvalP.EvalPair (slots := sls) (h := h2)
+                (x1 := lookup env _) (x2 := lookup env _)
+                (v1 := vx) (v2 := vy) hGetX hGetY)
+          · exact hHeap
+          · exact Comp.CompPair v1 v2 vx vy hCompX hCompY
+  | EvalFst v1 v2 =>
+      cases hEq with
+      | EqFst =>
+          rename_i _ hx
+          rcases use_varOk (hVar (.VPair v1 v2) _ hx) with ⟨vx, hGetX, hCompX⟩
+          cases hCompX with
+          | CompPair _ _ vx1 vx2 hComp1 hComp2 =>
+              refine ⟨h2, vx1, ?_, ?_, ?_⟩
+              · simpa [flattenP] using
+                  (Flat.EvalP.EvalFst (slots := sls) (h := h2)
+                    (x := lookup env _) (v1 := vx1) (v2 := vx2) hGetX)
+              · exact hHeap
+              · exact hComp1
+  | EvalSnd v1 v2 =>
+      cases hEq with
+      | EqSnd =>
+          rename_i _ hx
+          rcases use_varOk (hVar (.VPair v1 v2) _ hx) with ⟨vx, hGetX, hCompX⟩
+          cases hCompX with
+          | CompPair _ _ vx1 vx2 hComp1 hComp2 =>
+              refine ⟨h2, vx2, ?_, ?_, ?_⟩
+              · simpa [flattenP] using
+                  (Flat.EvalP.EvalSnd (slots := sls) (h := h2)
+                    (x := lookup env _) (v1 := vx1) (v2 := vx2) hGetX)
+              · exact hHeap
+              · exact hComp2
+  | EvalInl v =>
+      cases hEq with
+      | EqInl =>
+          rename_i _ hx
+          rcases use_varOk (hVar v _ hx) with ⟨vx, hGetX, hCompX⟩
+          refine ⟨h2, .VInl vx, ?_, ?_, ?_⟩
+          · simpa [flattenP] using
+              (Flat.EvalP.EvalInl (slots := sls) (h := h2)
+                (x := lookup env _) (v := vx) hGetX)
+          · exact hHeap
+          · exact Comp.CompInl v vx hCompX
+  | EvalInr v =>
+      cases hEq with
+      | EqInr =>
+          rename_i _ hx
+          rcases use_varOk (hVar v _ hx) with ⟨vx, hGetX, hCompX⟩
+          refine ⟨h2, .VInr vx, ?_, ?_, ?_⟩
+          · simpa [flattenP] using
+              (Flat.EvalP.EvalInr (slots := sls) (h := h2)
+                (x := lookup env _) (v := vx) hGetX)
+          · exact hHeap
+          · exact Comp.CompInr v vx hCompX
+  | EvalNew v =>
+      cases hEq with
+      | EqNew =>
+          rename_i _ hx
+          rcases use_varOk (hVar v _ hx) with ⟨vx, hGetX, hCompX⟩
+          refine ⟨vx :: h2, .VRef h2.length, ?_, ?_, ?_⟩
+          · simpa [flattenP] using
+              (Flat.EvalP.EvalNew (slots := sls) (h := h2)
+                (x := lookup env _) (v := vx) hGetX)
+          · exact heapComp_cons hHeap hCompX
+          · have hlen : h1.length = h2.length := heapComp_length hHeap
+            simpa [hlen] using (Comp.CompRef h1.length)
+  | EvalRead r v hLookup =>
+      cases hEq with
+      | EqRead =>
+          rename_i _ hx
+          rcases use_varOk (hVar (.VRef r) _ hx) with ⟨vx, hGetX, hCompX⟩
+          cases hCompX with
+          | CompRef =>
+              rcases heapComp_lookup hHeap hLookup with ⟨vv, hLookupVv, hCompV⟩
+              refine ⟨h2, vv, ?_, ?_, ?_⟩
+              · simpa [flattenP] using
+                  (Flat.EvalP.EvalRead (slots := sls) (h := h2)
+                    (x := lookup env _) (l := r) (v := vv) hGetX hLookupVv)
+              · exact hHeap
+              · exact hCompV
+  | EvalWrite r v =>
+      cases hEq with
+      | EqWrite =>
+          rename_i _ _ hx hy
+          rcases use_varOk (hVar (.VRef r) _ hx) with ⟨vx, hGetX, hCompX⟩
+          rcases use_varOk (hVar v _ hy) with ⟨vy, hGetY, hCompY⟩
+          cases hCompX with
+          | CompRef =>
+              refine ⟨Flat.updateAt h2 r vy, .VUnit, ?_, ?_, ?_⟩
+              · simpa [flattenP] using
+                  (Flat.EvalP.EvalWrite (slots := sls) (h := h2)
+                    (x1 := lookup env _) (x2 := lookup env _)
+                    (l := r) (v := vy) hGetX hGetY)
+              · exact heapComp_updateAt hHeap hCompY
+              · exact Comp.CompUnit
+  | EvalConst b =>
+      cases hEq with
+      | EqConst =>
+          refine ⟨h2, .VBase b, ?_, ?_, ?_⟩
+          · simpa [flattenP] using
+              (Flat.EvalP.EvalConst (slots := sls) (h := h2) (b := b))
+          · exact hHeap
+          · exact Comp.CompBase b
+  | EvalEqT b =>
+      cases hEq with
+      | EqEq =>
+          rename_i _ _ hx hy
+          rcases use_varOk (hVar (.VBase b) _ hx) with ⟨vx, hGetX, hCompX⟩
+          rcases use_varOk (hVar (.VBase b) _ hy) with ⟨vy, hGetY, hCompY⟩
+          cases hCompX with
+          | CompBase =>
+              cases hCompY with
+              | CompBase =>
+                  refine ⟨h2, .VInr .VUnit, ?_, ?_, ?_⟩
+                  · simpa [flattenP] using
+                      (Flat.EvalP.EvalEqT (slots := sls) (h := h2)
+                        (x1 := lookup env _) (x2 := lookup env _) (b := b) hGetX hGetY)
+                  · exact hHeap
+                  · exact Comp.CompInr .VUnit .VUnit Comp.CompUnit
+  | EvalEqF b1 b2 hNe =>
+      cases hEq with
+      | EqEq =>
+          rename_i _ _ hx hy
+          rcases use_varOk (hVar (.VBase b1) _ hx) with ⟨vx, hGetX, hCompX⟩
+          rcases use_varOk (hVar (.VBase b2) _ hy) with ⟨vy, hGetY, hCompY⟩
+          cases hCompX with
+          | CompBase =>
+              cases hCompY with
+              | CompBase =>
+                  refine ⟨h2, .VInl .VUnit, ?_, ?_, ?_⟩
+                  · simpa [flattenP] using
+                      (Flat.EvalP.EvalEqF (slots := sls) (h := h2)
+                        (x1 := lookup env _) (x2 := lookup env _)
+                        (b1 := b1) (b2 := b2) hGetX hGetY hNe)
+                  · exact hHeap
+                  · exact Comp.CompInl .VUnit .VUnit Comp.CompUnit
 
 partial def flattenE (gbase : Nat) (e : Closed.Exp Nat) (env : List Flat.Var) : Flat.Func :=
   match e with
