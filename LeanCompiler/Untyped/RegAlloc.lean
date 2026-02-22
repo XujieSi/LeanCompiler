@@ -497,6 +497,60 @@ def allocProg (pr : Flat.Prog) : Flat.Prog :=
     (allocProg pr).funcs.length = pr.funcs.length := by
   simp [allocProg]
 
+theorem slotRel_filler (ra : SlotAlloc) (nsrc ndst : Nat) :
+    SlotRel ra (Flat.filler nsrc) (Flat.filler ndst) := by
+  intro n
+  have hDst : Flat.get (Flat.filler ndst) (.Slot (allocSlot ra n)) = none := by
+    simpa using (Flat.get_filler_slot ndst (allocSlot ra n))
+  have hSrc : Flat.get (Flat.filler nsrc) (.Slot n) = none := by
+    simpa using (Flat.get_filler_slot nsrc n)
+  rw [hDst, hSrc]
+
+theorem allocProg_correct_empty_noErase
+    {pr : Flat.Prog} {r : Flat.Result}
+    (hFuncs : pr.funcs = [])
+    (hNoErase : noEraseExp pr.body = true)
+    (hInj :
+      AllocInjective (chooseRegs pr.nslots (allocExp pr.body).interf allocEmpty))
+    (hBound :
+      ∀ n, n < pr.nslots →
+        allocSlot (chooseRegs pr.nslots (allocExp pr.body).interf allocEmpty) n
+          < raMax pr.nslots (chooseRegs pr.nslots (allocExp pr.body).interf allocEmpty)) :
+    Flat.evalPr pr r →
+      Flat.evalPr (allocProg pr) r := by
+  intro hEval
+  have hEvalBody : Flat.Eval pr.funcs [] (Flat.filler pr.nslots) pr.body r := hEval
+  rw [hFuncs] at hEvalBody
+  let er : AllocResult := allocExp pr.body
+  let ra : SlotAlloc := chooseRegs pr.nslots er.interf allocEmpty
+  have hInj' : AllocInjective ra := by
+    simpa [ra, er] using hInj
+  have hBound' :
+      ∀ n, n < pr.nslots → allocSlot ra n < raMax pr.nslots ra := by
+    intro n hn
+    simpa [ra, er] using hBound n hn
+  have hRel :
+      SlotRel ra (Flat.filler pr.nslots) (Flat.filler (raMax pr.nslots ra)) := by
+    exact slotRel_filler ra pr.nslots (raMax pr.nslots ra)
+  have hBoundFiller :
+      ∀ n, n < (Flat.filler pr.nslots).length →
+        allocSlot ra n < (Flat.filler (raMax pr.nslots ra)).length := by
+    intro n hn
+    have hn' : n < pr.nslots := by
+      simpa using hn
+    have hlt : allocSlot ra n < raMax pr.nslots ra := hBound' n hn'
+    simpa using hlt
+  have hEvalAlloc :
+      Flat.Eval [] [] (Flat.filler (raMax pr.nslots ra)) ((allocExp pr.body).build ra) r := by
+    have hEvalAlloc' :=
+      eval_allocExp_build_of_slotRel_of_noEraseExp
+        (funcs := []) (h := [])
+        (src := Flat.filler pr.nslots) (e := pr.body) (r := r)
+        (ra := ra) (dst := Flat.filler (raMax pr.nslots ra))
+        hEvalBody hNoErase hRel hInj' hBoundFiller
+    simpa [er, ra] using hEvalAlloc'
+  simpa [Flat.evalPr, allocProg, hFuncs, er, ra] using hEvalAlloc
+
 -- Placeholder theorem surface.
 axiom allocProg_correct :
   ∀ (pr : Flat.Prog) (_r : Flat.Result),

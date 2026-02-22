@@ -191,6 +191,26 @@ inductive EvalP (slots : List (Option Val)) : List Val → Primop → List Val �
   | 0 => []
   | n + 1 => none :: filler n
 
+@[simp] theorem filler_length (n : Nat) :
+    (filler n).length = n := by
+  induction n with
+  | zero =>
+      simp [filler]
+  | succ n ih =>
+      simp [filler, ih]
+
+@[simp] theorem get_filler_slot (n m : Nat) :
+    get (filler n) (.Slot m) = none := by
+  induction n generalizing m with
+  | zero =>
+      simp [filler, get, lookup?]
+  | succ n ih =>
+      cases m with
+      | zero =>
+          simp [filler, get, lookup?]
+      | succ m =>
+          simpa [filler, get, lookup?] using ih m
+
 inductive Result : Type where
   | Ans : Val → Result
   | Ex : Val → Result
