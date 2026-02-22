@@ -716,6 +716,112 @@ def FuncCallRel (funcs : List Flat.Func) : Prop :=
       (∀ n, n < (callSrcSlots fc fn xv).length →
         allocSlot (funcRA fc) n < (callDstSlots fc fn xv).length)
 
+def FuncTwoSlots (funcs : List Flat.Func) : Prop :=
+  ∀ fn fc, Flat.lookup? funcs fn = some fc → fc.nslots = 2
+
+@[simp] theorem allocSlot_funcRA0 (n : Nat) :
+    allocSlot funcRA0 n = n := by
+  cases n with
+  | zero =>
+      simp [funcRA0, allocSlot, allocSet]
+  | succ n =>
+      cases n with
+      | zero =>
+          simp [funcRA0, allocSlot, allocSet]
+      | succ n =>
+          simp [funcRA0, allocSlot, allocSet]
+
+theorem allocInjective_funcRA0 :
+    AllocInjective funcRA0 := by
+  intro a b hEq
+  rw [allocSlot_funcRA0] at hEq
+  rw [allocSlot_funcRA0] at hEq
+  exact hEq
+
+theorem chooseRegs_two_funcRA0 (interf : ESet) :
+    chooseRegs 2 interf funcRA0 = funcRA0 := by
+  funext n
+  have hRange : List.range 2 = [0, 1] := by
+    native_decide
+  rw [chooseRegs, hRange]
+  simp [funcRA0, allocSet, allocEmpty]
+
+theorem raMax_two_funcRA0 :
+    raMax 2 funcRA0 = 2 := by
+  native_decide
+
+theorem funcRA_eq_funcRA0_of_nslots_two
+    {fc : Flat.Func} :
+    fc.nslots = 2 →
+      funcRA fc = funcRA0 := by
+  intro hSlots
+  rw [funcRA, hSlots]
+  exact chooseRegs_two_funcRA0 (interf := (allocExp fc.body).interf)
+
+theorem raMax_funcRA_of_nslots_two
+    {fc : Flat.Func} :
+    fc.nslots = 2 →
+      raMax fc.nslots (funcRA fc) = 2 := by
+  intro hSlots
+  rw [hSlots, funcRA_eq_funcRA0_of_nslots_two (fc := fc) hSlots]
+  exact raMax_two_funcRA0
+
+theorem slotRel_call_of_nslots_two
+    {fc : Flat.Func} {fn : Nat} {xv : Flat.Val} :
+    fc.nslots = 2 →
+      SlotRel (funcRA fc) (callSrcSlots fc fn xv) (callDstSlots fc fn xv) := by
+  intro hSlots
+  have hRA : funcRA fc = funcRA0 := funcRA_eq_funcRA0_of_nslots_two (fc := fc) hSlots
+  intro n
+  rw [callSrcSlots, callDstSlots, hSlots]
+  rw [hRA]
+  rw [raMax_two_funcRA0]
+  cases n with
+  | zero =>
+      simp [Flat.get, allocSlot, funcRA0, allocSet, Flat.lookup?]
+  | succ n =>
+      cases n with
+      | zero =>
+          simp [Flat.get, allocSlot, funcRA0, allocSet, Flat.lookup?]
+      | succ n =>
+          simp [Flat.get, allocSlot, funcRA0, allocSet, Flat.lookup?]
+
+theorem callBound_of_nslots_two
+    {fc : Flat.Func} {fn : Nat} {xv : Flat.Val} :
+    fc.nslots = 2 →
+      (∀ n, n < (callSrcSlots fc fn xv).length →
+        allocSlot (funcRA fc) n < (callDstSlots fc fn xv).length) := by
+  intro hSlots n hn
+  have hRA : funcRA fc = funcRA0 := funcRA_eq_funcRA0_of_nslots_two (fc := fc) hSlots
+  rw [callSrcSlots, hSlots] at hn
+  rw [callDstSlots, hSlots]
+  rw [hRA]
+  rw [raMax_two_funcRA0]
+  have hn' : n < 2 := by
+    simpa using hn
+  have hSlotEq : (match funcRA0 n with | some r => r | none => n) = n := by
+    simpa [allocSlot] using (allocSlot_funcRA0 n)
+  simpa [hSlotEq] using hn'
+
+theorem funcAllocInjective_of_twoSlots
+    {funcs : List Flat.Func} :
+    FuncTwoSlots funcs →
+      FuncAllocInjective funcs := by
+  intro hTwo fn fc hLookup
+  have hSlots : fc.nslots = 2 := hTwo fn fc hLookup
+  rw [funcRA_eq_funcRA0_of_nslots_two (fc := fc) hSlots]
+  exact allocInjective_funcRA0
+
+theorem funcCallRel_of_twoSlots
+    {funcs : List Flat.Func} :
+    FuncTwoSlots funcs →
+      FuncCallRel funcs := by
+  intro hTwo fn fc xv hLookup
+  have hSlots : fc.nslots = 2 := hTwo fn fc hLookup
+  refine ⟨?_, ?_⟩
+  · exact slotRel_call_of_nslots_two (fc := fc) (fn := fn) (xv := xv) hSlots
+  · exact callBound_of_nslots_two (fc := fc) (fn := fn) (xv := xv) hSlots
+
 theorem lookup_allocFunc_map
     {funcs : List Flat.Func} {fn : Nat} {fc : Flat.Func} :
     Flat.lookup? funcs fn = some fc →
@@ -1010,6 +1116,20 @@ theorem allocProg_correct_noErase_withCalls
         hNoEraseFuncs hInjFuncs hCallRel hEvalBody hNoEraseBody hRel hInj' hBoundFiller
     simpa [er, ra] using hEvalAlloc'
   simpa [Flat.evalPr, allocProg, er, ra] using hEvalAlloc
+
+theorem allocProg_correct_noErase_withCalls_twoSlotFuncs
+    {pr : Flat.Prog} {r : Flat.Result}
+    (hNoEraseBody : noEraseExp pr.body = true)
+    (hNoEraseFuncs : FuncNoErase pr.funcs)
+    (hInjBody :
+      AllocInjective (chooseRegs pr.nslots (allocExp pr.body).interf allocEmpty))
+    (hTwoSlots : FuncTwoSlots pr.funcs) :
+    Flat.evalPr pr r →
+      Flat.evalPr (allocProg pr) r := by
+  apply allocProg_correct_noErase_withCalls
+    (pr := pr) (r := r) hNoEraseBody hNoEraseFuncs hInjBody
+  · exact funcAllocInjective_of_twoSlots (funcs := pr.funcs) hTwoSlots
+  · exact funcCallRel_of_twoSlots (funcs := pr.funcs) hTwoSlots
 
 theorem allocProg_correct_empty_noErase
     {pr : Flat.Prog} {r : Flat.Result}
