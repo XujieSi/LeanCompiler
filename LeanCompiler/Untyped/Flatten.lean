@@ -7,9 +7,13 @@ open LeanCompiler.Untyped.Closed
 open LeanCompiler.Untyped.Flat
 
 @[simp] def lookup (env : List Flat.Var) (n : Nat) : Flat.Var :=
-  match Flat.lookup? env n with
-  | some v => v
-  | none => .Slot 0
+  match env with
+  | [] => .Slot 0
+  | v :: env' =>
+      if n = env'.length then
+        v
+      else
+        lookup env' n
 
 inductive Comp : Closed.Val → Flat.Val → Prop where
   | CompCont : ∀ l,

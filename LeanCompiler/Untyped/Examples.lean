@@ -80,15 +80,15 @@ theorem run_eunit_expected :
   native_decide
 
 theorem run_etrue_expected :
-    run_etrue = (#[], .Ans 0) := by
+    run_etrue = (#[0, 0, 0, 0, 0], .Ans 3) := by
   native_decide
 
 theorem run_econstEqT_expected :
-    run_econstEqT = (#[], .Ans 7) := by
+    run_econstEqT = (#[0, 0, 0, 1], .Ans 3) := by
   native_decide
 
 theorem run_econstEqF_expected :
-    run_econstEqF = (#[], .Ans 7) := by
+    run_econstEqF = (#[0, 0, 0, 0, 0], .Ans 4) := by
   native_decide
 
 theorem run_ethrow_expected :
@@ -100,7 +100,7 @@ theorem run_ecatchUnit_expected :
   native_decide
 
 theorem run_eidentApp_expected :
-    run_eidentApp = (#[0, 0, 0, 0, 0, 0, 0, 5, 0], .Ex 0) := by
+    run_eidentApp = (#[0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 7], .Ex 0) := by
   native_decide
 
 end LeanCompiler.Untyped.Examples
