@@ -1280,6 +1280,32 @@ theorem allocProg_correct_checked_twoSlotFuncs_smallSlots
             simp [hSlots] at hSmall
           exact False.elim hFalse
 
+theorem allocProg_correct_checked_emptyFuncs
+    {pr : Flat.Prog} {r : Flat.Result}
+    (hFuncs : pr.funcs = [])
+    (hNoEraseBody : noEraseExp pr.body = true)
+    (hInjBody :
+      AllocInjective (chooseRegs pr.nslots (allocExp pr.body).interf allocEmpty)) :
+    Flat.evalPr pr r →
+      Flat.evalPr (allocProg pr) r := by
+  apply allocProg_correct_noErase_withCalls_checked_twoSlotFuncs
+    (pr := pr) (r := r) hNoEraseBody
+  · simp [hFuncs, funcsNoEraseB]
+  · exact hInjBody
+  · simp [hFuncs, funcsTwoSlotsB]
+
+theorem allocProg_correct_checked_emptyFuncs_smallSlots
+    {pr : Flat.Prog} {r : Flat.Result}
+    (hFuncs : pr.funcs = [])
+    (hSmall : pr.nslots ≤ 1)
+    (hNoEraseBody : noEraseExp pr.body = true) :
+    Flat.evalPr pr r →
+      Flat.evalPr (allocProg pr) r := by
+  apply allocProg_correct_checked_twoSlotFuncs_smallSlots
+    (pr := pr) (r := r) hSmall hNoEraseBody
+  · simp [hFuncs, funcsNoEraseB]
+  · simp [hFuncs, funcsTwoSlotsB]
+
 theorem allocProg_correct_noErase_zeroSlots
     {pr : Flat.Prog} {r : Flat.Result}
     (hFuncs : pr.funcs.map allocFunc = pr.funcs)
