@@ -667,10 +667,15 @@ theorem eval_allocExp_build_of_slotRel_of_noEraseExp
   rw [allocExp_build_eq_allocExpDirect_of_noEraseExp (e := e) (ra := ra) hNo]
   exact eval_allocExpDirect_of_slotRel (ra := ra) hEval hRel hInj hBound
 
+def funcRA0 : SlotAlloc :=
+  allocSet (allocSet allocEmpty 0 0) 1 1
+
+def funcRA (f : Flat.Func) : SlotAlloc :=
+  chooseRegs f.nslots (allocExp f.body).interf funcRA0
+
 def allocFunc (f : Flat.Func) : Flat.Func :=
   let er := allocExp f.body
-  let ra0 := allocSet (allocSet allocEmpty 0 0) 1 1
-  let ra := chooseRegs f.nslots er.interf ra0
+  let ra := funcRA f
   { nslots := raMax f.nslots ra
     body := er.build ra }
 
@@ -690,6 +695,34 @@ def allocProg (pr : Flat.Prog) : Flat.Prog :=
     (allocProg pr).funcs.length = pr.funcs.length := by
   simp [allocProg]
 
+def callSrcSlots (fc : Flat.Func) (fn : Nat) (xv : Flat.Val) : List (Option Flat.Val) :=
+  Flat.filler (Nat.pred (Nat.pred fc.nslots)) ++ [some (.VProc fn), some xv]
+
+def callDstSlots (fc : Flat.Func) (fn : Nat) (xv : Flat.Val) : List (Option Flat.Val) :=
+  Flat.filler (Nat.pred (Nat.pred (raMax fc.nslots (funcRA fc)))) ++ [some (.VProc fn), some xv]
+
+def FuncNoErase (funcs : List Flat.Func) : Prop :=
+  ∀ fn fc, Flat.lookup? funcs fn = some fc → noEraseExp fc.body = true
+
+def FuncAllocInjective (funcs : List Flat.Func) : Prop :=
+  ∀ fn fc,
+    Flat.lookup? funcs fn = some fc →
+      AllocInjective (funcRA fc)
+
+def FuncCallRel (funcs : List Flat.Func) : Prop :=
+  ∀ fn fc xv,
+    Flat.lookup? funcs fn = some fc →
+      SlotRel (funcRA fc) (callSrcSlots fc fn xv) (callDstSlots fc fn xv) ∧
+      (∀ n, n < (callSrcSlots fc fn xv).length →
+        allocSlot (funcRA fc) n < (callDstSlots fc fn xv).length)
+
+theorem lookup_allocFunc_map
+    {funcs : List Flat.Func} {fn : Nat} {fc : Flat.Func} :
+    Flat.lookup? funcs fn = some fc →
+      Flat.lookup? (funcs.map allocFunc) fn = some (allocFunc fc) := by
+  intro hLookup
+  simpa [Flat.lookup?] using congrArg (Option.map allocFunc) hLookup
+
 theorem slotRel_filler (ra : SlotAlloc) (nsrc ndst : Nat) :
     SlotRel ra (Flat.filler nsrc) (Flat.filler ndst) := by
   intro n
@@ -698,6 +731,164 @@ theorem slotRel_filler (ra : SlotAlloc) (nsrc ndst : Nat) :
   have hSrc : Flat.get (Flat.filler nsrc) (.Slot n) = none := by
     simpa using (Flat.get_filler_slot nsrc n)
   rw [hDst, hSrc]
+
+theorem eval_allocExpDirect_of_slotRel_mapFuncs
+    {funcs h src e r} :
+    FuncNoErase funcs →
+    FuncAllocInjective funcs →
+    FuncCallRel funcs →
+    Flat.Eval funcs h src e r →
+      ∀ {ra dst},
+        SlotRel ra src dst →
+        AllocInjective ra →
+        (∀ n, n < src.length → allocSlot ra n < dst.length) →
+          Flat.Eval (funcs.map allocFunc) h dst (allocExpDirect ra e) r := by
+  intro hNoEraseFuncs hInjFuncs hCallRel hEval
+  induction hEval with
+  | EvalHalt h src x v hGet =>
+      intro ra dst hRel _hInj _hBound
+      refine Flat.Eval.EvalHalt (funcs := funcs.map allocFunc) (h := h) (sls := dst)
+        (x := allocVar ra x) (v := v) ?_
+      exact (get_allocVar_of_slotRel (ra := ra) (src := src) (dst := dst) (v := x) hRel).trans hGet
+  | EvalCall h src f fn fc x xv r hGetF hGetX hLookup hBody ih =>
+      intro ra dst hRel _hInj _hBound
+      have hLookup' : Flat.lookup? (funcs.map allocFunc) fn = some (allocFunc fc) := by
+        exact lookup_allocFunc_map (funcs := funcs) (fn := fn) (fc := fc) hLookup
+      have hNoEraseFc : noEraseExp fc.body = true := hNoEraseFuncs fn fc hLookup
+      have hInjFc : AllocInjective (funcRA fc) := hInjFuncs fn fc hLookup
+      have hCallRelFc :
+          SlotRel (funcRA fc) (callSrcSlots fc fn xv) (callDstSlots fc fn xv) := by
+        exact (hCallRel fn fc xv hLookup).1
+      have hCallBoundFc :
+          ∀ n, n < (callSrcSlots fc fn xv).length →
+            allocSlot (funcRA fc) n < (callDstSlots fc fn xv).length := by
+        exact (hCallRel fn fc xv hLookup).2
+      have hBodyAllocDirect :
+          Flat.Eval (funcs.map allocFunc) h (callDstSlots fc fn xv)
+            (allocExpDirect (funcRA fc) fc.body) r := by
+        exact ih (ra := funcRA fc) (dst := callDstSlots fc fn xv)
+          hCallRelFc hInjFc hCallBoundFc
+      have hBodyAlloc :
+          Flat.Eval (funcs.map allocFunc) h
+            (Flat.filler (Nat.pred (Nat.pred (allocFunc fc).nslots)) ++ [some (.VProc fn), some xv])
+            (allocFunc fc).body r := by
+        have hEqBody :
+            (allocExp fc.body).build (funcRA fc) = allocExpDirect (funcRA fc) fc.body := by
+          exact allocExp_build_eq_allocExpDirect_of_noEraseExp
+            (e := fc.body) (ra := funcRA fc) hNoEraseFc
+        have hBodyAllocBuild :
+            Flat.Eval (funcs.map allocFunc) h (callDstSlots fc fn xv)
+              ((allocExp fc.body).build (funcRA fc)) r := by
+          rw [hEqBody]
+          exact hBodyAllocDirect
+        simpa [callDstSlots, allocFunc, funcRA] using hBodyAllocBuild
+      refine Flat.Eval.EvalCall (funcs := funcs.map allocFunc) (h := h) (sls := dst)
+        (f := allocVar ra f) (fn := fn) (fc := allocFunc fc) (x := allocVar ra x) (xv := xv) (r := r)
+        ?_ ?_ ?_ ?_
+      · exact (get_allocVar_of_slotRel (ra := ra) (src := src) (dst := dst) (v := f) hRel).trans hGetF
+      · exact (get_allocVar_of_slotRel (ra := ra) (src := src) (dst := dst) (v := x) hRel).trans hGetX
+      · exact hLookup'
+      · exact hBodyAlloc
+  | EvalAssign src h1 p h2 v sl e r hPrim hlt hCont ih =>
+      intro ra dst hRel hInj hBound
+      have hPrim' : Flat.EvalP dst h1 (allocPrimop ra p) h2 v :=
+        evalP_allocPrimop_of_slotRel (ra := ra) (src := src) (dst := dst) hRel hPrim
+      have hsl' : allocSlot ra sl < dst.length := hBound sl hlt
+      have hRel' : SlotRel ra (Flat.updateAt src sl (some v))
+          (Flat.updateAt dst (allocSlot ra sl) (some v)) :=
+        slotRel_update_of_injective
+          (ra := ra) (src := src) (dst := dst) (sl := sl) (v := v)
+          hRel hInj hlt hsl'
+      have hBound' :
+          ∀ n, n < (Flat.updateAt src sl (some v)).length →
+            allocSlot ra n < (Flat.updateAt dst (allocSlot ra sl) (some v)).length := by
+        intro n hn
+        have hnSrc : n < src.length := by
+          simpa [Flat.updateAt_length] using hn
+        have hDstN : allocSlot ra n < dst.length := hBound n hnSrc
+        simpa [Flat.updateAt_length] using hDstN
+      have hCont' := ih
+        (ra := ra) (dst := Flat.updateAt dst (allocSlot ra sl) (some v))
+        hRel' hInj hBound'
+      exact Flat.Eval.EvalAssign
+        (funcs := funcs.map allocFunc) (sls := dst) (h1 := h1)
+        (p := allocPrimop ra p) (h2 := h2) (v := v)
+        (sl := allocSlot ra sl) (e := allocExpDirect ra e) (r := r)
+        hPrim' hsl' hCont'
+  | EvalCaseL src x v h sl1 e1 r sl2 e2 hGet hlt hCont ih =>
+      intro ra dst hRel hInj hBound
+      have hGet' : Flat.get dst (allocVar ra x) = some (.VInl v) :=
+        (get_allocVar_of_slotRel (ra := ra) (src := src) (dst := dst) (v := x) hRel).trans hGet
+      have hsl1' : allocSlot ra sl1 < dst.length := hBound sl1 hlt
+      have hRel' : SlotRel ra (Flat.updateAt src sl1 (some v))
+          (Flat.updateAt dst (allocSlot ra sl1) (some v)) :=
+        slotRel_update_of_injective
+          (ra := ra) (src := src) (dst := dst) (sl := sl1) (v := v)
+          hRel hInj hlt hsl1'
+      have hBound' :
+          ∀ n, n < (Flat.updateAt src sl1 (some v)).length →
+            allocSlot ra n < (Flat.updateAt dst (allocSlot ra sl1) (some v)).length := by
+        intro n hn
+        have hnSrc : n < src.length := by
+          simpa [Flat.updateAt_length] using hn
+        have hDstN : allocSlot ra n < dst.length := hBound n hnSrc
+        simpa [Flat.updateAt_length] using hDstN
+      have hCont' := ih
+        (ra := ra) (dst := Flat.updateAt dst (allocSlot ra sl1) (some v))
+        hRel' hInj hBound'
+      exact Flat.Eval.EvalCaseL
+        (funcs := funcs.map allocFunc) (sls := dst) (x := allocVar ra x) (v := v)
+        (h := h) (sl1 := allocSlot ra sl1) (e1 := allocExpDirect ra e1)
+        (r := r) (sl2 := allocSlot ra sl2) (e2 := allocExpDirect ra e2)
+        hGet' hsl1' hCont'
+  | EvalCaseR src x v h sl1 e1 r sl2 e2 hGet hlt hCont ih =>
+      intro ra dst hRel hInj hBound
+      have hGet' : Flat.get dst (allocVar ra x) = some (.VInr v) :=
+        (get_allocVar_of_slotRel (ra := ra) (src := src) (dst := dst) (v := x) hRel).trans hGet
+      have hsl2' : allocSlot ra sl2 < dst.length := hBound sl2 hlt
+      have hRel' : SlotRel ra (Flat.updateAt src sl2 (some v))
+          (Flat.updateAt dst (allocSlot ra sl2) (some v)) :=
+        slotRel_update_of_injective
+          (ra := ra) (src := src) (dst := dst) (sl := sl2) (v := v)
+          hRel hInj hlt hsl2'
+      have hBound' :
+          ∀ n, n < (Flat.updateAt src sl2 (some v)).length →
+            allocSlot ra n < (Flat.updateAt dst (allocSlot ra sl2) (some v)).length := by
+        intro n hn
+        have hnSrc : n < src.length := by
+          simpa [Flat.updateAt_length] using hn
+        have hDstN : allocSlot ra n < dst.length := hBound n hnSrc
+        simpa [Flat.updateAt_length] using hDstN
+      have hCont' := ih
+        (ra := ra) (dst := Flat.updateAt dst (allocSlot ra sl2) (some v))
+        hRel' hInj hBound'
+      exact Flat.Eval.EvalCaseR
+        (funcs := funcs.map allocFunc) (sls := dst) (x := allocVar ra x) (v := v)
+        (h := h) (sl1 := allocSlot ra sl1) (e1 := allocExpDirect ra e1)
+        (r := r) (sl2 := allocSlot ra sl2) (e2 := allocExpDirect ra e2)
+        hGet' hsl2' hCont'
+  | EvalUncaught h src x v hGet =>
+      intro ra dst hRel _hInj _hBound
+      refine Flat.Eval.EvalUncaught (funcs := funcs.map allocFunc) (h := h) (sls := dst)
+        (x := allocVar ra x) (v := v) ?_
+      exact (get_allocVar_of_slotRel (ra := ra) (src := src) (dst := dst) (v := x) hRel).trans hGet
+
+theorem eval_allocExp_build_of_slotRel_of_noEraseExp_mapFuncs
+    {funcs h src e r ra dst} :
+    FuncNoErase funcs →
+    FuncAllocInjective funcs →
+    FuncCallRel funcs →
+    Flat.Eval funcs h src e r →
+      noEraseExp e = true →
+      SlotRel ra src dst →
+      AllocInjective ra →
+      (∀ n, n < src.length → allocSlot ra n < dst.length) →
+        Flat.Eval (funcs.map allocFunc) h dst ((allocExp e).build ra) r := by
+  intro hNoEraseFuncs hInjFuncs hCallRel hEval hNo hRel hInj hBound
+  rw [allocExp_build_eq_allocExpDirect_of_noEraseExp (e := e) (ra := ra) hNo]
+  exact eval_allocExpDirect_of_slotRel_mapFuncs
+    (funcs := funcs) (h := h) (src := src) (e := e) (r := r)
+    hNoEraseFuncs hInjFuncs hCallRel hEval hRel hInj hBound
 
 theorem allocProg_correct_noErase_of_funcsStable
     {pr : Flat.Prog} {r : Flat.Result}
@@ -777,6 +968,46 @@ theorem allocProg_correct_noErase_noCall
         (src := Flat.filler pr.nslots) (e := pr.body) (r := r)
         (ra := ra) (dst := Flat.filler (raMax pr.nslots ra))
         hEvalBodyMap hNoErase hRel hInj' hBoundFiller
+    simpa [er, ra] using hEvalAlloc'
+  simpa [Flat.evalPr, allocProg, er, ra] using hEvalAlloc
+
+theorem allocProg_correct_noErase_withCalls
+    {pr : Flat.Prog} {r : Flat.Result}
+    (hNoEraseBody : noEraseExp pr.body = true)
+    (hNoEraseFuncs : FuncNoErase pr.funcs)
+    (hInjBody :
+      AllocInjective (chooseRegs pr.nslots (allocExp pr.body).interf allocEmpty))
+    (hInjFuncs : FuncAllocInjective pr.funcs)
+    (hCallRel : FuncCallRel pr.funcs) :
+    Flat.evalPr pr r →
+      Flat.evalPr (allocProg pr) r := by
+  intro hEval
+  have hEvalBody : Flat.Eval pr.funcs [] (Flat.filler pr.nslots) pr.body r := hEval
+  let er : AllocResult := allocExp pr.body
+  let ra : SlotAlloc := chooseRegs pr.nslots er.interf allocEmpty
+  have hInj' : AllocInjective ra := by
+    simpa [ra, er] using hInjBody
+  have hRel :
+      SlotRel ra (Flat.filler pr.nslots) (Flat.filler (raMax pr.nslots ra)) := by
+    exact slotRel_filler ra pr.nslots (raMax pr.nslots ra)
+  have hBoundFiller :
+      ∀ n, n < (Flat.filler pr.nslots).length →
+        allocSlot ra n < (Flat.filler (raMax pr.nslots ra)).length := by
+    intro n hn
+    have hn' : n < pr.nslots := by
+      simpa using hn
+    have hlt : allocSlot ra n < raMax pr.nslots ra := by
+      exact allocSlot_lt_raMax (nslots := pr.nslots) (ra := ra) (n := n) hn'
+    simpa using hlt
+  have hEvalAlloc :
+      Flat.Eval (pr.funcs.map allocFunc) [] (Flat.filler (raMax pr.nslots ra))
+        ((allocExp pr.body).build ra) r := by
+    have hEvalAlloc' :=
+      eval_allocExp_build_of_slotRel_of_noEraseExp_mapFuncs
+        (funcs := pr.funcs) (h := [])
+        (src := Flat.filler pr.nslots) (e := pr.body) (r := r)
+        (ra := ra) (dst := Flat.filler (raMax pr.nslots ra))
+        hNoEraseFuncs hInjFuncs hCallRel hEvalBody hNoEraseBody hRel hInj' hBoundFiller
     simpa [er, ra] using hEvalAlloc'
   simpa [Flat.evalPr, allocProg, er, ra] using hEvalAlloc
 
