@@ -35,6 +35,14 @@ abbrev ESet := List (Nat × Nat)
 @[simp] def edgeUnion (es1 es2 : ESet) : ESet :=
   es1.foldl (fun acc e => if edgeMem e acc then acc else e :: acc) es2
 
+@[simp] theorem foldl_keep_init {α β : Type} (xs : List α) (init : β) :
+    xs.foldl (fun acc _ => acc) init = init := by
+  induction xs generalizing init with
+  | nil =>
+      rfl
+  | cons x xs ih =>
+      simpa using ih init
+
 @[simp] def all (sl : Nat) (s : NSet) : ESet :=
   s.foldl (fun acc sl' => edgeAdd sl sl' acc) []
 
@@ -386,6 +394,10 @@ instance : Inhabited AllocResult where
         if setMem c used then go (c + 1) fuel else c
   go 0 (used.length + 1)
 
+@[simp] theorem pickColor_nil :
+    pickColor [] = 0 := by
+  native_decide
+
 @[simp] def chooseReg (interf : ESet) (ra : SlotAlloc) (sl : Nat) : Nat :=
   let used :=
     (neighbors interf sl).foldl
@@ -407,7 +419,84 @@ instance : Inhabited AllocResult where
 @[simp] def raMax (nslots : Nat) (ra : SlotAlloc) : Nat :=
   (List.range nslots).foldl (fun m sl => Nat.max m (allocSlot ra sl + 1)) 0
 
-partial def allocExp : Flat.Exp → AllocResult
+theorem foldl_max_mono_init (ra : SlotAlloc) :
+    ∀ (xs : List Nat) (m1 m2 : Nat),
+      m1 ≤ m2 →
+        xs.foldl (fun acc sl => Nat.max acc (allocSlot ra sl + 1)) m1 ≤
+          xs.foldl (fun acc sl => Nat.max acc (allocSlot ra sl + 1)) m2 := by
+  intro xs
+  induction xs with
+  | nil =>
+      intro m1 m2 h
+      simpa using h
+  | cons a xs ih =>
+      intro m1 m2 h
+      apply ih
+      exact (Nat.max_le).2 ⟨Nat.le_trans h (Nat.le_max_left _ _), Nat.le_max_right _ _⟩
+
+theorem le_foldl_max_acc (ra : SlotAlloc) :
+    ∀ (xs : List Nat) (m : Nat),
+      m ≤ xs.foldl (fun acc sl => Nat.max acc (allocSlot ra sl + 1)) m := by
+  intro xs
+  induction xs with
+  | nil =>
+      intro m
+      simp
+  | cons a xs ih =>
+      intro m
+      have h1 : m ≤ Nat.max m (allocSlot ra a + 1) := Nat.le_max_left _ _
+      have h2 :
+          Nat.max m (allocSlot ra a + 1) ≤
+            xs.foldl (fun acc sl => Nat.max acc (allocSlot ra sl + 1))
+              (Nat.max m (allocSlot ra a + 1)) := by
+        exact ih (Nat.max m (allocSlot ra a + 1))
+      exact Nat.le_trans h1 h2
+
+theorem allocSlot_succ_le_foldl_of_mem (ra : SlotAlloc) :
+    ∀ {xs : List Nat} {n : Nat},
+      n ∈ xs →
+        allocSlot ra n + 1 ≤ xs.foldl (fun acc sl => Nat.max acc (allocSlot ra sl + 1)) 0 := by
+  intro xs
+  induction xs with
+  | nil =>
+      intro n hMem
+      cases hMem
+  | cons a xs ih =>
+      intro n hMem
+      cases hMem with
+      | head =>
+          have h1 : allocSlot ra a + 1 ≤ Nat.max 0 (allocSlot ra a + 1) := Nat.le_max_right _ _
+          have h2 :
+              Nat.max 0 (allocSlot ra a + 1) ≤
+                xs.foldl (fun acc sl => Nat.max acc (allocSlot ra sl + 1))
+                  (Nat.max 0 (allocSlot ra a + 1)) := by
+            exact le_foldl_max_acc ra xs (Nat.max 0 (allocSlot ra a + 1))
+          exact Nat.le_trans h1 h2
+      | tail _ hMemTail =>
+          have hTail :
+              allocSlot ra n + 1 ≤
+                xs.foldl (fun acc sl => Nat.max acc (allocSlot ra sl + 1)) 0 := by
+            exact ih hMemTail
+          have hMono :
+              xs.foldl (fun acc sl => Nat.max acc (allocSlot ra sl + 1)) 0 ≤
+                xs.foldl (fun acc sl => Nat.max acc (allocSlot ra sl + 1))
+                  (Nat.max 0 (allocSlot ra a + 1)) := by
+            exact foldl_max_mono_init ra xs 0 (Nat.max 0 (allocSlot ra a + 1)) (Nat.le_max_left _ _)
+          exact Nat.le_trans hTail hMono
+
+theorem allocSlot_lt_raMax
+    {nslots : Nat} {ra : SlotAlloc} {n : Nat} :
+    n < nslots →
+      allocSlot ra n < raMax nslots ra := by
+  intro hlt
+  have hMem : n ∈ List.range nslots := (List.mem_range).2 hlt
+  have hLe :
+      allocSlot ra n + 1 ≤
+        (List.range nslots).foldl (fun acc sl => Nat.max acc (allocSlot ra sl + 1)) 0 := by
+    exact allocSlot_succ_le_foldl_of_mem ra hMem
+  exact Nat.lt_of_lt_of_le (Nat.lt_succ_self (allocSlot ra n)) (by simpa [raMax] using hLe)
+
+def allocExp : Flat.Exp → AllocResult
   | .EHalt x =>
       { live := liveV x
         interf := []
@@ -457,10 +546,66 @@ def noEraseExp : Flat.Exp → Bool
   | .ECase _ _ e1 _ e2 =>
       noEraseExp e1 && noEraseExp e2
 
-axiom allocExp_build_eq_allocExpDirect_of_noEraseExp :
+theorem allocExp_build_eq_allocExpDirect_of_noEraseExp :
     ∀ {e ra},
       noEraseExp e = true →
-        (allocExp e).build ra = allocExpDirect ra e
+        (allocExp e).build ra = allocExpDirect ra e := by
+  intro e
+  induction e with
+  | EHalt x =>
+      intro ra _hNo
+      simp [allocExp, allocExpDirect]
+  | Call f x =>
+      intro ra _hNo
+      simp [allocExp, allocExpDirect]
+  | Assign sl p e ih =>
+      intro ra hNo
+      dsimp [noEraseExp] at hNo
+      have hNo' : (pure p = false ∨ sl ∈ (allocExp e).live) ∧ noEraseExp e = true := by
+        simpa [setMem] using hNo
+      rcases hNo' with ⟨hNotErase, hTail⟩
+      have ih' := ih (ra := ra) hTail
+      let C : Prop := pure p = true ∧ ∀ x, x ∈ (allocExp e).live → ¬x = sl
+      by_cases hC : C
+      · exfalso
+        have hPureTrue : pure p = true := hC.1
+        have hFresh : ∀ x, x ∈ (allocExp e).live → ¬x = sl := hC.2
+        cases hNotErase with
+        | inl hPureFalse =>
+            have hPureFalse' : pure p = false := by
+              simpa [pure] using hPureFalse
+            have hTF : true = false := hPureTrue.symm.trans hPureFalse'
+            cases hTF
+        | inr hMem =>
+            exact (hFresh sl hMem) rfl
+      · have hIf :
+            (if C then
+              (allocExp e).build
+            else
+              fun ra => .Assign (allocSlot ra sl) (allocPrimop ra p) ((allocExp e).build ra)) ra =
+              .Assign (allocSlot ra sl) (allocPrimop ra p) ((allocExp e).build ra) := by
+            simp [hC]
+        calc
+          (allocExp (.Assign sl p e)).build ra
+              =
+                (if C then
+                  (allocExp e).build
+                else
+                  fun ra => .Assign (allocSlot ra sl) (allocPrimop ra p) ((allocExp e).build ra)) ra := by
+                simp [allocExp, C, pure]
+          _ = .Assign (allocSlot ra sl) (allocPrimop ra p) ((allocExp e).build ra) := hIf
+          _ = .Assign (allocSlot ra sl) (allocPrimop ra p) (allocExpDirect ra e) := by
+                simp [ih']
+  | ECase x sl1 e1 sl2 e2 ih1 ih2 =>
+      intro ra hNo
+      dsimp [noEraseExp] at hNo
+      cases h1 : noEraseExp e1 <;> cases h2 : noEraseExp e2 <;> simp [h1, h2] at hNo
+      have ih1' := ih1 (ra := ra) h1
+      have ih2' := ih2 (ra := ra) h2
+      simp [allocExp, allocExpDirect, ih1', ih2']
+  | EUncaught x =>
+      intro ra _hNo
+      simp [allocExp, allocExpDirect]
 
 theorem eval_allocExp_build_of_slotRel_of_noEraseExp
     {funcs h src e r ra dst} :
@@ -512,11 +657,7 @@ theorem allocProg_correct_noErase_of_funcsStable
       pr.funcs.map allocFunc = pr.funcs)
     (hNoErase : noEraseExp pr.body = true)
     (hInj :
-      AllocInjective (chooseRegs pr.nslots (allocExp pr.body).interf allocEmpty))
-    (hBound :
-      ∀ n, n < pr.nslots →
-        allocSlot (chooseRegs pr.nslots (allocExp pr.body).interf allocEmpty) n
-          < raMax pr.nslots (chooseRegs pr.nslots (allocExp pr.body).interf allocEmpty)) :
+      AllocInjective (chooseRegs pr.nslots (allocExp pr.body).interf allocEmpty)) :
     Flat.evalPr pr r →
       Flat.evalPr (allocProg pr) r := by
   intro hEval
@@ -525,10 +666,6 @@ theorem allocProg_correct_noErase_of_funcsStable
   let ra : SlotAlloc := chooseRegs pr.nslots er.interf allocEmpty
   have hInj' : AllocInjective ra := by
     simpa [ra, er] using hInj
-  have hBound' :
-      ∀ n, n < pr.nslots → allocSlot ra n < raMax pr.nslots ra := by
-    intro n hn
-    simpa [ra, er] using hBound n hn
   have hRel :
       SlotRel ra (Flat.filler pr.nslots) (Flat.filler (raMax pr.nslots ra)) := by
     exact slotRel_filler ra pr.nslots (raMax pr.nslots ra)
@@ -538,7 +675,8 @@ theorem allocProg_correct_noErase_of_funcsStable
     intro n hn
     have hn' : n < pr.nslots := by
       simpa using hn
-    have hlt : allocSlot ra n < raMax pr.nslots ra := hBound' n hn'
+    have hlt : allocSlot ra n < raMax pr.nslots ra := by
+      exact allocSlot_lt_raMax (nslots := pr.nslots) (ra := ra) (n := n) hn'
     simpa using hlt
   have hEvalAlloc :
       Flat.Eval pr.funcs [] (Flat.filler (raMax pr.nslots ra)) ((allocExp pr.body).build ra) r := by
@@ -556,11 +694,7 @@ theorem allocProg_correct_empty_noErase
     (hFuncs : pr.funcs = [])
     (hNoErase : noEraseExp pr.body = true)
     (hInj :
-      AllocInjective (chooseRegs pr.nslots (allocExp pr.body).interf allocEmpty))
-    (hBound :
-      ∀ n, n < pr.nslots →
-        allocSlot (chooseRegs pr.nslots (allocExp pr.body).interf allocEmpty) n
-          < raMax pr.nslots (chooseRegs pr.nslots (allocExp pr.body).interf allocEmpty)) :
+      AllocInjective (chooseRegs pr.nslots (allocExp pr.body).interf allocEmpty)) :
     Flat.evalPr pr r →
       Flat.evalPr (allocProg pr) r := by
   apply allocProg_correct_noErase_of_funcsStable
@@ -568,12 +702,39 @@ theorem allocProg_correct_empty_noErase
   · simp [hFuncs]
   · exact hNoErase
   · exact hInj
-  · exact hBound
 
 theorem allocInjective_allocEmpty :
     AllocInjective allocEmpty := by
   intro a b hEq
   simpa [AllocInjective, allocSlot, allocEmpty] using hEq
+
+@[simp] theorem chooseReg_allocEmpty_eq_zero (interf : ESet) (sl : Nat) :
+    chooseReg interf allocEmpty sl = 0 := by
+  simp [chooseReg, allocEmpty, pickColor, foldl_keep_init]
+  native_decide
+
+theorem allocInjective_chooseRegs_one (interf : ESet) :
+    AllocInjective (chooseRegs 1 interf allocEmpty) := by
+  intro a b hEq
+  have hRa : chooseRegs 1 interf allocEmpty = allocSet allocEmpty 0 0 := by
+    have hpc : pickColor.go [] 0 1 = 0 := by
+      native_decide
+    simp [chooseRegs, chooseReg, allocEmpty, foldl_keep_init, hpc]
+  rw [hRa] at hEq
+  cases a with
+  | zero =>
+      cases b with
+      | zero =>
+          rfl
+      | succ b =>
+          simp [allocSlot, allocSet, allocEmpty] at hEq
+  | succ a =>
+      cases b with
+      | zero =>
+          simp [allocSlot, allocSet, allocEmpty] at hEq
+      | succ b =>
+          simp [allocSlot, allocSet, allocEmpty] at hEq
+          simpa using hEq
 
 theorem allocProg_correct_empty_noErase_zeroSlots
     {pr : Flat.Prog} {r : Flat.Result}
@@ -585,10 +746,18 @@ theorem allocProg_correct_empty_noErase_zeroSlots
   apply allocProg_correct_empty_noErase
     (pr := pr) (r := r) hFuncs hNoErase
   · simpa [hSlots, chooseRegs] using allocInjective_allocEmpty
-  · intro n hn
-    have hn0 : n < 0 := by
-      rwa [hSlots] at hn
-    exact False.elim ((Nat.not_lt_zero n) hn0)
+
+theorem allocProg_correct_noErase_oneSlot
+    {pr : Flat.Prog} {r : Flat.Result}
+    (hFuncs : pr.funcs.map allocFunc = pr.funcs)
+    (hSlots : pr.nslots = 1)
+    (hNoErase : noEraseExp pr.body = true) :
+    Flat.evalPr pr r →
+      Flat.evalPr (allocProg pr) r := by
+  apply allocProg_correct_noErase_of_funcsStable
+    (pr := pr) (r := r) hFuncs hNoErase
+  simpa [hSlots] using
+    (allocInjective_chooseRegs_one (interf := (allocExp pr.body).interf))
 
 def demoZeroSlotProg : Flat.Prog :=
   { funcs := []
