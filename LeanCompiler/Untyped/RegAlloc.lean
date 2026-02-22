@@ -1196,10 +1196,17 @@ theorem demoOneSlotProg_alloc_correct :
   · rfl
   exact demoOneSlotProg_eval
 
--- Placeholder theorem surface.
-axiom allocProg_correct :
-  ∀ (pr : Flat.Prog) (_r : Flat.Result),
-    Flat.evalPr pr _r →
-      Flat.evalPr (allocProg pr) _r
+theorem allocProg_correct
+    {pr : Flat.Prog} {r : Flat.Result}
+    (hNoEraseBody : noEraseExp pr.body = true)
+    (hNoEraseFuncs : FuncNoErase pr.funcs)
+    (hInjBody :
+      AllocInjective (chooseRegs pr.nslots (allocExp pr.body).interf allocEmpty))
+    (hInjFuncs : FuncAllocInjective pr.funcs)
+    (hCallRel : FuncCallRel pr.funcs) :
+    Flat.evalPr pr r →
+      Flat.evalPr (allocProg pr) r := by
+  exact allocProg_correct_noErase_withCalls
+    (pr := pr) (r := r) hNoEraseBody hNoEraseFuncs hInjBody hInjFuncs hCallRel
 
 end LeanCompiler.Untyped.RegAlloc
