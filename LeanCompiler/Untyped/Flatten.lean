@@ -380,54 +380,129 @@ theorem flattenP_correct :
                   · exact hHeap
                   · exact Comp.CompInl .VUnit .VUnit Comp.CompUnit
 
-partial def flattenE (gbase : Nat) (e : Closed.Exp Nat) (env : List Flat.Var) : Flat.Func :=
-  match e with
-  | .EHalt x =>
-      { nslots := gbase
-        body := .EHalt (lookup env x) }
-  | .Call f x =>
-      { nslots := gbase
-        body := .Call (lookup env f) (lookup env x) }
-  | .Bind p e' =>
-      let er := flattenE (Nat.succ gbase) (e' env.length) (.Slot gbase :: env)
-      { nslots := er.nslots
-        body := .Assign gbase (flattenP p env) er.body }
-  | .ECase x e1 e2 =>
-      let er1 := flattenE (Nat.succ gbase) (e1 env.length) (.Slot gbase :: env)
-      let er2 := flattenE (Nat.succ er1.nslots) (e2 env.length) (.Slot er1.nslots :: env)
-      { nslots := er2.nslots
-        body := .ECase (lookup env x) gbase er1.body er1.nslots er2.body }
-  | .EUncaught x =>
-      { nslots := gbase
-        body := .EUncaught (lookup env x) }
+def flattenFallbackFunc (gbase : Nat) : Flat.Func :=
+  { nslots := gbase
+    body := .EUncaught (.Slot 0) }
+
+def flattenFallbackProg : Flat.Prog :=
+  { funcs := []
+    nslots := 0
+    body := .EUncaught (.Slot 0) }
+
+def flattenFuelBudget : Nat := Nat.succ 99999
+
+def flattenEWithFuel : Nat → Nat → Closed.Exp Nat → List Flat.Var → Flat.Func
+  | 0, gbase, _, _ =>
+      flattenFallbackFunc gbase
+  | fuel + 1, gbase, e, env =>
+      match e with
+      | .EHalt x =>
+          { nslots := gbase
+            body := .EHalt (lookup env x) }
+      | .Call f x =>
+          { nslots := gbase
+            body := .Call (lookup env f) (lookup env x) }
+      | .Bind p e' =>
+          let er := flattenEWithFuel fuel (Nat.succ gbase) (e' env.length) (.Slot gbase :: env)
+          { nslots := er.nslots
+            body := .Assign gbase (flattenP p env) er.body }
+      | .ECase x e1 e2 =>
+          let er1 := flattenEWithFuel fuel (Nat.succ gbase) (e1 env.length) (.Slot gbase :: env)
+          let er2 := flattenEWithFuel fuel (Nat.succ er1.nslots) (e2 env.length) (.Slot er1.nslots :: env)
+          { nslots := er2.nslots
+            body := .ECase (lookup env x) gbase er1.body er1.nslots er2.body }
+      | .EUncaught x =>
+          { nslots := gbase
+            body := .EUncaught (lookup env x) }
+
+def flattenE (gbase : Nat) (e : Closed.Exp Nat) (env : List Flat.Var) : Flat.Func :=
+  flattenEWithFuel flattenFuelBudget gbase e env
 
 @[simp] def funcEnv : Nat → List Flat.Var
   | 0 => []
   | n + 1 => .FuncVar n :: funcEnv n
 
-partial def flattenPr (gf : Nat) (pr : Closed.Prog Nat) : Flat.Prog :=
-  match pr with
-  | .EBody e =>
-      let er := flattenE 0 e (funcEnv gf)
-      { funcs := []
-        nslots := er.nslots
-        body := er.body }
-  | .Abs e pr' =>
-      let er := flattenE 2 (e (Nat.succ gf) gf) (.Slot 1 :: .Slot 0 :: funcEnv gf)
-      let p := flattenPr (Nat.succ gf) (pr' gf)
-      { funcs := p.funcs ++ [er]
-        nslots := p.nslots
-        body := p.body }
+def flattenPrWithFuel : Nat → Nat → Closed.Prog Nat → Flat.Prog
+  | 0, _, _ =>
+      flattenFallbackProg
+  | fuel + 1, gf, pr =>
+      match pr with
+      | .EBody e =>
+          let er := flattenEWithFuel fuel 0 e (funcEnv gf)
+          { funcs := []
+            nslots := er.nslots
+            body := er.body }
+      | .Abs e pr' =>
+          let er := flattenEWithFuel fuel 2 (e (Nat.succ gf) gf) (.Slot 1 :: .Slot 0 :: funcEnv gf)
+          let p := flattenPrWithFuel fuel (Nat.succ gf) (pr' gf)
+          { funcs := p.funcs ++ [er]
+            nslots := p.nslots
+            body := p.body }
 
-partial def progLength (gf : Nat) (pr : Closed.Prog Nat) : Nat :=
-  match pr with
-  | .EBody _ => 0
-  | .Abs _ pr' => Nat.succ (progLength (Nat.succ gf) (pr' gf))
+def flattenPr (gf : Nat) (pr : Closed.Prog Nat) : Flat.Prog :=
+  flattenPrWithFuel flattenFuelBudget gf pr
 
-partial def getBody2 (gf : Nat) (pr : Closed.Prog Nat) : Closed.Exp Nat :=
-  match pr with
-  | .EBody e => e
-  | .Abs _ pr' => getBody2 (Nat.succ gf) (pr' gf)
+def progLengthWithFuel : Nat → Nat → Closed.Prog Nat → Nat
+  | 0, _, _ => 0
+  | fuel + 1, gf, pr =>
+      match pr with
+      | .EBody _ => 0
+      | .Abs _ pr' => Nat.succ (progLengthWithFuel fuel (Nat.succ gf) (pr' gf))
+
+def getBody2WithFuel : Nat → Nat → Closed.Prog Nat → Closed.Exp Nat
+  | 0, _, _ => .EUncaught 0
+  | fuel + 1, gf, pr =>
+      match pr with
+      | .EBody e => e
+      | .Abs _ pr' => getBody2WithFuel fuel (Nat.succ gf) (pr' gf)
+
+def progLength (gf : Nat) (pr : Closed.Prog Nat) : Nat :=
+  progLengthWithFuel flattenFuelBudget gf pr
+
+def getBody2 (gf : Nat) (pr : Closed.Prog Nat) : Closed.Exp Nat :=
+  getBody2WithFuel flattenFuelBudget gf pr
+
+theorem succ_add_eq_add_succ (a b : Nat) : Nat.succ a + b = a + Nat.succ b := by
+  omega
+
+def bodyFuelWithFuel : Nat → Nat → Closed.Prog Nat → Nat
+  | 0, _, _ => 0
+  | fuel + 1, gf, pr =>
+      match pr with
+      | .EBody _ => fuel
+      | .Abs _ pr' => bodyFuelWithFuel fuel (Nat.succ gf) (pr' gf)
+
+theorem flattenPrWithFuel_body :
+    ∀ (fuel : Nat) (gf : Nat) (pr : Closed.Prog Nat),
+      (flattenPrWithFuel fuel gf pr).body =
+        (flattenEWithFuel (bodyFuelWithFuel fuel gf pr) 0
+          (getBody2WithFuel fuel gf pr)
+          (funcEnv (progLengthWithFuel fuel gf pr + gf))).body := by
+  intro fuel
+  induction fuel with
+  | zero =>
+      intro gf pr
+      cases pr <;>
+        simp [flattenPrWithFuel, bodyFuelWithFuel, getBody2WithFuel, progLengthWithFuel, flattenFallbackProg,
+          flattenFallbackFunc, flattenEWithFuel]
+  | succ fuel ih =>
+      intro gf pr
+      cases pr with
+      | EBody e =>
+          simp [flattenPrWithFuel, bodyFuelWithFuel, getBody2WithFuel, progLengthWithFuel]
+      | Abs e pr' =>
+          simpa [flattenPrWithFuel, bodyFuelWithFuel, getBody2WithFuel, progLengthWithFuel, succ_add_eq_add_succ] using
+            ih (Nat.succ gf) (pr' gf)
+
+theorem flattenPr_body :
+    ∀ (pr : Closed.Prog Nat) (gf : Nat),
+      (flattenPr gf pr).body =
+        (flattenEWithFuel (bodyFuelWithFuel flattenFuelBudget gf pr) 0
+          (getBody2 gf pr)
+          (funcEnv (progLength gf pr + gf))).body := by
+  intro pr gf
+  simpa [flattenPr, getBody2, progLength, flattenFuelBudget] using
+    flattenPrWithFuel_body flattenFuelBudget gf pr
 
 def FlattenProg (P : Closed.ProgClosed) : Flat.Prog :=
   flattenPr 0 (P Nat)
