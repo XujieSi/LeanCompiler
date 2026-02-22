@@ -546,6 +546,54 @@ def noEraseExp : Flat.Exp → Bool
   | .ECase _ _ e1 _ e2 =>
       noEraseExp e1 && noEraseExp e2
 
+def noCallExp : Flat.Exp → Bool
+  | .EHalt _ =>
+      true
+  | .Call _ _ =>
+      false
+  | .Assign _ _ e' =>
+      noCallExp e'
+  | .ECase _ _ e1 _ e2 =>
+      noCallExp e1 && noCallExp e2
+  | .EUncaught _ =>
+      true
+
+theorem eval_noCall_funcs_irrel
+    {funcs funcs' h sls e r} :
+    noCallExp e = true →
+      Flat.Eval funcs h sls e r →
+        Flat.Eval funcs' h sls e r := by
+  intro hNo hEval
+  induction hEval generalizing funcs' with
+  | EvalHalt h sls x v hGet =>
+      exact Flat.Eval.EvalHalt (funcs := funcs') (h := h) (sls := sls) (x := x) (v := v) hGet
+  | EvalCall h sls f fn fc x xv r hGetF hGetX hLookup hBody ih =>
+      simp [noCallExp] at hNo
+  | EvalAssign sls h1 p h2 v sl e r hPrim hlt hCont ih =>
+      have hNoTail : noCallExp e = true := by
+        simpa [noCallExp] using hNo
+      exact Flat.Eval.EvalAssign
+        (funcs := funcs') (sls := sls) (h1 := h1) (p := p) (h2 := h2) (v := v)
+        (sl := sl) (e := e) (r := r) hPrim hlt (ih hNoTail)
+  | EvalCaseL sls x v h sl1 e1 r sl2 e2 hGet hlt hCont ih =>
+      have hNo1 : noCallExp e1 = true := by
+        cases h1 : noCallExp e1 <;> cases h2 : noCallExp e2 <;> simp [noCallExp, h1, h2] at hNo
+        rfl
+      exact Flat.Eval.EvalCaseL
+        (funcs := funcs') (sls := sls) (x := x) (v := v) (h := h)
+        (sl1 := sl1) (e1 := e1) (r := r) (sl2 := sl2) (e2 := e2)
+        hGet hlt (ih hNo1)
+  | EvalCaseR sls x v h sl1 e1 r sl2 e2 hGet hlt hCont ih =>
+      have hNo2 : noCallExp e2 = true := by
+        cases h1 : noCallExp e1 <;> cases h2 : noCallExp e2 <;> simp [noCallExp, h1, h2] at hNo
+        rfl
+      exact Flat.Eval.EvalCaseR
+        (funcs := funcs') (sls := sls) (x := x) (v := v) (h := h)
+        (sl1 := sl1) (e1 := e1) (r := r) (sl2 := sl2) (e2 := e2)
+        hGet hlt (ih hNo2)
+  | EvalUncaught h sls x v hGet =>
+      exact Flat.Eval.EvalUncaught (funcs := funcs') (h := h) (sls := sls) (x := x) (v := v) hGet
+
 theorem allocExp_build_eq_allocExpDirect_of_noEraseExp :
     ∀ {e ra},
       noEraseExp e = true →
@@ -689,6 +737,49 @@ theorem allocProg_correct_noErase_of_funcsStable
     simpa [er, ra] using hEvalAlloc'
   simpa [Flat.evalPr, allocProg, hFuncs, er, ra] using hEvalAlloc
 
+theorem allocProg_correct_noErase_noCall
+    {pr : Flat.Prog} {r : Flat.Result}
+    (hNoErase : noEraseExp pr.body = true)
+    (hNoCall : noCallExp pr.body = true)
+    (hInj :
+      AllocInjective (chooseRegs pr.nslots (allocExp pr.body).interf allocEmpty)) :
+    Flat.evalPr pr r →
+      Flat.evalPr (allocProg pr) r := by
+  intro hEval
+  have hEvalBody : Flat.Eval pr.funcs [] (Flat.filler pr.nslots) pr.body r := hEval
+  have hEvalBodyMap :
+      Flat.Eval (pr.funcs.map allocFunc) [] (Flat.filler pr.nslots) pr.body r := by
+    exact eval_noCall_funcs_irrel
+      (funcs := pr.funcs) (funcs' := pr.funcs.map allocFunc)
+      (h := []) (sls := Flat.filler pr.nslots) (e := pr.body) (r := r)
+      hNoCall hEvalBody
+  let er : AllocResult := allocExp pr.body
+  let ra : SlotAlloc := chooseRegs pr.nslots er.interf allocEmpty
+  have hInj' : AllocInjective ra := by
+    simpa [ra, er] using hInj
+  have hRel :
+      SlotRel ra (Flat.filler pr.nslots) (Flat.filler (raMax pr.nslots ra)) := by
+    exact slotRel_filler ra pr.nslots (raMax pr.nslots ra)
+  have hBoundFiller :
+      ∀ n, n < (Flat.filler pr.nslots).length →
+        allocSlot ra n < (Flat.filler (raMax pr.nslots ra)).length := by
+    intro n hn
+    have hn' : n < pr.nslots := by
+      simpa using hn
+    have hlt : allocSlot ra n < raMax pr.nslots ra := by
+      exact allocSlot_lt_raMax (nslots := pr.nslots) (ra := ra) (n := n) hn'
+    simpa using hlt
+  have hEvalAlloc :
+      Flat.Eval (pr.funcs.map allocFunc) [] (Flat.filler (raMax pr.nslots ra)) ((allocExp pr.body).build ra) r := by
+    have hEvalAlloc' :=
+      eval_allocExp_build_of_slotRel_of_noEraseExp
+        (funcs := pr.funcs.map allocFunc) (h := [])
+        (src := Flat.filler pr.nslots) (e := pr.body) (r := r)
+        (ra := ra) (dst := Flat.filler (raMax pr.nslots ra))
+        hEvalBodyMap hNoErase hRel hInj' hBoundFiller
+    simpa [er, ra] using hEvalAlloc'
+  simpa [Flat.evalPr, allocProg, er, ra] using hEvalAlloc
+
 theorem allocProg_correct_empty_noErase
     {pr : Flat.Prog} {r : Flat.Result}
     (hFuncs : pr.funcs = [])
@@ -788,6 +879,32 @@ theorem allocProg_correct_noErase_smallSlots
       | zero =>
           exact allocProg_correct_noErase_oneSlot
             (pr := pr) (r := r) hFuncs hSlots hNoErase
+      | succ n =>
+          have hFalse : False := by
+            simp [hSlots] at hSmall
+          exact False.elim hFalse
+
+theorem allocProg_correct_noErase_noCall_smallSlots
+    {pr : Flat.Prog} {r : Flat.Result}
+    (hSmall : pr.nslots ≤ 1)
+    (hNoErase : noEraseExp pr.body = true)
+    (hNoCall : noCallExp pr.body = true) :
+    Flat.evalPr pr r →
+      Flat.evalPr (allocProg pr) r := by
+  cases hSlots : pr.nslots with
+  | zero =>
+      have hInj : AllocInjective (chooseRegs pr.nslots (allocExp pr.body).interf allocEmpty) := by
+        simpa [hSlots, chooseRegs] using allocInjective_allocEmpty
+      exact allocProg_correct_noErase_noCall
+        (pr := pr) (r := r) hNoErase hNoCall hInj
+  | succ n =>
+      cases n with
+      | zero =>
+          have hInj : AllocInjective (chooseRegs pr.nslots (allocExp pr.body).interf allocEmpty) := by
+            simpa [hSlots] using
+              (allocInjective_chooseRegs_one (interf := (allocExp pr.body).interf))
+          exact allocProg_correct_noErase_noCall
+            (pr := pr) (r := r) hNoErase hNoCall hInj
       | succ n =>
           have hFalse : False := by
             simp [hSlots] at hSmall
