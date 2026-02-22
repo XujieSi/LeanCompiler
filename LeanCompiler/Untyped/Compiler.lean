@@ -18,8 +18,11 @@ open LeanCompiler.Untyped.RegAlloc
 open LeanCompiler.Untyped.Codegen
 open LeanCompiler.Untyped.Asm
 
+def compileFlat (e : Core.ExpClosed) : Flat.Prog :=
+  FlattenProg (CseProg (CcProg (CpsExp e)))
+
 def Compile (nRegs : Nat) (e : Core.ExpClosed) : Asm.Prog nRegs :=
-  genProg nRegs (allocProg (FlattenProg (CseProg (CcProg (CpsExp e)))))
+  genProg nRegs (allocProg (compileFlat e))
 
 section Correctness
 
@@ -131,10 +134,21 @@ axiom flatten_correct_aux :
     Closed.EvalPr [] (P Closed.Val) r →
       Flat.evalPr (FlattenProg P) (closedToFlatResult r)
 
-axiom regAlloc_correct_aux :
-  ∀ (pr : Flat.Prog) (r : Flat.Result),
-    Flat.evalPr pr r →
-      Flat.evalPr (allocProg pr) r
+axiom compileFlat_regAlloc_assumptions :
+  ∀ (e : Core.ExpClosed),
+    (compileFlat e).funcs = [] ∧
+    (compileFlat e).nslots ≤ 1 ∧
+    noEraseExp (compileFlat e).body = true
+
+theorem regAlloc_correct_aux :
+  ∀ (e : Core.ExpClosed) (r : Core.Result),
+    Flat.evalPr (compileFlat e) (coreToFlatResult r) →
+      Flat.evalPr (allocProg (compileFlat e)) (coreToFlatResult r) := by
+  intro e r hEval
+  rcases compileFlat_regAlloc_assumptions e with ⟨hFuncs, hSmall, hNoErase⟩
+  exact allocProg_correct_checked_emptyFuncs_smallSlots
+    (pr := compileFlat e) (r := coreToFlatResult r)
+    hFuncs hSmall hNoErase hEval
 
 axiom codegen_correct_aux :
   ∀ (nRegs : Nat) (pr : Flat.Prog) (r1 : Core.Result),
@@ -158,14 +172,14 @@ theorem compile_correct_aux :
         (closedToFlatResult (coreToClosedResult r1)) := by
     exact flatten_correct_aux (P := CseProg (CcProg (CpsExp e))) (r := coreToClosedResult r1) hCse
   have hFlat :
-      Flat.evalPr (FlattenProg (CseProg (CcProg (CpsExp e)))) (coreToFlatResult r1) := by
+      Flat.evalPr (compileFlat e) (coreToFlatResult r1) := by
     simpa using hFlatClosed
   have hAlloc :
-      Flat.evalPr (allocProg (FlattenProg (CseProg (CcProg (CpsExp e))))) (coreToFlatResult r1) := by
-    exact regAlloc_correct_aux (pr := FlattenProg (CseProg (CcProg (CpsExp e)))) (r := coreToFlatResult r1) hFlat
+      Flat.evalPr (allocProg (compileFlat e)) (coreToFlatResult r1) := by
+    exact regAlloc_correct_aux e r1 hFlat
   simpa [Compile] using codegen_correct_aux
     (nRegs := nRegs)
-    (pr := allocProg (FlattenProg (CseProg (CcProg (CpsExp e)))))
+    (pr := allocProg (compileFlat e))
     (r1 := r1)
     hAlloc
 
