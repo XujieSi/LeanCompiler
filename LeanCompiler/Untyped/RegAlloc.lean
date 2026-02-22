@@ -1253,6 +1253,33 @@ theorem allocInjective_chooseRegs_one (interf : ESet) :
           simp [allocSlot, allocSet, allocEmpty] at hEq
           simpa using hEq
 
+theorem allocProg_correct_checked_twoSlotFuncs_smallSlots
+    {pr : Flat.Prog} {r : Flat.Result}
+    (hSmall : pr.nslots ≤ 1)
+    (hNoEraseBody : noEraseExp pr.body = true)
+    (hNoEraseFuncsB : funcsNoEraseB pr.funcs = true)
+    (hTwoSlotsB : funcsTwoSlotsB pr.funcs = true) :
+    Flat.evalPr pr r →
+      Flat.evalPr (allocProg pr) r := by
+  cases hSlots : pr.nslots with
+  | zero =>
+      have hInj : AllocInjective (chooseRegs pr.nslots (allocExp pr.body).interf allocEmpty) := by
+        simpa [hSlots, chooseRegs] using allocInjective_allocEmpty
+      exact allocProg_correct_noErase_withCalls_checked_twoSlotFuncs
+        (pr := pr) (r := r) hNoEraseBody hNoEraseFuncsB hInj hTwoSlotsB
+  | succ n =>
+      cases n with
+      | zero =>
+          have hInj : AllocInjective (chooseRegs pr.nslots (allocExp pr.body).interf allocEmpty) := by
+            simpa [hSlots] using
+              (allocInjective_chooseRegs_one (interf := (allocExp pr.body).interf))
+          exact allocProg_correct_noErase_withCalls_checked_twoSlotFuncs
+            (pr := pr) (r := r) hNoEraseBody hNoEraseFuncsB hInj hTwoSlotsB
+      | succ n =>
+          have hFalse : False := by
+            simp [hSlots] at hSmall
+          exact False.elim hFalse
+
 theorem allocProg_correct_noErase_zeroSlots
     {pr : Flat.Prog} {r : Flat.Result}
     (hFuncs : pr.funcs.map allocFunc = pr.funcs)
