@@ -571,6 +571,27 @@ theorem allocProg_correct_empty_noErase_zeroSlots
       rwa [hSlots] at hn
     exact False.elim ((Nat.not_lt_zero n) hn0)
 
+def demoZeroSlotProg : Flat.Prog :=
+  { funcs := []
+    nslots := 0
+    body := .EHalt (.FuncVar 0) }
+
+theorem demoZeroSlotProg_eval :
+    Flat.evalPr demoZeroSlotProg (.Ans (.VProc 0)) := by
+  show Flat.Eval [] [] (Flat.filler 0) (.EHalt (.FuncVar 0)) (.Ans (.VProc 0))
+  refine Flat.Eval.EvalHalt (funcs := []) (h := []) (sls := Flat.filler 0)
+    (x := .FuncVar 0) (v := .VProc 0) ?_
+  simp [Flat.get]
+
+theorem demoZeroSlotProg_alloc_correct :
+    Flat.evalPr (allocProg demoZeroSlotProg) (.Ans (.VProc 0)) := by
+  apply allocProg_correct_empty_noErase_zeroSlots
+    (pr := demoZeroSlotProg) (r := .Ans (.VProc 0))
+  · rfl
+  · rfl
+  · rfl
+  exact demoZeroSlotProg_eval
+
 -- Placeholder theorem surface.
 axiom allocProg_correct :
   ∀ (pr : Flat.Prog) (_r : Flat.Result),
