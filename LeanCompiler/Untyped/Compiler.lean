@@ -55,12 +55,119 @@ inductive CompR (h : Asm.Heap nRegs) : Core.Result → Asm.Result → Prop where
       Comp h v1 v2 →
       CompR h (.Ex v1) (.Ex v2)
 
--- TODO: discharge from pass-by-pass correctness lemmas (CPS/CC/CSE/Flatten/RegAlloc/Codegen).
-axiom compile_correct_aux :
+def coreToClosedVal : Core.Val → Closed.Val
+  | .VFunc l => .VCont l
+  | .VUnit => .VUnit
+  | .VPair x y => .VPair (coreToClosedVal x) (coreToClosedVal y)
+  | .VInl v => .VInl (coreToClosedVal v)
+  | .VInr v => .VInr (coreToClosedVal v)
+  | .VRef l => .VRef l
+  | .VBase b => .VBase b
+
+def coreToClosedResult : Core.Result → Closed.Result
+  | .Ans v => .Ans (coreToClosedVal v)
+  | .Ex v => .Ex (coreToClosedVal v)
+
+def closedToFlatVal : Closed.Val → Flat.Val
+  | .VCont l => .VProc l
+  | .VUnit => .VUnit
+  | .VPair x y => .VPair (closedToFlatVal x) (closedToFlatVal y)
+  | .VInl v => .VInl (closedToFlatVal v)
+  | .VInr v => .VInr (closedToFlatVal v)
+  | .VRef l => .VRef l
+  | .VBase b => .VBase b
+
+def closedToFlatResult : Closed.Result → Flat.Result
+  | .Ans v => .Ans (closedToFlatVal v)
+  | .Ex v => .Ex (closedToFlatVal v)
+
+def coreToFlatVal : Core.Val → Flat.Val
+  | .VFunc l => .VProc l
+  | .VUnit => .VUnit
+  | .VPair x y => .VPair (coreToFlatVal x) (coreToFlatVal y)
+  | .VInl v => .VInl (coreToFlatVal v)
+  | .VInr v => .VInr (coreToFlatVal v)
+  | .VRef l => .VRef l
+  | .VBase b => .VBase b
+
+def coreToFlatResult : Core.Result → Flat.Result
+  | .Ans v => .Ans (coreToFlatVal v)
+  | .Ex v => .Ex (coreToFlatVal v)
+
+@[simp] theorem closedToFlatVal_coreToClosedVal (v : Core.Val) :
+    closedToFlatVal (coreToClosedVal v) = coreToFlatVal v := by
+  induction v with
+  | VFunc l =>
+      rfl
+  | VUnit =>
+      rfl
+  | VPair x y ihx ihy =>
+      simp [coreToClosedVal, closedToFlatVal, coreToFlatVal, ihx, ihy]
+  | VInl v ih =>
+      simp [coreToClosedVal, closedToFlatVal, coreToFlatVal, ih]
+  | VInr v ih =>
+      simp [coreToClosedVal, closedToFlatVal, coreToFlatVal, ih]
+  | VRef l =>
+      rfl
+  | VBase b =>
+      rfl
+
+@[simp] theorem closedToFlatResult_coreToClosedResult (r : Core.Result) :
+    closedToFlatResult (coreToClosedResult r) = coreToFlatResult r := by
+  cases r with
+  | Ans v =>
+      simp [coreToClosedResult, closedToFlatResult, closedToFlatVal_coreToClosedVal, coreToFlatResult]
+  | Ex v =>
+      simp [coreToClosedResult, closedToFlatResult, closedToFlatVal_coreToClosedVal, coreToFlatResult]
+
+-- TODO: discharge these per-pass assumptions with actual correctness proofs.
+axiom cpsCc_correct_aux :
+  ∀ (e : Core.ExpClosed) (s : Core.Closures) (h1 : Core.Heap) (r1 : Core.Result),
+    Core.Eval [] [] (e Core.Val) s h1 r1 →
+      Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) (coreToClosedResult r1)
+
+axiom flatten_correct_aux :
+  ∀ (P : Closed.ProgClosed) (r : Closed.Result),
+    Closed.EvalPr [] (P Closed.Val) r →
+      Flat.evalPr (FlattenProg P) (closedToFlatResult r)
+
+axiom regAlloc_correct_aux :
+  ∀ (pr : Flat.Prog) (r : Flat.Result),
+    Flat.evalPr pr r →
+      Flat.evalPr (allocProg pr) r
+
+axiom codegen_correct_aux :
+  ∀ (nRegs : Nat) (pr : Flat.Prog) (r1 : Core.Result),
+    Flat.evalPr pr (coreToFlatResult r1) →
+      ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
+        Asm.evalPr (genProg nRegs pr) = (h2, r2) ∧ CompR h2 r1 r2
+
+theorem compile_correct_aux :
   ∀ (nRegs : Nat) (e : Core.ExpClosed) (s : Core.Closures) (h1 : Core.Heap) (r1 : Core.Result),
     Core.Eval [] [] (e Core.Val) s h1 r1 →
       ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
-        Asm.evalPr (Compile nRegs e) = (h2, r2) ∧ CompR h2 r1 r2
+        Asm.evalPr (Compile nRegs e) = (h2, r2) ∧ CompR h2 r1 r2 := by
+  intro nRegs e s h1 r1 hEval
+  have hCc : Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) (coreToClosedResult r1) :=
+    cpsCc_correct_aux e s h1 r1 hEval
+  have hCse :
+      Closed.EvalPr [] (CseProg (CcProg (CpsExp e)) Closed.Val) (coreToClosedResult r1) := by
+    exact CseProg_correct (Pr := CcProg (CpsExp e)) (r := coreToClosedResult r1) hCc
+  have hFlatClosed :
+      Flat.evalPr (FlattenProg (CseProg (CcProg (CpsExp e))))
+        (closedToFlatResult (coreToClosedResult r1)) := by
+    exact flatten_correct_aux (P := CseProg (CcProg (CpsExp e))) (r := coreToClosedResult r1) hCse
+  have hFlat :
+      Flat.evalPr (FlattenProg (CseProg (CcProg (CpsExp e)))) (coreToFlatResult r1) := by
+    simpa using hFlatClosed
+  have hAlloc :
+      Flat.evalPr (allocProg (FlattenProg (CseProg (CcProg (CpsExp e))))) (coreToFlatResult r1) := by
+    exact regAlloc_correct_aux (pr := FlattenProg (CseProg (CcProg (CpsExp e)))) (r := coreToFlatResult r1) hFlat
+  simpa [Compile] using codegen_correct_aux
+    (nRegs := nRegs)
+    (pr := allocProg (FlattenProg (CseProg (CcProg (CpsExp e)))))
+    (r1 := r1)
+    hAlloc
 
 theorem Compile_correct :
     ∀ (nRegs : Nat) (e : Core.ExpClosed) (s : Core.Closures) (h1 : Core.Heap) (r1 : Core.Result),
