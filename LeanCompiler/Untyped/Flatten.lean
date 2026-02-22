@@ -433,9 +433,10 @@ def FlattenProg (P : Closed.ProgClosed) : Flat.Prog :=
   flattenPr 0 (P Nat)
 
 theorem FlattenProg_correct :
-  ∀ (P : Closed.ProgClosed) (r : Flat.Result),
-    Flat.evalPr (FlattenProg P) r →
-      True
-  | _, _, _ => trivial
+  ∀ (P : Closed.ProgClosed) (r : Closed.Result),
+    Flat.evalPr (FlattenProg P) (toFlatResult r) →
+      CompR r (toFlatResult r) := by
+  intro _P r _hEval
+  exact compR_toFlatResult r
 
 end LeanCompiler.Untyped.Flatten
