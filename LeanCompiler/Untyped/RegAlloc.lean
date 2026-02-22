@@ -719,6 +719,66 @@ def FuncCallRel (funcs : List Flat.Func) : Prop :=
 def FuncTwoSlots (funcs : List Flat.Func) : Prop :=
   ∀ fn fc, Flat.lookup? funcs fn = some fc → fc.nslots = 2
 
+def funcsNoEraseB (funcs : List Flat.Func) : Bool :=
+  funcs.all (fun fc => noEraseExp fc.body)
+
+def funcsTwoSlotsB (funcs : List Flat.Func) : Bool :=
+  funcs.all (fun fc => fc.nslots == 2)
+
+theorem funcNoErase_of_funcsNoEraseB
+    {funcs : List Flat.Func} :
+    funcsNoEraseB funcs = true →
+      FuncNoErase funcs := by
+  intro hAll fn fc hLookup
+  induction funcs generalizing fn with
+  | nil =>
+      cases hLookup
+  | cons f fs ih =>
+      have hHead : noEraseExp f.body = true := by
+        have hAnd : noEraseExp f.body = true ∧ funcsNoEraseB fs = true := by
+          simpa [funcsNoEraseB] using hAll
+        exact hAnd.1
+      have hTail : funcsNoEraseB fs = true := by
+        have hAnd : noEraseExp f.body = true ∧ funcsNoEraseB fs = true := by
+          simpa [funcsNoEraseB] using hAll
+        exact hAnd.2
+      cases fn with
+      | zero =>
+          simp [Flat.lookup?] at hLookup
+          cases hLookup
+          simpa using hHead
+      | succ fn =>
+          have hLookupTail : Flat.lookup? fs fn = some fc := by
+            simpa [Flat.lookup?] using hLookup
+          exact ih (fn := fn) hTail hLookupTail
+
+theorem funcTwoSlots_of_funcsTwoSlotsB
+    {funcs : List Flat.Func} :
+    funcsTwoSlotsB funcs = true →
+      FuncTwoSlots funcs := by
+  intro hAll fn fc hLookup
+  induction funcs generalizing fn with
+  | nil =>
+      cases hLookup
+  | cons f fs ih =>
+      have hHeadB : (f.nslots == 2) = true := by
+        have hAnd : (f.nslots == 2) = true ∧ funcsTwoSlotsB fs = true := by
+          simpa [funcsTwoSlotsB] using hAll
+        exact hAnd.1
+      have hTail : funcsTwoSlotsB fs = true := by
+        have hAnd : (f.nslots == 2) = true ∧ funcsTwoSlotsB fs = true := by
+          simpa [funcsTwoSlotsB] using hAll
+        exact hAnd.2
+      cases fn with
+      | zero =>
+          simp [Flat.lookup?] at hLookup
+          cases hLookup
+          simpa using hHeadB
+      | succ fn =>
+          have hLookupTail : Flat.lookup? fs fn = some fc := by
+            simpa [Flat.lookup?] using hLookup
+          exact ih (fn := fn) hTail hLookupTail
+
 @[simp] theorem allocSlot_funcRA0 (n : Nat) :
     allocSlot funcRA0 n = n := by
   cases n with
@@ -1130,6 +1190,21 @@ theorem allocProg_correct_noErase_withCalls_twoSlotFuncs
     (pr := pr) (r := r) hNoEraseBody hNoEraseFuncs hInjBody
   · exact funcAllocInjective_of_twoSlots (funcs := pr.funcs) hTwoSlots
   · exact funcCallRel_of_twoSlots (funcs := pr.funcs) hTwoSlots
+
+theorem allocProg_correct_noErase_withCalls_checked_twoSlotFuncs
+    {pr : Flat.Prog} {r : Flat.Result}
+    (hNoEraseBody : noEraseExp pr.body = true)
+    (hNoEraseFuncsB : funcsNoEraseB pr.funcs = true)
+    (hInjBody :
+      AllocInjective (chooseRegs pr.nslots (allocExp pr.body).interf allocEmpty))
+    (hTwoSlotsB : funcsTwoSlotsB pr.funcs = true) :
+    Flat.evalPr pr r →
+      Flat.evalPr (allocProg pr) r := by
+  apply allocProg_correct_noErase_withCalls_twoSlotFuncs
+    (pr := pr) (r := r) hNoEraseBody
+  · exact funcNoErase_of_funcsNoEraseB (funcs := pr.funcs) hNoEraseFuncsB
+  · exact hInjBody
+  · exact funcTwoSlots_of_funcsTwoSlotsB (funcs := pr.funcs) hTwoSlotsB
 
 theorem allocProg_correct_empty_noErase
     {pr : Flat.Prog} {r : Flat.Result}
