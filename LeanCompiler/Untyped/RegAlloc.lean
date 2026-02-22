@@ -736,6 +736,17 @@ theorem allocInjective_chooseRegs_one (interf : ESet) :
           simp [allocSlot, allocSet, allocEmpty] at hEq
           simpa using hEq
 
+theorem allocProg_correct_noErase_zeroSlots
+    {pr : Flat.Prog} {r : Flat.Result}
+    (hFuncs : pr.funcs.map allocFunc = pr.funcs)
+    (hSlots : pr.nslots = 0)
+    (hNoErase : noEraseExp pr.body = true) :
+    Flat.evalPr pr r →
+      Flat.evalPr (allocProg pr) r := by
+  apply allocProg_correct_noErase_of_funcsStable
+    (pr := pr) (r := r) hFuncs hNoErase
+  simpa [hSlots, chooseRegs] using allocInjective_allocEmpty
+
 theorem allocProg_correct_empty_noErase_zeroSlots
     {pr : Flat.Prog} {r : Flat.Result}
     (hFuncs : pr.funcs = [])
@@ -743,9 +754,11 @@ theorem allocProg_correct_empty_noErase_zeroSlots
     (hNoErase : noEraseExp pr.body = true) :
     Flat.evalPr pr r →
       Flat.evalPr (allocProg pr) r := by
-  apply allocProg_correct_empty_noErase
-    (pr := pr) (r := r) hFuncs hNoErase
-  · simpa [hSlots, chooseRegs] using allocInjective_allocEmpty
+  apply allocProg_correct_noErase_zeroSlots
+    (pr := pr) (r := r)
+  · simp [hFuncs]
+  · exact hSlots
+  · exact hNoErase
 
 theorem allocProg_correct_noErase_oneSlot
     {pr : Flat.Prog} {r : Flat.Result}
@@ -758,6 +771,40 @@ theorem allocProg_correct_noErase_oneSlot
     (pr := pr) (r := r) hFuncs hNoErase
   simpa [hSlots] using
     (allocInjective_chooseRegs_one (interf := (allocExp pr.body).interf))
+
+theorem allocProg_correct_noErase_smallSlots
+    {pr : Flat.Prog} {r : Flat.Result}
+    (hFuncs : pr.funcs.map allocFunc = pr.funcs)
+    (hSmall : pr.nslots ≤ 1)
+    (hNoErase : noEraseExp pr.body = true) :
+    Flat.evalPr pr r →
+      Flat.evalPr (allocProg pr) r := by
+  cases hSlots : pr.nslots with
+  | zero =>
+      exact allocProg_correct_noErase_zeroSlots
+        (pr := pr) (r := r) hFuncs hSlots hNoErase
+  | succ n =>
+      cases n with
+      | zero =>
+          exact allocProg_correct_noErase_oneSlot
+            (pr := pr) (r := r) hFuncs hSlots hNoErase
+      | succ n =>
+          have hFalse : False := by
+            simp [hSlots] at hSmall
+          exact False.elim hFalse
+
+theorem allocProg_correct_empty_noErase_oneSlot
+    {pr : Flat.Prog} {r : Flat.Result}
+    (hFuncs : pr.funcs = [])
+    (hSlots : pr.nslots = 1)
+    (hNoErase : noEraseExp pr.body = true) :
+    Flat.evalPr pr r →
+      Flat.evalPr (allocProg pr) r := by
+  apply allocProg_correct_noErase_oneSlot
+    (pr := pr) (r := r)
+  · simp [hFuncs]
+  · exact hSlots
+  · exact hNoErase
 
 def demoZeroSlotProg : Flat.Prog :=
   { funcs := []
@@ -779,6 +826,27 @@ theorem demoZeroSlotProg_alloc_correct :
   · rfl
   · rfl
   exact demoZeroSlotProg_eval
+
+def demoOneSlotProg : Flat.Prog :=
+  { funcs := []
+    nslots := 1
+    body := .EHalt (.FuncVar 0) }
+
+theorem demoOneSlotProg_eval :
+    Flat.evalPr demoOneSlotProg (.Ans (.VProc 0)) := by
+  show Flat.Eval [] [] (Flat.filler 1) (.EHalt (.FuncVar 0)) (.Ans (.VProc 0))
+  refine Flat.Eval.EvalHalt (funcs := []) (h := []) (sls := Flat.filler 1)
+    (x := .FuncVar 0) (v := .VProc 0) ?_
+  simp [Flat.get]
+
+theorem demoOneSlotProg_alloc_correct :
+    Flat.evalPr (allocProg demoOneSlotProg) (.Ans (.VProc 0)) := by
+  apply allocProg_correct_empty_noErase_oneSlot
+    (pr := demoOneSlotProg) (r := .Ans (.VProc 0))
+  · rfl
+  · rfl
+  · rfl
+  exact demoOneSlotProg_eval
 
 -- Placeholder theorem surface.
 axiom allocProg_correct :
