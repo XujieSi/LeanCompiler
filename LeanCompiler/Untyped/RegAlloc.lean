@@ -551,6 +551,26 @@ theorem allocProg_correct_empty_noErase
     simpa [er, ra] using hEvalAlloc'
   simpa [Flat.evalPr, allocProg, hFuncs, er, ra] using hEvalAlloc
 
+theorem allocInjective_allocEmpty :
+    AllocInjective allocEmpty := by
+  intro a b hEq
+  simpa [AllocInjective, allocSlot, allocEmpty] using hEq
+
+theorem allocProg_correct_empty_noErase_zeroSlots
+    {pr : Flat.Prog} {r : Flat.Result}
+    (hFuncs : pr.funcs = [])
+    (hSlots : pr.nslots = 0)
+    (hNoErase : noEraseExp pr.body = true) :
+    Flat.evalPr pr r →
+      Flat.evalPr (allocProg pr) r := by
+  apply allocProg_correct_empty_noErase
+    (pr := pr) (r := r) hFuncs hNoErase
+  · simpa [hSlots, chooseRegs] using allocInjective_allocEmpty
+  · intro n hn
+    have hn0 : n < 0 := by
+      rwa [hSlots] at hn
+    exact False.elim ((Nat.not_lt_zero n) hn0)
+
 -- Placeholder theorem surface.
 axiom allocProg_correct :
   ∀ (pr : Flat.Prog) (_r : Flat.Result),
