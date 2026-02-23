@@ -558,6 +558,199 @@ theorem cr_monotone :
 
 end
 
+def refOk (s : Core.Closures) (h1 : Source.Heap) (h2 : Core.Heap) (rf : Nat) : Prop :=
+  ∀ v1, Source.lookup? h1 rf = some v1 →
+    ∃ v2, Core.lookup? h2 rf = some v2 ∧ cr s v1 v2
+
+theorem refOk_monotone {s s' : Core.Closures} {h1 : Source.Heap} {h2 : Core.Heap} {rf : Nat} :
+    refOk s h1 h2 rf →
+    Extends s s' →
+    refOk s' h1 h2 rf := by
+  intro hRef hExt v1 hLookup
+  rcases hRef v1 hLookup with ⟨v2, hLookup2, hCr⟩
+  exact ⟨v2, hLookup2, cr_monotone (s := s) (s' := s') hExt hCr⟩
+
+theorem refOk_nil (rf : Nat) : refOk [] [] [] rf := by
+  intro v1 hLookup
+  simp [Source.lookup?] at hLookup
+
+theorem refOk_push {s : Core.Closures} {h1 : Source.Heap} {h2 : Core.Heap}
+    {v1 : Source.Val} {v2 : Core.Val} :
+    (∀ rf, refOk s h1 h2 rf) →
+    cr s v1 v2 →
+    h1.length = h2.length →
+    ∀ rf, refOk s (v1 :: h1) (v2 :: h2) rf := by
+  intro hRef hCr _hLen rf
+  cases rf with
+  | zero =>
+      intro x hLookup
+      have hx : v1 = x := by
+        simpa [Source.lookup?] using hLookup
+      cases hx
+      refine ⟨v2, ?_, hCr⟩
+      simp [Core.lookup?]
+  | succ rf =>
+      intro x hLookup
+      have hLookup' : Source.lookup? h1 rf = some x := by
+        simpa [Source.lookup?] using hLookup
+      rcases hRef rf x hLookup' with ⟨y, hLookupY, hCry⟩
+      refine ⟨y, ?_, hCry⟩
+      simpa [Core.lookup?] using hLookupY
+
+@[simp] theorem source_updateAt_length (xs : Source.Heap) (n : Nat) (v : Source.Val) :
+    (Source.updateAt xs n v).length = xs.length := by
+  induction xs generalizing n with
+  | nil =>
+      cases n <;> simp [Source.updateAt]
+  | cons x xs ih =>
+      cases n <;> simp [Source.updateAt, ih]
+
+@[simp] theorem core_updateAt_length (xs : Core.Heap) (n : Nat) (v : Core.Val) :
+    (Core.updateAt xs n v).length = xs.length := by
+  induction xs generalizing n with
+  | nil =>
+      cases n <;> simp [Core.updateAt]
+  | cons x xs ih =>
+      cases n <;> simp [Core.updateAt, ih]
+
+theorem source_lookup?_updateAt_eq_of_lt :
+    ∀ {xs : Source.Heap} {n : Nat} {v : Source.Val},
+      n < xs.length →
+        Source.lookup? (Source.updateAt xs n v) n = some v := by
+  intro xs
+  induction xs with
+  | nil =>
+      intro n v h
+      cases h
+  | cons x xs ih =>
+      intro n v h
+      cases n with
+      | zero =>
+          simp [Source.lookup?, Source.updateAt]
+      | succ n =>
+          simp at h
+          simpa [Source.lookup?, Source.updateAt] using ih (n := n) (v := v) h
+
+theorem core_lookup?_updateAt_eq_of_lt :
+    ∀ {xs : Core.Heap} {n : Nat} {v : Core.Val},
+      n < xs.length →
+        Core.lookup? (Core.updateAt xs n v) n = some v := by
+  intro xs
+  induction xs with
+  | nil =>
+      intro n v h
+      cases h
+  | cons x xs ih =>
+      intro n v h
+      cases n with
+      | zero =>
+          simp [Core.lookup?, Core.updateAt]
+      | succ n =>
+          simp at h
+          simpa [Core.lookup?, Core.updateAt] using ih (n := n) (v := v) h
+
+theorem source_lookup?_updateAt_ne :
+    ∀ {xs : Source.Heap} {n m : Nat} {v : Source.Val},
+      n ≠ m →
+        Source.lookup? (Source.updateAt xs m v) n = Source.lookup? xs n := by
+  intro xs
+  induction xs with
+  | nil =>
+      intro n m v hne
+      cases n <;> cases m <;> simp [Source.lookup?, Source.updateAt] at *
+  | cons x xs ih =>
+      intro n m v hne
+      cases n with
+      | zero =>
+          cases m with
+          | zero =>
+              contradiction
+          | succ m =>
+              simp [Source.lookup?, Source.updateAt]
+      | succ n =>
+          cases m with
+          | zero =>
+              simp [Source.lookup?, Source.updateAt]
+          | succ m =>
+              have hne' : n ≠ m := by
+                intro hEq
+                apply hne
+                simp [hEq]
+              simpa [Source.lookup?, Source.updateAt] using
+                ih (n := n) (m := m) (v := v) hne'
+
+theorem core_lookup?_updateAt_ne :
+    ∀ {xs : Core.Heap} {n m : Nat} {v : Core.Val},
+      n ≠ m →
+        Core.lookup? (Core.updateAt xs m v) n = Core.lookup? xs n := by
+  intro xs
+  induction xs with
+  | nil =>
+      intro n m v hne
+      cases n <;> cases m <;> simp [Core.lookup?, Core.updateAt] at *
+  | cons x xs ih =>
+      intro n m v hne
+      cases n with
+      | zero =>
+          cases m with
+          | zero =>
+              contradiction
+          | succ m =>
+              simp [Core.lookup?, Core.updateAt]
+      | succ n =>
+          cases m with
+          | zero =>
+              simp [Core.lookup?, Core.updateAt]
+          | succ m =>
+              have hne' : n ≠ m := by
+                intro hEq
+                apply hne
+                simp [hEq]
+              simpa [Core.lookup?, Core.updateAt] using
+                ih (n := n) (m := m) (v := v) hne'
+
+theorem refOk_write {s : Core.Closures} {h1 : Source.Heap} {h2 : Core.Heap}
+    {v1 : Source.Val} {v2 : Core.Val} {l : Nat} :
+    (∀ rf, refOk s h1 h2 rf) →
+    cr s v1 v2 →
+    h1.length = h2.length →
+    ∀ rf, refOk s (Source.updateAt h1 l v1) (Core.updateAt h2 l v2) rf := by
+  intro hRef hCr hLen rf x hLookup
+  by_cases hEq : rf = l
+  · subst rf
+    have hSome :
+        ∃ hlt : l < (Source.updateAt h1 l v1).length,
+          (Source.updateAt h1 l v1)[l] = x := by
+      exact (List.getElem?_eq_some_iff).1 (by simpa [Source.lookup?] using hLookup)
+    rcases hSome with ⟨hLtUpd, _⟩
+    have hLt1 : l < h1.length := by
+      simpa [source_updateAt_length] using hLtUpd
+    have hLt2 : l < h2.length := by
+      simpa [hLen] using hLt1
+    have hLookupV1 : Source.lookup? (Source.updateAt h1 l v1) l = some v1 :=
+      source_lookup?_updateAt_eq_of_lt (xs := h1) (n := l) (v := v1) hLt1
+    have hxv1 : x = v1 := by
+      rw [hLookupV1] at hLookup
+      cases hLookup
+      rfl
+    refine ⟨v2, core_lookup?_updateAt_eq_of_lt (xs := h2) (n := l) (v := v2) hLt2, ?_⟩
+    simpa [hxv1] using hCr
+  · have hLookupOrig : Source.lookup? h1 rf = some x := by
+      rw [source_lookup?_updateAt_ne (xs := h1) (n := rf) (m := l) (v := v1) hEq] at hLookup
+      exact hLookup
+    rcases hRef rf x hLookupOrig with ⟨y, hLookupY, hCry⟩
+    refine ⟨y, ?_, hCry⟩
+    rw [core_lookup?_updateAt_ne (xs := h2) (n := rf) (m := l) (v := v2) hEq]
+    exact hLookupY
+
+theorem cr_VFunc {s : Core.Closures} {e1 : Source.Exp 2} {l : Nat} {e2 : Core.Closure} :
+    Core.lookup? s l = some e2 →
+    (∀ F x, same s e1 (e2 F x) (extend2 (emptyEnv (var := Core.Val)) F x)) →
+    cr s (.VFunc e1) (.VFunc l) := by
+  intro hLookup hBody
+  rw [cr, hLookup]
+  exact hBody
+
 inductive Comp : Source.Val → Core.Val → Prop where
   | CompFunc : ∀ l v,
       Comp (.VFunc l) v
