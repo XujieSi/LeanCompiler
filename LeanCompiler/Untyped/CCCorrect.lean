@@ -133,6 +133,59 @@ theorem evalP_toClosed_of_noAbsPrimop
     assumption
 
 /--
+Weak CPS→Closed value relation matching the Coq `CCCorrect.comp` shape:
+continuations and refs are related to any Closed value.
+-/
+inductive Comp : CPS.Val → Closed.Val → Prop where
+  | CompCont : ∀ (l : Nat) (v : Closed.Val),
+      Comp (.VCont l) v
+  | CompUnit :
+      Comp .VUnit .VUnit
+  | CompPair : ∀ v1 v2 w1 w2,
+      Comp v1 w1 →
+      Comp v2 w2 →
+      Comp (.VPair v1 v2) (.VPair w1 w2)
+  | CompInl : ∀ v w,
+      Comp v w →
+      Comp (.VInl v) (.VInl w)
+  | CompInr : ∀ v w,
+      Comp v w →
+      Comp (.VInr v) (.VInr w)
+  | CompRef : ∀ (l : Nat) (v : Closed.Val),
+      Comp (.VRef l) v
+  | CompBase : ∀ (b : LeanCompiler.Untyped.Base.Base),
+      Comp (.VBase b) (.VBase b)
+
+inductive CompR : CPS.Result → Closed.Result → Prop where
+  | CompAns : ∀ v w,
+      Comp v w →
+      CompR (.Ans v) (.Ans w)
+  | CompEx : ∀ v w,
+      Comp v w →
+      CompR (.Ex v) (.Ex w)
+
+/--
+Coq-aligned closure-conversion correctness shape:
+`CcProg` preserves CPS evaluation from `nil/nil`, up to `CompR`.
+-/
+def CcProgCorrectNilSpec : Prop :=
+  ∀ (E : CPS.ExpClosed) (rCps : CPS.Result),
+    CPS.Eval [] [] (E CPS.Val) rCps →
+      ∃ (rClosed : Closed.Result),
+        Closed.EvalPr [] (CcProg E Closed.Val) rClosed ∧
+        CompR rCps rClosed
+
+/--
+Bridging post-condition needed to combine `CPSifyCorrect.CompRW` with
+`CCCorrect.CompR` and recover a concrete Core→Closed result map.
+-/
+def CoreToClosedMatchSpec (toClosed : Core.Result → Closed.Result) : Prop :=
+  ∀ (rCore : Core.Result) (rCps : CPS.Result) (rClosed : Closed.Result),
+    CPSifyCorrect.CompRW rCore rCps →
+    CompR rCps rClosed →
+      rClosed = toClosed rCore
+
+/--
 Bridge obligation between CPSify and closure conversion.
 Given a Core↔CPS simulation witness for `CpsExp`, produce a Closed evaluation
 for the closure-converted CPS program, with any caller-chosen Core→Closed result map.
@@ -145,5 +198,25 @@ def CpsToClosedBridgeSpec (toClosed : Core.Result → Closed.Result) : Prop :=
     CPSifyCorrect.CompH sCore sCps hCore hCps →
     CPS.Eval sCps hCps (CpsExp e CPS.Val) rCps →
       Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) (toClosed rCore)
+
+/--
+Coq-aligned bridge shape: consume a weak Core↔CPS result relation and a
+`nil/nil` CPS evaluation of `CpsExp`, producing a Closed evaluation.
+-/
+def CpsToClosedNilBridgeSpec (toClosed : Core.Result → Closed.Result) : Prop :=
+  ∀ (e : Core.ExpClosed) (rCore : Core.Result) (rCps : CPS.Result),
+    CPSifyCorrect.CompRW rCore rCps →
+    CPS.Eval [] [] (CpsExp e CPS.Val) rCps →
+      Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) (toClosed rCore)
+
+theorem cpsToClosedNilBridge_of_specs
+    (toClosed : Core.Result → Closed.Result)
+    (hCc : CcProgCorrectNilSpec)
+    (hMatch : CoreToClosedMatchSpec toClosed) :
+    CpsToClosedNilBridgeSpec toClosed := by
+  intro e rCore rCps hComp hEval
+  rcases hCc (CpsExp e) rCps hEval with ⟨rClosed, hEvalClosed, hCompClosed⟩
+  have hEq : rClosed = toClosed rCore := hMatch rCore rCps rClosed hComp hCompClosed
+  simpa [hEq] using hEvalClosed
 
 end LeanCompiler.Untyped.CCCorrect
