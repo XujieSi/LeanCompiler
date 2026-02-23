@@ -412,6 +412,43 @@ theorem xs_initA :
       (xs := xs) (G := G) hXs x1 sv1 x2 sv1 hIn
   simpa [eq_comm, and_assoc, and_left_comm, and_comm] using hIn'
 
+theorem cseExp_wf_halt :
+    ∀ {G : List ((var1 × SVal) × (var2 × SVal))}
+      {v1 : var1 × SVal} {v2 : var2 × SVal},
+      (v1, v2) ∈ G →
+      ∀ {xs : List (SVal × (var1 × var2))},
+        (∀ x1 sv1 x2 sv2, ((x1, sv1), (x2, sv2)) ∈ G → (sv1, (x1, x2)) ∈ xs) →
+        Closed.ExpEquiv (mkG xs) (.EHalt v1.1) (.EHalt v2.1) := by
+  intro G v1 v2 hIn xs hXs
+  have hX : (v1.2, (v1.1, v2.1)) ∈ xs := hXs v1.1 v1.2 v2.1 v2.2 hIn
+  exact Closed.ExpEquiv.EqHalt (G := mkG xs) (v1 := v1.1) (v2 := v2.1) (in_mkG hX)
+
+theorem cseExp_wf_uncaught :
+    ∀ {G : List ((var1 × SVal) × (var2 × SVal))}
+      {v1 : var1 × SVal} {v2 : var2 × SVal},
+      (v1, v2) ∈ G →
+      ∀ {xs : List (SVal × (var1 × var2))},
+        (∀ x1 sv1 x2 sv2, ((x1, sv1), (x2, sv2)) ∈ G → (sv1, (x1, x2)) ∈ xs) →
+        Closed.ExpEquiv (mkG xs) (.EUncaught v1.1) (.EUncaught v2.1) := by
+  intro G v1 v2 hIn xs hXs
+  have hX : (v1.2, (v1.1, v2.1)) ∈ xs := hXs v1.1 v1.2 v2.1 v2.2 hIn
+  exact Closed.ExpEquiv.EqUncaught (G := mkG xs) (v1 := v1.1) (v2 := v2.1) (in_mkG hX)
+
+theorem cseExp_wf_call :
+    ∀ {G : List ((var1 × SVal) × (var2 × SVal))}
+      {f1 x1 : var1 × SVal} {f2 x2 : var2 × SVal},
+      (f1, f2) ∈ G →
+      (x1, x2) ∈ G →
+      ∀ {xs : List (SVal × (var1 × var2))},
+        (∀ x1 sv1 x2 sv2, ((x1, sv1), (x2, sv2)) ∈ G → (sv1, (x1, x2)) ∈ xs) →
+        Closed.ExpEquiv (mkG xs) (.Call f1.1 x1.1) (.Call f2.1 x2.1) := by
+  intro G f1 x1 f2 x2 hF hX xs hXs
+  have hF' : (f1.1, f2.1) ∈ mkG xs := by
+    exact in_mkG (hXs f1.1 f1.2 f2.1 f2.2 hF)
+  have hX' : (x1.1, x2.1) ∈ mkG xs := by
+    exact in_mkG (hXs x1.1 x1.2 x2.1 x2.2 hX)
+  exact Closed.ExpEquiv.EqApp (G := mkG xs) (f1 := f1.1) (x1 := x1.1) (f2 := f2.1) (x2 := x2.1) hF' hX'
+
 end WfHelpers
 
 -- Placeholder theorem surface.
