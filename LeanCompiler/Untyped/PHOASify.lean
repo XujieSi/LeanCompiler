@@ -47,6 +47,213 @@ def emptyEnv {var : Type} : Env var 0 :=
 def Phoasify (e : Source.ExpClosed) : Core.ExpClosed :=
   fun var => phoasify e (emptyEnv (var := var))
 
+abbrev EnvCompat {n : Nat} {var1 var2 : Type}
+    (G : Core.Ctxt var1 var2) (env1 : Env var1 n) (env2 : Env var2 n) : Prop :=
+  ∀ i, (env1 i, env2 i) ∈ G
+
+theorem envCompat_extend1
+    {n : Nat} {var1 var2 : Type}
+    {G : Core.Ctxt var1 var2}
+    {env1 : Env var1 n} {env2 : Env var2 n}
+    (hCompat : EnvCompat G env1 env2)
+    (x1 : var1) (x2 : var2) :
+    EnvCompat ((x1, x2) :: G) (extend1 env1 x1) (extend1 env2 x2) := by
+  intro i
+  cases i with
+  | mk i hi =>
+      cases i with
+      | zero =>
+          simp [extend1]
+      | succ k =>
+          have hk : k < n := Nat.lt_of_succ_lt_succ hi
+          have hMem : (env1 ⟨k, hk⟩, env2 ⟨k, hk⟩) ∈ G := hCompat ⟨k, hk⟩
+          exact List.mem_cons_of_mem _ (by simpa [extend1] using hMem)
+
+theorem envCompat_extend2
+    {n : Nat} {var1 var2 : Type}
+    {G : Core.Ctxt var1 var2}
+    {env1 : Env var1 n} {env2 : Env var2 n}
+    (hCompat : EnvCompat G env1 env2)
+    (F1 : var1) (F2 : var2) (x1 : var1) (x2 : var2) :
+    EnvCompat ((x1, x2) :: (F1, F2) :: G) (extend2 env1 F1 x1) (extend2 env2 F2 x2) := by
+  intro i
+  cases i with
+  | mk i hi =>
+      cases i with
+      | zero =>
+          simp [extend2]
+      | succ j =>
+          cases j with
+          | zero =>
+              simp [extend2]
+          | succ k =>
+              have hk : k < n := Nat.lt_of_succ_lt_succ (Nat.lt_of_succ_lt_succ hi)
+              have hMem : (env1 ⟨k, hk⟩, env2 ⟨k, hk⟩) ∈ G := hCompat ⟨k, hk⟩
+              have hMem' : (env1 ⟨k, hk⟩, env2 ⟨k, hk⟩) ∈ (F1, F2) :: G :=
+                List.mem_cons_of_mem _ hMem
+              exact List.mem_cons_of_mem _ (by simpa [extend2] using hMem')
+
+theorem phoasify_equiv
+    {n : Nat} {var1 var2 : Type}
+    (e : Source.Exp n)
+    (env1 : Env var1 n) (env2 : Env var2 n)
+    (G : Core.Ctxt var1 var2) :
+    EnvCompat G env1 env2 →
+    Core.ExpEquiv G (phoasify e env1) (phoasify e env2) := by
+  intro hCompat
+  exact Source.Exp.rec
+    (motive_1 := fun n e =>
+      ∀ {var1 var2 : Type},
+        (env1 : Env var1 n) →
+        (env2 : Env var2 n) →
+        (G : Core.Ctxt var1 var2) →
+        EnvCompat G env1 env2 →
+        Core.ExpEquiv G (phoasify e env1) (phoasify e env2))
+    (motive_2 := fun _ => True)
+    (Var := by
+      intro n i var1 var2 env1 env2 G hCompat
+      exact .EqVar (hCompat i))
+    (App := by
+      intro n e1 e2 ih1 ih2 var1 var2 env1 env2 G hCompat
+      exact .EqApp
+        (ih1 (var1 := var1) (var2 := var2) env1 env2 G hCompat)
+        (ih2 (var1 := var1) (var2 := var2) env1 env2 G hCompat))
+    (Abs := by
+      intro n e ih var1 var2 env1 env2 G hCompat
+      refine .EqAbs ?_
+      intro F1 F2 v1 v2
+      exact ih
+        (var1 := var1) (var2 := var2)
+        (extend2 env1 F1 v1)
+        (extend2 env2 F2 v2)
+        ((v1, v2) :: (F1, F2) :: G)
+        (envCompat_extend2 (hCompat := hCompat) (F1 := F1) (F2 := F2) (x1 := v1) (x2 := v2)))
+    (ELet := by
+      intro n e1 e2 ih1 ih2 var1 var2 env1 env2 G hCompat
+      refine .EqLet
+        (ih1 (var1 := var1) (var2 := var2) env1 env2 G hCompat)
+        ?_
+      intro v1 v2
+      exact ih2
+        (var1 := var1) (var2 := var2)
+        (extend1 env1 v1)
+        (extend1 env2 v2)
+        ((v1, v2) :: G)
+        (envCompat_extend1 (hCompat := hCompat) (x1 := v1) (x2 := v2)))
+    (Unit := by
+      intro n var1 var2 env1 env2 G hCompat
+      exact .EqUnit)
+    (Pair := by
+      intro n e1 e2 ih1 ih2 var1 var2 env1 env2 G hCompat
+      exact .EqPair
+        (ih1 (var1 := var1) (var2 := var2) env1 env2 G hCompat)
+        (ih2 (var1 := var1) (var2 := var2) env1 env2 G hCompat))
+    (EFst := by
+      intro n e ih var1 var2 env1 env2 G hCompat
+      exact .EqFst (ih (var1 := var1) (var2 := var2) env1 env2 G hCompat))
+    (ESnd := by
+      intro n e ih var1 var2 env1 env2 G hCompat
+      exact .EqSnd (ih (var1 := var1) (var2 := var2) env1 env2 G hCompat))
+    (EInl := by
+      intro n e ih var1 var2 env1 env2 G hCompat
+      exact .EqInl (ih (var1 := var1) (var2 := var2) env1 env2 G hCompat))
+    (EInr := by
+      intro n e ih var1 var2 env1 env2 G hCompat
+      exact .EqInr (ih (var1 := var1) (var2 := var2) env1 env2 G hCompat))
+    (ECase := by
+      intro n e e1 e2 ih ih1 ih2 var1 var2 env1 env2 G hCompat
+      refine .EqCase
+        (ih (var1 := var1) (var2 := var2) env1 env2 G hCompat)
+        ?_ ?_
+      · intro v1 v2
+        exact ih1
+          (var1 := var1) (var2 := var2)
+          (extend1 env1 v1)
+          (extend1 env2 v2)
+          ((v1, v2) :: G)
+          (envCompat_extend1 (hCompat := hCompat) (x1 := v1) (x2 := v2))
+      · intro v1 v2
+        exact ih2
+          (var1 := var1) (var2 := var2)
+          (extend1 env1 v1)
+          (extend1 env2 v2)
+          ((v1, v2) :: G)
+          (envCompat_extend1 (hCompat := hCompat) (x1 := v1) (x2 := v2)))
+    (New := by
+      intro n e ih var1 var2 env1 env2 G hCompat
+      exact .EqNew (ih (var1 := var1) (var2 := var2) env1 env2 G hCompat))
+    (Read := by
+      intro n e ih var1 var2 env1 env2 G hCompat
+      exact .EqRead (ih (var1 := var1) (var2 := var2) env1 env2 G hCompat))
+    (Write := by
+      intro n e1 e2 ih1 ih2 var1 var2 env1 env2 G hCompat
+      exact .EqWrite
+        (ih1 (var1 := var1) (var2 := var2) env1 env2 G hCompat)
+        (ih2 (var1 := var1) (var2 := var2) env1 env2 G hCompat))
+    (EThrow := by
+      intro n e ih var1 var2 env1 env2 G hCompat
+      exact .EqThrow (ih (var1 := var1) (var2 := var2) env1 env2 G hCompat))
+    (ECatch := by
+      intro n e1 e2 ih1 ih2 var1 var2 env1 env2 G hCompat
+      refine .EqCatch
+        (ih1 (var1 := var1) (var2 := var2) env1 env2 G hCompat)
+        ?_
+      intro v1 v2
+      exact ih2
+        (var1 := var1) (var2 := var2)
+        (extend1 env1 v1)
+        (extend1 env2 v2)
+        ((v1, v2) :: G)
+        (envCompat_extend1 (hCompat := hCompat) (x1 := v1) (x2 := v2)))
+    (Const := by
+      intro n b var1 var2 env1 env2 G hCompat
+      exact .EqConst)
+    (Eq := by
+      intro n e1 e2 ih1 ih2 var1 var2 env1 env2 G hCompat
+      exact .EqEq
+        (ih1 (var1 := var1) (var2 := var2) env1 env2 G hCompat)
+        (ih2 (var1 := var1) (var2 := var2) env1 env2 G hCompat))
+    (Value := by
+      intro n v _ var1 var2 env1 env2 G hCompat
+      exact .EqUnit)
+    (VFunc := by
+      intro f hf
+      trivial)
+    (VUnit := by
+      trivial)
+    (VPair := by
+      intro v1 v2 hv1 hv2
+      trivial)
+    (VInl := by
+      intro v hv
+      trivial)
+    (VInr := by
+      intro v hv
+      trivial)
+    (VRef := by
+      intro l
+      trivial)
+    (VBase := by
+      intro b
+      trivial)
+    e (var1 := var1) (var2 := var2) env1 env2 G hCompat
+
+theorem Phoasify_wf (e : Source.ExpClosed) :
+    Core.ExpWf (Phoasify e) := by
+  intro var1 var2
+  have hCompat :
+      EnvCompat ([] : Core.Ctxt var1 var2)
+        (emptyEnv (var := var1))
+        (emptyEnv (var := var2)) := by
+    intro i
+    nomatch i
+  simpa [Phoasify] using
+    (phoasify_equiv (e := e)
+      (env1 := emptyEnv (var := var1))
+      (env2 := emptyEnv (var := var2))
+      (G := ([] : Core.Ctxt var1 var2))
+      hCompat)
+
 inductive Comp : Source.Val → Core.Val → Prop where
   | CompFunc : ∀ l v,
       Comp (.VFunc l) v
