@@ -411,6 +411,153 @@ theorem phoasify_same :
   | .Ex v1, .Ex v2 => cr s v1 v2
   | _, _ => False
 
+def Extends (s s' : Core.Closures) : Prop :=
+  ∀ l f, Core.lookup? s l = some f → Core.lookup? s' l = some f
+
+theorem extends_refl (s : Core.Closures) : Extends s s := by
+  intro l f h
+  exact h
+
+theorem extends_trans {s1 s2 s3 : Core.Closures} :
+    Extends s1 s2 → Extends s2 s3 → Extends s1 s3 := by
+  intro h12 h23 l f h
+  exact h23 l f (h12 l f h)
+
+mutual
+
+theorem same_monotone :
+    ∀ {n : Nat} {e1 : Source.Exp n} {e2 : Core.Exp Core.Val} {env : Env Core.Val n}
+      {s s' : Core.Closures},
+      Extends s s' →
+      same s e1 e2 env →
+      same s' e1 e2 env
+  | _, .Var i, e2, env, s, s', _hExt, hSame => by
+      cases e2 <;> simp [same] at hSame ⊢
+      exact hSame
+  | _, .App e11 e12, e2, env, s, s', hExt, hSame => by
+      cases e2 <;> simp [same] at hSame ⊢
+      rcases hSame with ⟨h1, h2⟩
+      exact ⟨same_monotone (s := s) (s' := s') hExt h1, same_monotone (s := s) (s' := s') hExt h2⟩
+  | _, .Abs e1, e2, env, s, s', hExt, hSame => by
+      cases e2 <;> simp [same] at hSame ⊢
+      intro F x
+      exact same_monotone (s := s) (s' := s') hExt (hSame F x)
+  | _, .ELet e11 e12, e2, env, s, s', hExt, hSame => by
+      cases e2 <;> simp [same] at hSame ⊢
+      rcases hSame with ⟨h1, h2⟩
+      refine ⟨same_monotone (s := s) (s' := s') hExt h1, ?_⟩
+      intro x
+      exact same_monotone (s := s) (s' := s') hExt (h2 x)
+  | _, .Unit, e2, env, s, s', _hExt, hSame => by
+      cases e2 <;> simp [same] at hSame ⊢
+  | _, .Pair e11 e12, e2, env, s, s', hExt, hSame => by
+      cases e2 <;> simp [same] at hSame ⊢
+      rcases hSame with ⟨h1, h2⟩
+      exact ⟨same_monotone (s := s) (s' := s') hExt h1, same_monotone (s := s) (s' := s') hExt h2⟩
+  | _, .EFst e1, e2, env, s, s', hExt, hSame => by
+      cases e2 <;> simp [same] at hSame ⊢
+      exact same_monotone (s := s) (s' := s') hExt hSame
+  | _, .ESnd e1, e2, env, s, s', hExt, hSame => by
+      cases e2 <;> simp [same] at hSame ⊢
+      exact same_monotone (s := s) (s' := s') hExt hSame
+  | _, .EInl e1, e2, env, s, s', hExt, hSame => by
+      cases e2 <;> simp [same] at hSame ⊢
+      exact same_monotone (s := s) (s' := s') hExt hSame
+  | _, .EInr e1, e2, env, s, s', hExt, hSame => by
+      cases e2 <;> simp [same] at hSame ⊢
+      exact same_monotone (s := s) (s' := s') hExt hSame
+  | _, .ECase e1 e11 e12, e2, env, s, s', hExt, hSame => by
+      cases e2 <;> simp [same] at hSame ⊢
+      rcases hSame with ⟨h, h1, h2⟩
+      refine ⟨same_monotone (s := s) (s' := s') hExt h, ?_, ?_⟩
+      · intro x
+        exact same_monotone (s := s) (s' := s') hExt (h1 x)
+      · intro x
+        exact same_monotone (s := s) (s' := s') hExt (h2 x)
+  | _, .New e1, e2, env, s, s', hExt, hSame => by
+      cases e2 <;> simp [same] at hSame ⊢
+      exact same_monotone (s := s) (s' := s') hExt hSame
+  | _, .Read e1, e2, env, s, s', hExt, hSame => by
+      cases e2 <;> simp [same] at hSame ⊢
+      exact same_monotone (s := s) (s' := s') hExt hSame
+  | _, .Write e11 e12, e2, env, s, s', hExt, hSame => by
+      cases e2 <;> simp [same] at hSame ⊢
+      rcases hSame with ⟨h1, h2⟩
+      exact ⟨same_monotone (s := s) (s' := s') hExt h1, same_monotone (s := s) (s' := s') hExt h2⟩
+  | _, .EThrow e1, e2, env, s, s', hExt, hSame => by
+      cases e2 <;> simp [same] at hSame ⊢
+      exact same_monotone (s := s) (s' := s') hExt hSame
+  | _, .ECatch e11 e12, e2, env, s, s', hExt, hSame => by
+      cases e2 <;> simp [same] at hSame ⊢
+      rcases hSame with ⟨h1, h2⟩
+      refine ⟨same_monotone (s := s) (s' := s') hExt h1, ?_⟩
+      intro x
+      exact same_monotone (s := s) (s' := s') hExt (h2 x)
+  | _, .Const b1, e2, env, s, s', _hExt, hSame => by
+      cases e2 <;> simp [same] at hSame ⊢
+      exact hSame
+  | _, .Eq e11 e12, e2, env, s, s', hExt, hSame => by
+      cases e2 <;> simp [same] at hSame ⊢
+      rcases hSame with ⟨h1, h2⟩
+      exact ⟨same_monotone (s := s) (s' := s') hExt h1, same_monotone (s := s) (s' := s') hExt h2⟩
+  | _, .Value v1, e2, env, s, s', hExt, hSame => by
+      cases e2 <;> simp [same] at hSame ⊢
+      exact cr_monotone (s := s) (s' := s') hExt hSame
+
+theorem cr_monotone :
+    ∀ {v1 : Source.Val} {v2 : Core.Val} {s s' : Core.Closures},
+      Extends s s' →
+      cr s v1 v2 →
+      cr s' v1 v2
+  | .VFunc e1, v2, s, s', hExt, hcr => by
+      cases v2 with
+      | VFunc l =>
+          cases hs : Core.lookup? s l with
+          | none =>
+              rw [cr, hs] at hcr
+              exact False.elim hcr
+          | some clo =>
+              have hs' : Core.lookup? s' l = some clo := hExt l clo hs
+              rw [cr, hs] at hcr
+              have hBody : ∀ F x, same s e1 (clo F x) (extend2 (emptyEnv (var := Core.Val)) F x) := hcr
+              have hBody' : ∀ F x, same s' e1 (clo F x) (extend2 (emptyEnv (var := Core.Val)) F x) := by
+                intro F x
+                exact same_monotone (s := s) (s' := s') hExt (hBody F x)
+              rw [cr, hs']
+              exact hBody'
+      | VUnit =>
+          simpa [cr] using hcr
+      | VPair x y =>
+          simpa [cr] using hcr
+      | VInl v =>
+          simpa [cr] using hcr
+      | VInr v =>
+          simpa [cr] using hcr
+      | VRef l =>
+          simpa [cr] using hcr
+      | VBase b =>
+          simpa [cr] using hcr
+  | .VUnit, v2, s, s', _hExt, hcr => by
+      cases v2 <;> simp [cr] at hcr ⊢
+  | .VPair v1 v2, v2', s, s', hExt, hcr => by
+      cases v2' <;> simp [cr] at hcr ⊢
+      rcases hcr with ⟨h1, h2⟩
+      exact ⟨cr_monotone (s := s) (s' := s') hExt h1, cr_monotone (s := s) (s' := s') hExt h2⟩
+  | .VInl v, v2, s, s', hExt, hcr => by
+      cases v2 <;> simp [cr] at hcr ⊢
+      exact cr_monotone (s := s) (s' := s') hExt hcr
+  | .VInr v, v2, s, s', hExt, hcr => by
+      cases v2 <;> simp [cr] at hcr ⊢
+      exact cr_monotone (s := s) (s' := s') hExt hcr
+  | .VRef l, v2, s, s', _hExt, hcr => by
+      cases v2 <;> simp [cr] at hcr ⊢
+      exact hcr
+  | .VBase b, v2, s, s', _hExt, hcr => by
+      cases v2 <;> simp [cr] at hcr ⊢
+      exact hcr
+
+end
+
 inductive Comp : Source.Val → Core.Val → Prop where
   | CompFunc : ∀ l v,
       Comp (.VFunc l) v
