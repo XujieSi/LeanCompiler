@@ -388,6 +388,25 @@ theorem phoasify_same :
       intro b
       trivial)
 
+@[simp] def cr (s : Core.Closures) : Source.Val → Core.Val → Prop
+  | .VFunc e1, .VFunc l =>
+      match Core.lookup? s l with
+      | none => False
+      | some e2 =>
+          ∀ F x, same s e1 (e2 F x) (extend2 (emptyEnv (var := Core.Val)) F x)
+  | .VUnit, .VUnit => True
+  | .VPair v1 v2, .VPair v1' v2' => cr s v1 v1' ∧ cr s v2 v2'
+  | .VInl v1, .VInl v2 => cr s v1 v2
+  | .VInr v1, .VInr v2 => cr s v1 v2
+  | .VRef l, .VRef l' => l = l'
+  | .VBase b, .VBase b' => b = b'
+  | _, _ => False
+
+@[simp] def crR (s : Core.Closures) : Source.Result → Core.Result → Prop
+  | .Ans v1, .Ans v2 => cr s v1 v2
+  | .Ex v1, .Ex v2 => cr s v1 v2
+  | _, _ => False
+
 inductive Comp : Source.Val → Core.Val → Prop where
   | CompFunc : ∀ l v,
       Comp (.VFunc l) v
@@ -416,16 +435,157 @@ inductive CompR : Source.Result → Core.Result → Prop where
       Comp v1 v2 →
       CompR (.Ex v1) (.Ex v2)
 
+theorem cr_to_comp {s : Core.Closures} :
+    ∀ {v1 : Source.Val} {v2 : Core.Val},
+      cr s v1 v2 → Comp v1 v2
+  | .VFunc f, v2, h => by
+      cases v2 with
+      | VFunc l =>
+          exact Comp.CompFunc f (.VFunc l)
+      | VUnit =>
+          simpa [cr] using h
+      | VPair x y =>
+          simpa [cr] using h
+      | VInl v =>
+          simpa [cr] using h
+      | VInr v =>
+          simpa [cr] using h
+      | VRef l =>
+          simpa [cr] using h
+      | VBase b =>
+          simpa [cr] using h
+  | .VUnit, v2, h => by
+      cases v2 with
+      | VUnit =>
+          exact Comp.CompUnit
+      | VFunc l =>
+          simpa [cr] using h
+      | VPair x y =>
+          simpa [cr] using h
+      | VInl v =>
+          simpa [cr] using h
+      | VInr v =>
+          simpa [cr] using h
+      | VRef l =>
+          simpa [cr] using h
+      | VBase b =>
+          simpa [cr] using h
+  | .VPair x y, v2, h => by
+      cases v2 with
+      | VPair x' y' =>
+          rcases h with ⟨hx, hy⟩
+          exact Comp.CompPair x y x' y' (cr_to_comp hx) (cr_to_comp hy)
+      | VFunc l =>
+          simpa [cr] using h
+      | VUnit =>
+          simpa [cr] using h
+      | VInl v =>
+          simpa [cr] using h
+      | VInr v =>
+          simpa [cr] using h
+      | VRef l =>
+          simpa [cr] using h
+      | VBase b =>
+          simpa [cr] using h
+  | .VInl v, v2, h => by
+      cases v2 with
+      | VInl v' =>
+          exact Comp.CompInl v v' (cr_to_comp h)
+      | VFunc l =>
+          simpa [cr] using h
+      | VUnit =>
+          simpa [cr] using h
+      | VPair x y =>
+          simpa [cr] using h
+      | VInr v' =>
+          simpa [cr] using h
+      | VRef l =>
+          simpa [cr] using h
+      | VBase b =>
+          simpa [cr] using h
+  | .VInr v, v2, h => by
+      cases v2 with
+      | VInr v' =>
+          exact Comp.CompInr v v' (cr_to_comp h)
+      | VFunc l =>
+          simpa [cr] using h
+      | VUnit =>
+          simpa [cr] using h
+      | VPair x y =>
+          simpa [cr] using h
+      | VInl v' =>
+          simpa [cr] using h
+      | VRef l =>
+          simpa [cr] using h
+      | VBase b =>
+          simpa [cr] using h
+  | .VRef l, v2, h => by
+      cases v2 with
+      | VRef l' =>
+          exact Comp.CompRef l (.VRef l')
+      | VFunc l' =>
+          simpa [cr] using h
+      | VUnit =>
+          simpa [cr] using h
+      | VPair x y =>
+          simpa [cr] using h
+      | VInl v =>
+          simpa [cr] using h
+      | VInr v =>
+          simpa [cr] using h
+      | VBase b =>
+          simpa [cr] using h
+  | .VBase b, v2, h => by
+      cases v2 with
+      | VBase b' =>
+          cases h
+          exact Comp.CompBase b
+      | VFunc l =>
+          simpa [cr] using h
+      | VUnit =>
+          simpa [cr] using h
+      | VPair x y =>
+          simpa [cr] using h
+      | VInl v =>
+          simpa [cr] using h
+      | VInr v =>
+          simpa [cr] using h
+      | VRef l =>
+          simpa [cr] using h
+
+theorem crR_to_compR {s : Core.Closures} :
+    ∀ {r1 : Source.Result} {r2 : Core.Result},
+      crR s r1 r2 → CompR r1 r2
+  | .Ans v1, .Ans v2, h =>
+      CompR.CompAns v1 v2 (cr_to_comp h)
+  | .Ans _, .Ex _, h =>
+      False.elim (by simpa [crR] using h)
+  | .Ex _, .Ans _, h =>
+      False.elim (by simpa [crR] using h)
+  | .Ex v1, .Ex v2, h =>
+      CompR.CompEx v1 v2 (cr_to_comp h)
+
 /--
 Bridge theorem placeholder from source semantics to core semantics.
 This isolates the front-end gap without changing downstream compiler proofs.
 -/
-axiom Phoasify_correct :
+axiom Phoasify_correct_cr :
   ∀ (e : Source.ExpClosed) (hOut : Source.Heap) (r : Source.Result),
     Source.Eval [] e hOut r →
     Source.isSource e →
     ∃ (s : Core.Closures) (hCore : Core.Heap) (rCore : Core.Result),
       Core.Eval [] [] (Phoasify e Core.Val) s hCore rCore ∧
-      CompR r rCore
+      crR s r rCore
+
+theorem Phoasify_correct :
+  ∀ (e : Source.ExpClosed) (hOut : Source.Heap) (r : Source.Result),
+    Source.Eval [] e hOut r →
+    Source.isSource e →
+    ∃ (s : Core.Closures) (hCore : Core.Heap) (rCore : Core.Result),
+      Core.Eval [] [] (Phoasify e Core.Val) s hCore rCore ∧
+      CompR r rCore := by
+  intro e hOut r hEval hSrc
+  rcases Phoasify_correct_cr e hOut r hEval hSrc with ⟨s, hCore, rCore, hCoreEval, hcrR⟩
+  exact ⟨s, hCore, rCore, hCoreEval, crR_to_compR hcrR⟩
 
 end LeanCompiler.Untyped.PHOASify
