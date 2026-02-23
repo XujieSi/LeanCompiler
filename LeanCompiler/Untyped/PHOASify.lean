@@ -254,6 +254,140 @@ theorem Phoasify_wf (e : Source.ExpClosed) :
       (G := ([] : Core.Ctxt var1 var2))
       hCompat)
 
+@[simp] def same (s : Core.Closures) : Source.Exp n → Core.Exp Core.Val → Env Core.Val n → Prop
+  | .Var i, .Var v, env => env i = v
+  | .App e1 e2, .App e1' e2', env =>
+      same s e1 e1' env ∧ same s e2 e2' env
+  | .Abs e, .Abs e', env =>
+      ∀ F x, same s e (e' F x) (extend2 env F x)
+  | .ELet e1 e2, .ELet e1' e2', env =>
+      same s e1 e1' env ∧ ∀ x, same s e2 (e2' x) (extend1 env x)
+  | .Unit, .Unit, _ => True
+  | .Pair e1 e2, .Pair e1' e2', env =>
+      same s e1 e1' env ∧ same s e2 e2' env
+  | .EFst e, .EFst e', env => same s e e' env
+  | .ESnd e, .ESnd e', env => same s e e' env
+  | .EInl e, .EInl e', env => same s e e' env
+  | .EInr e, .EInr e', env => same s e e' env
+  | .ECase e e1 e2, .ECase e' e1' e2', env =>
+      same s e e' env ∧
+      (∀ x, same s e1 (e1' x) (extend1 env x)) ∧
+      (∀ x, same s e2 (e2' x) (extend1 env x))
+  | .New e, .New e', env => same s e e' env
+  | .Read e, .Read e', env => same s e e' env
+  | .Write e1 e2, .Write e1' e2', env =>
+      same s e1 e1' env ∧ same s e2 e2' env
+  | .EThrow e, .EThrow e', env => same s e e' env
+  | .ECatch e1 e2, .ECatch e1' e2', env =>
+      same s e1 e1' env ∧ ∀ x, same s e2 (e2' x) (extend1 env x)
+  | .Const b1, .Const b2, _ => b1 = b2
+  | .Eq e1 e2, .Eq e1' e2', env =>
+      same s e1 e1' env ∧ same s e2 e2' env
+  | .Value _, _, _ => False
+  | _, _, _ => False
+
+theorem phoasify_same :
+    ∀ {n : Nat} (e : Source.Exp n) (env : Env Core.Val n),
+      Source.isSource e →
+      same [] e (phoasify e env) env := by
+  refine Source.Exp.rec
+    (motive_1 := fun n e =>
+      ∀ env : Env Core.Val n, Source.isSource e → same [] e (phoasify e env) env)
+    (motive_2 := fun _ => True)
+    (Var := by
+      intro n i env hSrc
+      simp [same, phoasify] )
+    (App := by
+      intro n e1 e2 ih1 ih2 env hSrc
+      rcases hSrc with ⟨h1, h2⟩
+      exact ⟨ih1 env h1, ih2 env h2⟩)
+    (Abs := by
+      intro n e ih env hSrc
+      intro F x
+      exact ih (extend2 env F x) hSrc)
+    (ELet := by
+      intro n e1 e2 ih1 ih2 env hSrc
+      rcases hSrc with ⟨h1, h2⟩
+      refine ⟨ih1 env h1, ?_⟩
+      intro x
+      exact ih2 (extend1 env x) h2)
+    (Unit := by
+      intro n env hSrc
+      trivial)
+    (Pair := by
+      intro n e1 e2 ih1 ih2 env hSrc
+      rcases hSrc with ⟨h1, h2⟩
+      exact ⟨ih1 env h1, ih2 env h2⟩)
+    (EFst := by
+      intro n e ih env hSrc
+      exact ih env hSrc)
+    (ESnd := by
+      intro n e ih env hSrc
+      exact ih env hSrc)
+    (EInl := by
+      intro n e ih env hSrc
+      exact ih env hSrc)
+    (EInr := by
+      intro n e ih env hSrc
+      exact ih env hSrc)
+    (ECase := by
+      intro n e e1 e2 ih ih1 ih2 env hSrc
+      rcases hSrc with ⟨he, he1, he2⟩
+      refine ⟨ih env he, ?_, ?_⟩
+      · intro x
+        exact ih1 (extend1 env x) he1
+      · intro x
+        exact ih2 (extend1 env x) he2)
+    (New := by
+      intro n e ih env hSrc
+      exact ih env hSrc)
+    (Read := by
+      intro n e ih env hSrc
+      exact ih env hSrc)
+    (Write := by
+      intro n e1 e2 ih1 ih2 env hSrc
+      rcases hSrc with ⟨h1, h2⟩
+      exact ⟨ih1 env h1, ih2 env h2⟩)
+    (EThrow := by
+      intro n e ih env hSrc
+      exact ih env hSrc)
+    (ECatch := by
+      intro n e1 e2 ih1 ih2 env hSrc
+      rcases hSrc with ⟨h1, h2⟩
+      refine ⟨ih1 env h1, ?_⟩
+      intro x
+      exact ih2 (extend1 env x) h2)
+    (Const := by
+      intro n b env hSrc
+      rfl)
+    (Eq := by
+      intro n e1 e2 ih1 ih2 env hSrc
+      rcases hSrc with ⟨h1, h2⟩
+      exact ⟨ih1 env h1, ih2 env h2⟩)
+    (Value := by
+      intro n v hv env hSrc
+      contradiction)
+    (VFunc := by
+      intro f hf
+      trivial)
+    (VUnit := by
+      trivial)
+    (VPair := by
+      intro v1 v2 hv1 hv2
+      trivial)
+    (VInl := by
+      intro v hv
+      trivial)
+    (VInr := by
+      intro v hv
+      trivial)
+    (VRef := by
+      intro l
+      trivial)
+    (VBase := by
+      intro b
+      trivial)
+
 inductive Comp : Source.Val → Core.Val → Prop where
   | CompFunc : ∀ l v,
       Comp (.VFunc l) v
