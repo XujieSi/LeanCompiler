@@ -177,4 +177,83 @@ theorem eval_det :
       cases hEval2
       rfl
 
+section Equiv
+
+variable {var1 var2 : Type}
+
+mutual
+  inductive PrimopEquiv : List (var1 × var2) → Primop var1 → Primop var2 → Prop where
+    | EqAbs : ∀ G f1 f2,
+        (∀ F1 F2 v1 v2, ExpEquiv ((F1, F2) :: (v1, v2) :: G) (f1 F1 v1) (f2 F2 v2)) →
+        PrimopEquiv G (.Abs f1) (.Abs f2)
+
+    | EqUnit : ∀ G,
+        PrimopEquiv G .Unit .Unit
+
+    | EqPair : ∀ G x y x' y',
+        (x, x') ∈ G →
+        (y, y') ∈ G →
+        PrimopEquiv G (.Pair x y) (.Pair x' y')
+    | EqFst : ∀ G v v',
+        (v, v') ∈ G →
+        PrimopEquiv G (.EFst v) (.EFst v')
+    | EqSnd : ∀ G v v',
+        (v, v') ∈ G →
+        PrimopEquiv G (.ESnd v) (.ESnd v')
+
+    | EqInl : ∀ G v v',
+        (v, v') ∈ G →
+        PrimopEquiv G (.EInl v) (.EInl v')
+    | EqInr : ∀ G v v',
+        (v, v') ∈ G →
+        PrimopEquiv G (.EInr v) (.EInr v')
+
+    | EqNew : ∀ G v1 v2,
+        (v1, v2) ∈ G →
+        PrimopEquiv G (.New v1) (.New v2)
+    | EqRead : ∀ G v1 v2,
+        (v1, v2) ∈ G →
+        PrimopEquiv G (.Read v1) (.Read v2)
+    | EqWrite : ∀ G v1 v1' v2 v2',
+        (v1, v2) ∈ G →
+        (v1', v2') ∈ G →
+        PrimopEquiv G (.Write v1 v1') (.Write v2 v2')
+
+    | EqConst : ∀ G b,
+        PrimopEquiv G (.Const b) (.Const b)
+    | EqEq : ∀ G v1 v1' v2 v2',
+        (v1, v2) ∈ G →
+        (v1', v2') ∈ G →
+        PrimopEquiv G (.Eq v1 v1') (.Eq v2 v2')
+
+  inductive ExpEquiv : List (var1 × var2) → Exp var1 → Exp var2 → Prop where
+    | EqHalt : ∀ G v v',
+        (v, v') ∈ G →
+        ExpEquiv G (.EHalt v) (.EHalt v')
+    | EqUncaught : ∀ G v v',
+        (v, v') ∈ G →
+        ExpEquiv G (.EUncaught v) (.EUncaught v')
+
+    | EqBind : ∀ G p1 p2 e1 e2,
+        PrimopEquiv G p1 p2 →
+        (∀ v1 v2, ExpEquiv ((v1, v2) :: G) (e1 v1) (e2 v2)) →
+        ExpEquiv G (.Bind p1 e1) (.Bind p2 e2)
+
+    | EqApp : ∀ G f1 x1 f2 x2,
+        (f1, f2) ∈ G →
+        (x1, x2) ∈ G →
+        ExpEquiv G (.Call f1 x1) (.Call f2 x2)
+
+    | EqCase : ∀ G v v' e1 e1' e2 e2',
+        (v, v') ∈ G →
+        (∀ v1 v2, ExpEquiv ((v1, v2) :: G) (e1 v1) (e1' v2)) →
+        (∀ v1 v2, ExpEquiv ((v1, v2) :: G) (e2 v1) (e2' v2)) →
+        ExpEquiv G (.ECase v e1 e2) (.ECase v' e1' e2')
+end
+
+end Equiv
+
+def ExpWf (E : ExpClosed) : Prop :=
+  ∀ var1 var2, ExpEquiv (var1 := var1) (var2 := var2) [] (E var1) (E var2)
+
 end LeanCompiler.Untyped.CPS
