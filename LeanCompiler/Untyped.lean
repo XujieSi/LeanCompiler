@@ -4,6 +4,7 @@ import LeanCompiler.Untyped.Core
 import LeanCompiler.Untyped.PHOASify
 import LeanCompiler.Untyped.CPS
 import LeanCompiler.Untyped.CPSify
+import LeanCompiler.Untyped.CPSifyCorrect
 import LeanCompiler.Untyped.Closed
 import LeanCompiler.Untyped.CC
 import LeanCompiler.Untyped.CSE
