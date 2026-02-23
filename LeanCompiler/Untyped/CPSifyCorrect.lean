@@ -123,12 +123,13 @@ def CpsExpCorrectSpec : Prop :=
         CPS.Eval sCps hCps (CpsExp e CPS.Val) rCps
 
 /--
-Weak result relation matching the Coq `CPSifyCorrect.compR` shape:
-function/ref labels are abstracted away.
+Result relation for the `nil/nil` CPSification theorem.
+Unlike `Comp`, this relation is label-preserving on functions/refs so it can be
+connected to downstream result maps.
 -/
 inductive CompW : Core.Val → CPS.Val → Prop where
-  | CompFunc : ∀ (l : Nat) (v : CPS.Val),
-      CompW (.VFunc l) v
+  | CompFunc : ∀ (l : Nat),
+      CompW (.VFunc l) (.VCont l)
   | CompUnit :
       CompW .VUnit .VUnit
   | CompPair : ∀ v1 v2 w1 w2,
@@ -141,8 +142,8 @@ inductive CompW : Core.Val → CPS.Val → Prop where
   | CompInr : ∀ v w,
       CompW v w →
       CompW (.VInr v) (.VInr w)
-  | CompRef : ∀ (l : Nat) (w : CPS.Val),
-      CompW (.VRef l) w
+  | CompRef : ∀ (l : Nat),
+      CompW (.VRef l) (.VRef l)
   | CompBase : ∀ (b : LeanCompiler.Untyped.Base.Base),
       CompW (.VBase b) (.VBase b)
 
@@ -154,40 +155,6 @@ inductive CompRW : Core.Result → CPS.Result → Prop where
       CompW v w →
       CompRW (.Ex v) (.Ex w)
 
-theorem compW_of_comp
-    {sCore : Core.Closures} {sCps : CPS.Closures}
-    {vCore : Core.Val} {vCps : CPS.Val} :
-    Comp sCore sCps vCore vCps →
-    CompW vCore vCps := by
-  intro hComp
-  induction hComp with
-  | CompFunc lCore _lCps _G _fCore _fCpsSrc _hEq _hG _hLookupCore _hLookupCps =>
-      exact CompW.CompFunc lCore _
-  | CompUnit =>
-      exact CompW.CompUnit
-  | CompPair _ _ _ _ hx hy ihx ihy =>
-      exact CompW.CompPair _ _ _ _ ihx ihy
-  | CompInl _ _ hv ih =>
-      exact CompW.CompInl _ _ ih
-  | CompInr _ _ hv ih =>
-      exact CompW.CompInr _ _ ih
-  | CompRef l =>
-      exact CompW.CompRef l (.VRef l)
-  | CompBase b =>
-      exact CompW.CompBase b
-
-theorem compRW_of_compR
-    {sCore : Core.Closures} {sCps : CPS.Closures}
-    {rCore : Core.Result} {rCps : CPS.Result} :
-    CompR sCore sCps rCore rCps →
-    CompRW rCore rCps := by
-  intro hComp
-  cases hComp with
-  | CompAns _ _ hv =>
-      exact CompRW.CompAns _ _ (compW_of_comp hv)
-  | CompEx _ _ hv =>
-      exact CompRW.CompEx _ _ (compW_of_comp hv)
-
 /--
 Coq-aligned top-level CPSification correctness shape:
 evaluation starts from empty closures/heap and returns a weak result relation.
@@ -198,5 +165,12 @@ def CpsExpCorrectNilSpec : Prop :=
       ∃ (rCps : CPS.Result),
         CPS.Eval [] [] (CpsExp e CPS.Val) rCps ∧
         CompRW rCore rCps
+
+/--
+Porting placeholder for the Coq theorem `CpsExp_correct`.
+This keeps a concrete theorem name in the API while the full proof is pending.
+-/
+theorem CpsExp_correct_nil : CpsExpCorrectNilSpec := by
+  sorry
 
 end LeanCompiler.Untyped.CPSifyCorrect

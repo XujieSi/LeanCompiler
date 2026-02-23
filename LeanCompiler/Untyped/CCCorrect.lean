@@ -133,12 +133,13 @@ theorem evalP_toClosed_of_noAbsPrimop
     assumption
 
 /--
-Weak CPS→Closed value relation matching the Coq `CCCorrect.comp` shape:
-continuations and refs are related to any Closed value.
+CPS→Closed value relation used by the `nil/nil` bridge.
+It is shape-preserving on continuations/refs to support deterministic
+result projection.
 -/
 inductive Comp : CPS.Val → Closed.Val → Prop where
-  | CompCont : ∀ (l : Nat) (v : Closed.Val),
-      Comp (.VCont l) v
+  | CompCont : ∀ (l : Nat),
+      Comp (.VCont l) (.VCont l)
   | CompUnit :
       Comp .VUnit .VUnit
   | CompPair : ∀ v1 v2 w1 w2,
@@ -151,8 +152,8 @@ inductive Comp : CPS.Val → Closed.Val → Prop where
   | CompInr : ∀ v w,
       Comp v w →
       Comp (.VInr v) (.VInr w)
-  | CompRef : ∀ (l : Nat) (v : Closed.Val),
-      Comp (.VRef l) v
+  | CompRef : ∀ (l : Nat),
+      Comp (.VRef l) (.VRef l)
   | CompBase : ∀ (b : LeanCompiler.Untyped.Base.Base),
       Comp (.VBase b) (.VBase b)
 
@@ -174,6 +175,13 @@ def CcProgCorrectNilSpec : Prop :=
       ∃ (rClosed : Closed.Result),
         Closed.EvalPr [] (CcProg E Closed.Val) rClosed ∧
         CompR rCps rClosed
+
+/--
+Porting placeholder for the Coq theorem `CcProg_correct`.
+This theorem will eventually discharge `CcProgCorrectNilSpec` directly.
+-/
+theorem CcProg_correct_nil : CcProgCorrectNilSpec := by
+  sorry
 
 /--
 Bridging post-condition needed to combine `CPSifyCorrect.CompRW` with
