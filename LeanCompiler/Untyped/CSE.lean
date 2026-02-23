@@ -107,6 +107,158 @@ partial def cseProg {var : Type} (pr : Closed.Prog (var × SVal)) (xs : List (va
 def CseProg (Pr : Closed.ProgClosed) : Closed.ProgClosed :=
   fun var => cseProg (Pr (var × SVal)) []
 
+section WfHelpers
+
+variable {var1 var2 : Type}
+
+def mkG (xs : List (SVal × (var1 × var2))) : List (var1 × var2) :=
+  xs.map (fun p => p.2)
+
+def mkXs1 (xs : List (SVal × (var1 × var2))) : List (var1 × SVal) :=
+  xs.map (fun p => (p.2.1, p.1))
+
+def mkXs2 (xs : List (SVal × (var1 × var2))) : List (var2 × SVal) :=
+  xs.map (fun p => (p.2.2, p.1))
+
+theorem in_sval :
+    ∀ {x1 : var1} {sv1 : SVal} {x2 : var2} {sv2 : SVal}
+      {G : List ((var1 × SVal) × (var2 × SVal))},
+      ((x1, sv1), (x2, sv2)) ∈ G →
+      (∀ x1 sv1 x2 sv2, ((x1, sv1), (x2, sv2)) ∈ G → sv1 = sv2) →
+      sv1 = sv2 := by
+  intro x1 sv1 x2 sv2 G hIn hEq
+  exact hEq x1 sv1 x2 sv2 hIn
+
+theorem csePrimop_wf1 :
+    ∀ {G : List ((var1 × SVal) × (var2 × SVal))}
+      {p1 : Closed.Primop (var1 × SVal)} {p2 : Closed.Primop (var2 × SVal)},
+      Closed.PrimopEquiv G p1 p2 →
+      ∀ {G' : List (var1 × var2)},
+        (∀ x1 sv1 x2 sv2, ((x1, sv1), (x2, sv2)) ∈ G → (x1, x2) ∈ G') →
+        Closed.PrimopEquiv G' (csePrimop p1).1 (csePrimop p2).1 := by
+  intro G p1 p2 hEq G' hMap
+  cases hEq with
+  | EqUnit =>
+      simpa [csePrimop] using Closed.PrimopEquiv.EqUnit G'
+  | EqPair x y x' y' hx hy =>
+      have hx' : (x.1, x'.1) ∈ G' := hMap x.1 x.2 x'.1 x'.2 hx
+      have hy' : (y.1, y'.1) ∈ G' := hMap y.1 y.2 y'.1 y'.2 hy
+      simpa [csePrimop] using Closed.PrimopEquiv.EqPair G' x.1 y.1 x'.1 y'.1 hx' hy'
+  | EqFst x x' hx =>
+      have hx' : (x.1, x'.1) ∈ G' := hMap x.1 x.2 x'.1 x'.2 hx
+      simpa [csePrimop] using Closed.PrimopEquiv.EqFst G' x.1 x'.1 hx'
+  | EqSnd x x' hx =>
+      have hx' : (x.1, x'.1) ∈ G' := hMap x.1 x.2 x'.1 x'.2 hx
+      simpa [csePrimop] using Closed.PrimopEquiv.EqSnd G' x.1 x'.1 hx'
+  | EqInl x x' hx =>
+      have hx' : (x.1, x'.1) ∈ G' := hMap x.1 x.2 x'.1 x'.2 hx
+      simpa [csePrimop] using Closed.PrimopEquiv.EqInl G' x.1 x'.1 hx'
+  | EqInr x x' hx =>
+      have hx' : (x.1, x'.1) ∈ G' := hMap x.1 x.2 x'.1 x'.2 hx
+      simpa [csePrimop] using Closed.PrimopEquiv.EqInr G' x.1 x'.1 hx'
+  | EqNew x x' hx =>
+      have hx' : (x.1, x'.1) ∈ G' := hMap x.1 x.2 x'.1 x'.2 hx
+      simpa [csePrimop] using Closed.PrimopEquiv.EqNew G' x.1 x'.1 hx'
+  | EqRead x x' hx =>
+      have hx' : (x.1, x'.1) ∈ G' := hMap x.1 x.2 x'.1 x'.2 hx
+      simpa [csePrimop] using Closed.PrimopEquiv.EqRead G' x.1 x'.1 hx'
+  | EqWrite x1 x1' x2 x2' hx1 hx2 =>
+      have hx1' : (x1.1, x2.1) ∈ G' := hMap x1.1 x1.2 x2.1 x2.2 hx1
+      have hx2' : (x1'.1, x2'.1) ∈ G' := hMap x1'.1 x1'.2 x2'.1 x2'.2 hx2
+      simpa [csePrimop] using Closed.PrimopEquiv.EqWrite G' x1.1 x1'.1 x2.1 x2'.1 hx1' hx2'
+  | EqConst b =>
+      simpa [csePrimop] using Closed.PrimopEquiv.EqConst G' b
+  | EqEq x1 x1' x2 x2' hx1 hx2 =>
+      have hx1' : (x1.1, x2.1) ∈ G' := hMap x1.1 x1.2 x2.1 x2.2 hx1
+      have hx2' : (x1'.1, x2'.1) ∈ G' := hMap x1'.1 x1'.2 x2'.1 x2'.2 hx2
+      simpa [csePrimop] using Closed.PrimopEquiv.EqEq G' x1.1 x1'.1 x2.1 x2'.1 hx1' hx2'
+
+theorem csePrimop_wf2 :
+    ∀ {G : List ((var1 × SVal) × (var2 × SVal))}
+      {p1 : Closed.Primop (var1 × SVal)} {p2 : Closed.Primop (var2 × SVal)},
+      Closed.PrimopEquiv G p1 p2 →
+      (∀ x1 sv1 x2 sv2, ((x1, sv1), (x2, sv2)) ∈ G → sv1 = sv2) →
+      (csePrimop p1).2 = (csePrimop p2).2 := by
+  intro G p1 p2 hEq hSv
+  cases hEq with
+  | EqUnit =>
+      simp [csePrimop]
+  | EqPair x y x' y' hx hy =>
+      have hxsv : x.2 = x'.2 := hSv x.1 x.2 x'.1 x'.2 hx
+      have hysv : y.2 = y'.2 := hSv y.1 y.2 y'.1 y'.2 hy
+      simp [csePrimop, hxsv, hysv]
+  | EqFst x x' hx =>
+      have hxsv : x.2 = x'.2 := hSv x.1 x.2 x'.1 x'.2 hx
+      simp [csePrimop, hxsv]
+  | EqSnd x x' hx =>
+      have hxsv : x.2 = x'.2 := hSv x.1 x.2 x'.1 x'.2 hx
+      simp [csePrimop, hxsv]
+  | EqInl x x' hx =>
+      have hxsv : x.2 = x'.2 := hSv x.1 x.2 x'.1 x'.2 hx
+      simp [csePrimop, hxsv]
+  | EqInr x x' hx =>
+      have hxsv : x.2 = x'.2 := hSv x.1 x.2 x'.1 x'.2 hx
+      simp [csePrimop, hxsv]
+  | EqNew _ _ _ =>
+      simp [csePrimop]
+  | EqRead _ _ _ =>
+      simp [csePrimop]
+  | EqWrite _ _ _ _ _ _ =>
+      simp [csePrimop]
+  | EqConst _ =>
+      simp [csePrimop]
+  | EqEq _ _ _ _ _ _ =>
+      simp [csePrimop]
+
+theorem lookup_wf :
+    ∀ (sv : SVal) (xs : List (SVal × (var1 × var2))),
+      (lookup sv (mkXs1 xs) = none ∧ lookup sv (mkXs2 xs) = none) ∨
+      ∃ x1 x2,
+        lookup sv (mkXs1 xs) = some x1 ∧
+        lookup sv (mkXs2 xs) = some x2 ∧
+        (sv, (x1, x2)) ∈ xs := by
+  intro sv xs
+  induction xs with
+  | nil =>
+      left
+      simp [mkXs1, mkXs2, lookup]
+  | cons a xs ih =>
+      rcases a with ⟨sv', p⟩
+      rcases p with ⟨x1, x2⟩
+      by_cases hEq : sv' = sv
+      · right
+        refine ⟨x1, x2, ?_, ?_, ?_⟩
+        · simp [mkXs1, lookup, hEq]
+        · simp [mkXs2, lookup, hEq]
+        · simp [hEq]
+      · rcases ih with hNone | hSome
+        · rcases hNone with ⟨hNone1, hNone2⟩
+          left
+          constructor
+          · simpa [mkXs1, lookup, hEq] using hNone1
+          · simpa [mkXs2, lookup, hEq] using hNone2
+        · rcases hSome with ⟨y1, y2, hLook1, hLook2, hIn⟩
+          right
+          refine ⟨y1, y2, ?_, ?_, ?_⟩
+          · simpa [mkXs1, lookup, hEq] using hLook1
+          · simpa [mkXs2, lookup, hEq] using hLook2
+          · simp [hIn]
+
+theorem in_mkG :
+    ∀ {sv : SVal} {x1 : var1} {x2 : var2} {xs : List (SVal × (var1 × var2))},
+      (sv, (x1, x2)) ∈ xs →
+      (x1, x2) ∈ mkG xs := by
+  intro sv x1 x2 xs hIn
+  exact List.mem_map.mpr ⟨(sv, (x1, x2)), hIn, rfl⟩
+
+@[simp] theorem length_mkXs2 :
+    ∀ (xs : List (SVal × (var1 × var2))),
+      (mkXs2 xs).length = (mkXs1 xs).length := by
+  intro xs
+  simp [mkXs1, mkXs2]
+
+end WfHelpers
+
 -- Placeholder theorem surface.
 axiom CseProg_correct :
   ∀ (Pr : Closed.ProgClosed) (r : Closed.Result),
