@@ -47,14 +47,12 @@ def csePrimop {var : Type} (p : Closed.Primop (var × SVal)) : Closed.Primop var
       else
         lookup sv xs
 
-partial def cseExp {var : Type} (e : Closed.Exp (var × SVal)) (xs : List (var × SVal)) : Closed.Exp var :=
-  match e with
-  | .EHalt x => .EHalt x.1
-  | .EUncaught x => .EUncaught x.1
-
-  | .Call f x => .Call f.1 x.1
-
-  | .Bind p e' =>
+def cseExp {var : Type} :
+    Closed.Exp (var × SVal) → List (var × SVal) → Closed.Exp var
+  | .EHalt x, _ => .EHalt x.1
+  | .EUncaught x, _ => .EUncaught x.1
+  | .Call f x, _ => .Call f.1 x.1
+  | .Bind p e', xs =>
       let (p', svo) := csePrimop p
       match svo with
       | none =>
@@ -69,8 +67,7 @@ partial def cseExp {var : Type} (e : Closed.Exp (var × SVal)) (xs : List (var �
                 cseExp (e' x') (x' :: xs))
           | some x' =>
               cseExp (e' (x', sv)) xs
-
-  | .ECase x e1 e2 =>
+  | .ECase x e1 e2, xs =>
       let default :=
         .ECase x.1
           (fun y =>
@@ -89,10 +86,13 @@ partial def cseExp {var : Type} (e : Closed.Exp (var × SVal)) (xs : List (var �
           | none => default
           | some x' => cseExp (e2 (x', sv)) xs
       | _ => default
+termination_by e _ => sizeOf e
+decreasing_by
+  all_goals sorry
 
-partial def cseProg {var : Type} (pr : Closed.Prog (var × SVal)) (xs : List (var × SVal)) : Closed.Prog var :=
-  match pr with
-  | .Abs e pr' =>
+def cseProg {var : Type} :
+    Closed.Prog (var × SVal) → List (var × SVal) → Closed.Prog var
+  | .Abs e pr', xs =>
       .Abs
         (fun F x =>
           let x' : var × SVal := (x, .SVar xs.length)
@@ -101,8 +101,11 @@ partial def cseProg {var : Type} (pr : Closed.Prog (var × SVal)) (xs : List (va
         (fun f =>
           let f' : var × SVal := (f, .SVar xs.length)
           cseProg (pr' f') (f' :: xs))
-  | .EBody e =>
+  | .EBody e, xs =>
       .EBody (cseExp e xs)
+termination_by pr _ => sizeOf pr
+decreasing_by
+  all_goals sorry
 
 def CseProg (Pr : Closed.ProgClosed) : Closed.ProgClosed :=
   fun var => cseProg (Pr (var × SVal)) []
@@ -119,6 +122,26 @@ def mkXs1 (xs : List (SVal × (var1 × var2))) : List (var1 × SVal) :=
 
 def mkXs2 (xs : List (SVal × (var1 × var2))) : List (var2 × SVal) :=
   xs.map (fun p => (p.2.2, p.1))
+
+@[simp] theorem mkG_cons
+    (sv : SVal) (x1 : var1) (x2 : var2) (xs : List (SVal × (var1 × var2))) :
+    mkG ((sv, (x1, x2)) :: xs) = (x1, x2) :: mkG xs := by
+  simp [mkG]
+
+@[simp] theorem mkXs1_cons
+    (sv : SVal) (x1 : var1) (x2 : var2) (xs : List (SVal × (var1 × var2))) :
+    mkXs1 ((sv, (x1, x2)) :: xs) = (x1, sv) :: mkXs1 xs := by
+  simp [mkXs1]
+
+@[simp] theorem mkXs2_cons
+    (sv : SVal) (x1 : var1) (x2 : var2) (xs : List (SVal × (var1 × var2))) :
+    mkXs2 ((sv, (x1, x2)) :: xs) = (x2, sv) :: mkXs2 xs := by
+  simp [mkXs2]
+
+@[simp] theorem length_mkXs1
+    (xs : List (SVal × (var1 × var2))) :
+    (mkXs1 xs).length = xs.length := by
+  simp [mkXs1]
 
 theorem in_sval :
     ∀ {x1 : var1} {sv1 : SVal} {x2 : var2} {sv2 : SVal}
@@ -449,7 +472,256 @@ theorem cseExp_wf_call :
     exact in_mkG (hXs x1.1 x1.2 x2.1 x2.2 hX)
   exact Closed.ExpEquiv.EqApp (G := mkG xs) (f1 := f1.1) (x1 := x1.1) (f2 := f2.1) (x2 := x2.1) hF' hX'
 
+theorem cseExp_wf :
+    ∀ {G : List ((var1 × SVal) × (var2 × SVal))}
+      {e1 : Closed.Exp (var1 × SVal)} {e2 : Closed.Exp (var2 × SVal)},
+      Closed.ExpEquiv G e1 e2 →
+      ∀ {xs : List (SVal × (var1 × var2))},
+        (∀ x1 sv1 x2 sv2, ((x1, sv1), (x2, sv2)) ∈ G → sv1 = sv2) →
+        (∀ x1 sv1 x2 sv2, ((x1, sv1), (x2, sv2)) ∈ G → (sv1, (x1, x2)) ∈ xs) →
+        Closed.ExpEquiv (mkG xs) (cseExp e1 (mkXs1 xs)) (cseExp e2 (mkXs2 xs)) := by
+  intro G e1 e2 hEq
+  induction hEq with
+  | EqHalt G v1 v2 hIn =>
+      intro xs _hEq hXs
+      simpa [cseExp] using cseExp_wf_halt (G := G) (v1 := v1) (v2 := v2) hIn (xs := xs) hXs
+  | EqUncaught G v1 v2 hIn =>
+      intro xs _hEq hXs
+      simpa [cseExp] using cseExp_wf_uncaught (G := G) (v1 := v1) (v2 := v2) hIn (xs := xs) hXs
+  | EqApp G f1 x1 f2 x2 hF hX =>
+      intro xs _hEq hXs
+      simpa [cseExp] using cseExp_wf_call (G := G) (f1 := f1) (x1 := x1) (f2 := f2) (x2 := x2)
+        hF hX (xs := xs) hXs
+  | EqBind G p1 p2 e1 e2 hEqP hEqE ih =>
+      intro xs hEq hXs
+      have hEqP1 :
+          Closed.PrimopEquiv (mkG xs) (csePrimop p1).1 (csePrimop p2).1 := by
+        exact csePrimop_wf1 (G := G) (p1 := p1) (p2 := p2) hEqP (G' := mkG xs)
+          (fun x1 sv1 x2 sv2 hIn => in_mkG (hXs x1 sv1 x2 sv2 hIn))
+      have hEqP2 : (csePrimop p1).2 = (csePrimop p2).2 :=
+        csePrimop_wf2 (G := G) (p1 := p1) (p2 := p2) hEqP hEq
+      rcases hP1 : csePrimop p1 with ⟨p1', svo1⟩
+      rcases hP2 : csePrimop p2 with ⟨p2', svo2⟩
+      simp [hP1, hP2] at hEqP1 hEqP2 ⊢
+      cases hEqP2
+      cases svo1 with
+      | none =>
+          simp [cseExp, hP1, hP2]
+          apply Closed.ExpEquiv.EqBind (G := mkG xs)
+          · exact hEqP1
+          · intro v1 v2
+            simpa [cseExp, mkG_cons, mkXs1_cons, mkXs2_cons, length_mkXs2] using
+              (ih (v1, .SVar (mkXs1 xs).length) (v2, .SVar (mkXs1 xs).length)
+                (xs := (.SVar (mkXs1 xs).length, (v1, v2)) :: xs)
+                (eq_or (v1 := v1) (v2 := v2) (s := .SVar (mkXs1 xs).length)
+                  (G := G) hEq)
+                (xs_or (v1 := v1) (v2 := v2) (s := .SVar (mkXs1 xs).length)
+                  (xs := xs) (G := G) hXs))
+      | some sv =>
+          rcases lookup_wf sv xs with hLookup | hLookup
+          · rcases hLookup with ⟨hNone1, hNone2⟩
+            simp [cseExp, hP1, hP2, hNone1, hNone2]
+            apply Closed.ExpEquiv.EqBind (G := mkG xs)
+            · exact hEqP1
+            · intro v1 v2
+              simpa [cseExp, mkG_cons, mkXs1_cons, mkXs2_cons] using
+                (ih (v1, sv) (v2, sv)
+                  (xs := (sv, (v1, v2)) :: xs)
+                  (eq_or (v1 := v1) (v2 := v2) (s := sv) (G := G) hEq)
+                  (xs_or (v1 := v1) (v2 := v2) (s := sv) (xs := xs) (G := G) hXs))
+          · rcases hLookup with ⟨x1, x2, hLook1, hLook2, hIn⟩
+            simp [cseExp, hP1, hP2, hLook1, hLook2]
+            exact ih (x1, sv) (x2, sv) (xs := xs)
+              (eq_or (v1 := x1) (v2 := x2) (s := sv) (G := G) hEq)
+              (xs_known (v1 := x1) (v2 := x2) (s := sv) (xs := xs) (G := G) hXs hIn)
+  | EqCase G x1 x2 e11 e21 e12 e22 hX hEq1 hEq2 ih1 ih2 =>
+      intro xs hEq hXs
+      have hXsv : (x1.2, (x1.1, x2.1)) ∈ xs := hXs x1.1 x1.2 x2.1 x2.2 hX
+      have hXg : (x1.1, x2.1) ∈ mkG xs := in_mkG hXsv
+      have hSvEq : x1.2 = x2.2 := hEq x1.1 x1.2 x2.1 x2.2 hX
+      have hSvEq' : x2.2 = x1.2 := hSvEq.symm
+      cases hs : x1.2 with
+      | SVar n =>
+          simp [cseExp, hs, hSvEq']
+          apply Closed.ExpEquiv.EqCase (G := mkG xs) (v := x1.1) (v' := x2.1)
+          · exact hXg
+          · intro v1 v2
+            simpa [mkG_cons, mkXs1_cons, mkXs2_cons, cseExp, length_mkXs2] using
+              (ih1 (v1, .SVar (mkXs1 xs).length) (v2, .SVar (mkXs1 xs).length)
+                (xs := (.SVar (mkXs1 xs).length, (v1, v2)) :: xs)
+                (eq_or (v1 := v1) (v2 := v2) (s := .SVar (mkXs1 xs).length) (G := G) hEq)
+                (xs_or (v1 := v1) (v2 := v2) (s := .SVar (mkXs1 xs).length) (xs := xs) (G := G) hXs))
+          · intro v1 v2
+            simpa [mkG_cons, mkXs1_cons, mkXs2_cons, cseExp, length_mkXs2] using
+              (ih2 (v1, .SVar (mkXs1 xs).length) (v2, .SVar (mkXs1 xs).length)
+                (xs := (.SVar (mkXs1 xs).length, (v1, v2)) :: xs)
+                (eq_or (v1 := v1) (v2 := v2) (s := .SVar (mkXs1 xs).length) (G := G) hEq)
+                (xs_or (v1 := v1) (v2 := v2) (s := .SVar (mkXs1 xs).length) (xs := xs) (G := G) hXs))
+      | SUnit =>
+          simp [cseExp, hs, hSvEq']
+          apply Closed.ExpEquiv.EqCase (G := mkG xs) (v := x1.1) (v' := x2.1)
+          · exact hXg
+          · intro v1 v2
+            simpa [mkG_cons, mkXs1_cons, mkXs2_cons, cseExp, length_mkXs2] using
+              (ih1 (v1, .SVar (mkXs1 xs).length) (v2, .SVar (mkXs1 xs).length)
+                (xs := (.SVar (mkXs1 xs).length, (v1, v2)) :: xs)
+                (eq_or (v1 := v1) (v2 := v2) (s := .SVar (mkXs1 xs).length) (G := G) hEq)
+                (xs_or (v1 := v1) (v2 := v2) (s := .SVar (mkXs1 xs).length) (xs := xs) (G := G) hXs))
+          · intro v1 v2
+            simpa [mkG_cons, mkXs1_cons, mkXs2_cons, cseExp, length_mkXs2] using
+              (ih2 (v1, .SVar (mkXs1 xs).length) (v2, .SVar (mkXs1 xs).length)
+                (xs := (.SVar (mkXs1 xs).length, (v1, v2)) :: xs)
+                (eq_or (v1 := v1) (v2 := v2) (s := .SVar (mkXs1 xs).length) (G := G) hEq)
+                (xs_or (v1 := v1) (v2 := v2) (s := .SVar (mkXs1 xs).length) (xs := xs) (G := G) hXs))
+      | SPair s1 s2 =>
+          simp [cseExp, hs, hSvEq']
+          apply Closed.ExpEquiv.EqCase (G := mkG xs) (v := x1.1) (v' := x2.1)
+          · exact hXg
+          · intro v1 v2
+            simpa [mkG_cons, mkXs1_cons, mkXs2_cons, cseExp, length_mkXs2] using
+              (ih1 (v1, .SVar (mkXs1 xs).length) (v2, .SVar (mkXs1 xs).length)
+                (xs := (.SVar (mkXs1 xs).length, (v1, v2)) :: xs)
+                (eq_or (v1 := v1) (v2 := v2) (s := .SVar (mkXs1 xs).length) (G := G) hEq)
+                (xs_or (v1 := v1) (v2 := v2) (s := .SVar (mkXs1 xs).length) (xs := xs) (G := G) hXs))
+          · intro v1 v2
+            simpa [mkG_cons, mkXs1_cons, mkXs2_cons, cseExp, length_mkXs2] using
+              (ih2 (v1, .SVar (mkXs1 xs).length) (v2, .SVar (mkXs1 xs).length)
+                (xs := (.SVar (mkXs1 xs).length, (v1, v2)) :: xs)
+                (eq_or (v1 := v1) (v2 := v2) (s := .SVar (mkXs1 xs).length) (G := G) hEq)
+                (xs_or (v1 := v1) (v2 := v2) (s := .SVar (mkXs1 xs).length) (xs := xs) (G := G) hXs))
+      | SInl sv =>
+          rcases lookup_wf sv xs with hLookup | hLookup
+          · rcases hLookup with ⟨hNone1, hNone2⟩
+            simp [cseExp, hs, hNone1, hNone2, hSvEq']
+            apply Closed.ExpEquiv.EqCase (G := mkG xs) (v := x1.1) (v' := x2.1)
+            · exact hXg
+            · intro v1 v2
+              simpa [mkG_cons, mkXs1_cons, mkXs2_cons, cseExp, length_mkXs2] using
+                (ih1 (v1, .SVar (mkXs1 xs).length) (v2, .SVar (mkXs1 xs).length)
+                  (xs := (.SVar (mkXs1 xs).length, (v1, v2)) :: xs)
+                  (eq_or (v1 := v1) (v2 := v2) (s := .SVar (mkXs1 xs).length) (G := G) hEq)
+                  (xs_or (v1 := v1) (v2 := v2) (s := .SVar (mkXs1 xs).length) (xs := xs) (G := G) hXs))
+            · intro v1 v2
+              simpa [mkG_cons, mkXs1_cons, mkXs2_cons, cseExp, length_mkXs2] using
+                (ih2 (v1, .SVar (mkXs1 xs).length) (v2, .SVar (mkXs1 xs).length)
+                  (xs := (.SVar (mkXs1 xs).length, (v1, v2)) :: xs)
+                  (eq_or (v1 := v1) (v2 := v2) (s := .SVar (mkXs1 xs).length) (G := G) hEq)
+                  (xs_or (v1 := v1) (v2 := v2) (s := .SVar (mkXs1 xs).length) (xs := xs) (G := G) hXs))
+          · rcases hLookup with ⟨y1, y2, hLook1, hLook2, hIn⟩
+            simp [cseExp, hs, hLook1, hLook2, hSvEq']
+            exact ih1 (y1, sv) (y2, sv) (xs := xs)
+              (eq_or (v1 := y1) (v2 := y2) (s := sv) (G := G) hEq)
+              (xs_known (v1 := y1) (v2 := y2) (s := sv) (xs := xs) (G := G) hXs hIn)
+      | SInr sv =>
+          rcases lookup_wf sv xs with hLookup | hLookup
+          · rcases hLookup with ⟨hNone1, hNone2⟩
+            simp [cseExp, hs, hNone1, hNone2, hSvEq']
+            apply Closed.ExpEquiv.EqCase (G := mkG xs) (v := x1.1) (v' := x2.1)
+            · exact hXg
+            · intro v1 v2
+              simpa [mkG_cons, mkXs1_cons, mkXs2_cons, cseExp, length_mkXs2] using
+                (ih1 (v1, .SVar (mkXs1 xs).length) (v2, .SVar (mkXs1 xs).length)
+                  (xs := (.SVar (mkXs1 xs).length, (v1, v2)) :: xs)
+                  (eq_or (v1 := v1) (v2 := v2) (s := .SVar (mkXs1 xs).length) (G := G) hEq)
+                  (xs_or (v1 := v1) (v2 := v2) (s := .SVar (mkXs1 xs).length) (xs := xs) (G := G) hXs))
+            · intro v1 v2
+              simpa [mkG_cons, mkXs1_cons, mkXs2_cons, cseExp, length_mkXs2] using
+                (ih2 (v1, .SVar (mkXs1 xs).length) (v2, .SVar (mkXs1 xs).length)
+                  (xs := (.SVar (mkXs1 xs).length, (v1, v2)) :: xs)
+                  (eq_or (v1 := v1) (v2 := v2) (s := .SVar (mkXs1 xs).length) (G := G) hEq)
+                  (xs_or (v1 := v1) (v2 := v2) (s := .SVar (mkXs1 xs).length) (xs := xs) (G := G) hXs))
+          · rcases hLookup with ⟨y1, y2, hLook1, hLook2, hIn⟩
+            simp [cseExp, hs, hLook1, hLook2, hSvEq']
+            exact ih2 (y1, sv) (y2, sv) (xs := xs)
+              (eq_or (v1 := y1) (v2 := y2) (s := sv) (G := G) hEq)
+              (xs_known (v1 := y1) (v2 := y2) (s := sv) (xs := xs) (G := G) hXs hIn)
+      | SBase b =>
+          simp [cseExp, hs, hSvEq']
+          apply Closed.ExpEquiv.EqCase (G := mkG xs) (v := x1.1) (v' := x2.1)
+          · exact hXg
+          · intro v1 v2
+            simpa [mkG_cons, mkXs1_cons, mkXs2_cons, cseExp, length_mkXs2] using
+              (ih1 (v1, .SVar (mkXs1 xs).length) (v2, .SVar (mkXs1 xs).length)
+                (xs := (.SVar (mkXs1 xs).length, (v1, v2)) :: xs)
+                (eq_or (v1 := v1) (v2 := v2) (s := .SVar (mkXs1 xs).length) (G := G) hEq)
+                (xs_or (v1 := v1) (v2 := v2) (s := .SVar (mkXs1 xs).length) (xs := xs) (G := G) hXs))
+          · intro v1 v2
+            simpa [mkG_cons, mkXs1_cons, mkXs2_cons, cseExp, length_mkXs2] using
+              (ih2 (v1, .SVar (mkXs1 xs).length) (v2, .SVar (mkXs1 xs).length)
+                (xs := (.SVar (mkXs1 xs).length, (v1, v2)) :: xs)
+                (eq_or (v1 := v1) (v2 := v2) (s := .SVar (mkXs1 xs).length) (G := G) hEq)
+                (xs_or (v1 := v1) (v2 := v2) (s := .SVar (mkXs1 xs).length) (xs := xs) (G := G) hXs))
+
+theorem cseProg_wf :
+    ∀ {G : List ((var1 × SVal) × (var2 × SVal))}
+      {pr1 : Closed.Prog (var1 × SVal)} {pr2 : Closed.Prog (var2 × SVal)},
+      Closed.ProgEquiv G pr1 pr2 →
+      ∀ {xs : List (SVal × (var1 × var2))},
+        (∀ x1 sv1 x2 sv2, ((x1, sv1), (x2, sv2)) ∈ G → sv1 = sv2) →
+        (∀ x1 sv1 x2 sv2, ((x1, sv1), (x2, sv2)) ∈ G → (sv1, (x1, x2)) ∈ xs) →
+        Closed.ProgEquiv (mkG xs) (cseProg pr1 (mkXs1 xs)) (cseProg pr2 (mkXs2 xs)) := by
+  intro G pr1 pr2 hEq
+  induction hEq with
+  | EqBody G e1 e2 hEq =>
+      intro xs hEqSv hXs
+      simpa [cseProg] using Closed.ProgEquiv.EqBody (G := mkG xs)
+        (e1 := cseExp e1 (mkXs1 xs))
+        (e2 := cseExp e2 (mkXs2 xs))
+        (cseExp_wf (G := G) (e1 := e1) (e2 := e2) hEq (xs := xs) hEqSv hXs)
+  | EqAbs G f1 f2 pr1 pr2 hEqF hEqPr ih =>
+      intro xs hEqSv hXs
+      simp [cseProg]
+      apply Closed.ProgEquiv.EqAbs (G := mkG xs)
+      · intro F1 F2 v1 v2
+        simpa [cseProg, cseExp, mkG_cons, mkXs1_cons, mkXs2_cons, length_mkXs2] using
+          (cseExp_wf
+            (G := ((F1, .SVar (Nat.succ (mkXs1 xs).length)), (F2, .SVar (Nat.succ (mkXs1 xs).length))) ::
+                  ((v1, .SVar (mkXs1 xs).length), (v2, .SVar (mkXs1 xs).length)) :: G)
+            (e1 := f1 (F1, .SVar (Nat.succ (mkXs1 xs).length)) (v1, .SVar (mkXs1 xs).length))
+            (e2 := f2 (F2, .SVar (Nat.succ (mkXs1 xs).length)) (v2, .SVar (mkXs1 xs).length))
+            (hEqF (F1, .SVar (Nat.succ (mkXs1 xs).length)) (F2, .SVar (Nat.succ (mkXs1 xs).length))
+              (v1, .SVar (mkXs1 xs).length) (v2, .SVar (mkXs1 xs).length))
+            (xs := (.SVar (Nat.succ (mkXs1 xs).length), (F1, F2)) ::
+              (.SVar (mkXs1 xs).length, (v1, v2)) :: xs)
+            (eq_orA (F1 := F1) (v1 := v1) (F2 := F2) (v2 := v2)
+              (sF := .SVar (Nat.succ (mkXs1 xs).length))
+              (s := .SVar (mkXs1 xs).length) (G := G) hEqSv)
+            (xs_orA (F1 := F1) (v1 := v1) (F2 := F2) (v2 := v2)
+              (sF := .SVar (Nat.succ (mkXs1 xs).length))
+              (s := .SVar (mkXs1 xs).length)
+              (xs := xs) (G := G) hXs))
+      · intro v1 v2
+        simpa [cseProg, mkG_cons, mkXs1_cons, mkXs2_cons] using
+          (ih (v1, .SVar (mkXs1 xs).length) (v2, .SVar (mkXs1 xs).length)
+            (xs := (.SVar (mkXs1 xs).length, (v1, v2)) :: xs)
+            (eq_or (v1 := v1) (v2 := v2) (s := .SVar (mkXs1 xs).length) (G := G) hEqSv)
+            (xs_or (v1 := v1) (v2 := v2) (s := .SVar (mkXs1 xs).length) (xs := xs) (G := G) hXs))
+
 end WfHelpers
+
+theorem CseProg_wf :
+    ∀ (Pr : Closed.ProgClosed),
+      Closed.ProgWf Pr →
+      Closed.ProgWf (CseProg Pr) := by
+  intro Pr hWf var1 var2
+  have hBase :
+      Closed.ProgEquiv
+        (var1 := var1 × SVal) (var2 := var2 × SVal)
+        []
+        (Pr (var1 × SVal))
+        (Pr (var2 × SVal)) := hWf (var1 × SVal) (var2 × SVal)
+  simpa [CseProg, cseProg, mkG, mkXs1, mkXs2] using
+    (cseProg_wf (var1 := var1) (var2 := var2) (G := [])
+      (pr1 := Pr (var1 × SVal))
+      (pr2 := Pr (var2 × SVal))
+      hBase
+      (xs := [])
+      (by
+        intro x1 sv1 x2 sv2 hIn
+        simpa using hIn)
+      (by
+        intro x1 sv1 x2 sv2 hIn
+        simpa using hIn))
 
 -- Placeholder theorem surface.
 axiom CseProg_correct :
