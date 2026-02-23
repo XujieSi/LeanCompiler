@@ -254,6 +254,8 @@ theorem Phoasify_wf (e : Source.ExpClosed) :
       (G := ([] : Core.Ctxt var1 var2))
       hCompat)
 
+mutual
+
 @[simp] def same (s : Core.Closures) : Source.Exp n → Core.Exp Core.Val → Env Core.Val n → Prop
   | .Var i, .Var v, env => env i = v
   | .App e1 e2, .App e1' e2', env =>
@@ -283,8 +285,24 @@ theorem Phoasify_wf (e : Source.ExpClosed) :
   | .Const b1, .Const b2, _ => b1 = b2
   | .Eq e1 e2, .Eq e1' e2', env =>
       same s e1 e1' env ∧ same s e2 e2' env
-  | .Value _, _, _ => False
+  | .Value v1, .Var v2, _ => cr s v1 v2
   | _, _, _ => False
+
+@[simp] def cr (s : Core.Closures) : Source.Val → Core.Val → Prop
+  | .VFunc e1, .VFunc l =>
+      match Core.lookup? s l with
+      | none => False
+      | some e2 =>
+          ∀ F x, same s e1 (e2 F x) (extend2 (emptyEnv (var := Core.Val)) F x)
+  | .VUnit, .VUnit => True
+  | .VPair v1 v2, .VPair v1' v2' => cr s v1 v1' ∧ cr s v2 v2'
+  | .VInl v1, .VInl v2 => cr s v1 v2
+  | .VInr v1, .VInr v2 => cr s v1 v2
+  | .VRef l, .VRef l' => l = l'
+  | .VBase b, .VBase b' => b = b'
+  | _, _ => False
+
+end
 
 theorem phoasify_same :
     ∀ {n : Nat} (e : Source.Exp n) (env : Env Core.Val n),
@@ -296,7 +314,7 @@ theorem phoasify_same :
     (motive_2 := fun _ => True)
     (Var := by
       intro n i env hSrc
-      simp [same, phoasify] )
+      simp [same, phoasify])
     (App := by
       intro n e1 e2 ih1 ih2 env hSrc
       rcases hSrc with ⟨h1, h2⟩
@@ -387,20 +405,6 @@ theorem phoasify_same :
     (VBase := by
       intro b
       trivial)
-
-@[simp] def cr (s : Core.Closures) : Source.Val → Core.Val → Prop
-  | .VFunc e1, .VFunc l =>
-      match Core.lookup? s l with
-      | none => False
-      | some e2 =>
-          ∀ F x, same s e1 (e2 F x) (extend2 (emptyEnv (var := Core.Val)) F x)
-  | .VUnit, .VUnit => True
-  | .VPair v1 v2, .VPair v1' v2' => cr s v1 v1' ∧ cr s v2 v2'
-  | .VInl v1, .VInl v2 => cr s v1 v2
-  | .VInr v1, .VInr v2 => cr s v1 v2
-  | .VRef l, .VRef l' => l = l'
-  | .VBase b, .VBase b' => b = b'
-  | _, _ => False
 
 @[simp] def crR (s : Core.Closures) : Source.Result → Core.Result → Prop
   | .Ans v1, .Ans v2 => cr s v1 v2
