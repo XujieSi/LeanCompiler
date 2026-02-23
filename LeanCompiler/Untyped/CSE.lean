@@ -257,6 +257,161 @@ theorem in_mkG :
   intro xs
   simp [mkXs1, mkXs2]
 
+theorem eq_or :
+    ∀ {v1 : var1} {v2 : var2} {s : SVal}
+      {G : List ((var1 × SVal) × (var2 × SVal))},
+      (∀ x1 sv1 x2 sv2, ((x1, sv1), (x2, sv2)) ∈ G → sv1 = sv2) →
+      (∀ x1 sv1 x2 sv2,
+        ((x1, sv1), (x2, sv2)) ∈ ((v1, s), (v2, s)) :: G →
+        sv1 = sv2) := by
+  intro v1 v2 s G hEq x1 sv1 x2 sv2 hIn
+  simp at hIn
+  cases hIn with
+  | inl hHead =>
+      rcases hHead with ⟨hLeft, hRight⟩
+      rcases hLeft with ⟨_hx1, hSv1⟩
+      rcases hRight with ⟨_hx2, hSv2⟩
+      exact hSv1.trans hSv2.symm
+  | inr hTail =>
+      exact hEq x1 sv1 x2 sv2 hTail
+
+theorem eq_orA :
+    ∀ {F1 v1 : var1} {F2 v2 : var2} {sF s : SVal}
+      {G : List ((var1 × SVal) × (var2 × SVal))},
+      (∀ x1 sv1 x2 sv2, ((x1, sv1), (x2, sv2)) ∈ G → sv1 = sv2) →
+      (∀ x1 sv1 x2 sv2,
+        ((x1, sv1), (x2, sv2)) ∈ ((F1, sF), (F2, sF)) :: ((v1, s), (v2, s)) :: G →
+        sv1 = sv2) := by
+  intro F1 v1 F2 v2 sF s G hEq x1 sv1 x2 sv2 hIn
+  simp at hIn
+  rcases hIn with hHead | hHead | hTail
+  · rcases hHead with ⟨hLeft, hRight⟩
+    rcases hLeft with ⟨_hx1, hSv1⟩
+    rcases hRight with ⟨_hx2, hSv2⟩
+    exact hSv1.trans hSv2.symm
+  · rcases hHead with ⟨hLeft, hRight⟩
+    rcases hLeft with ⟨_hx1, hSv1⟩
+    rcases hRight with ⟨_hx2, hSv2⟩
+    exact hSv1.trans hSv2.symm
+  · exact hEq x1 sv1 x2 sv2 hTail
+
+theorem xs_or :
+    ∀ {v1 : var1} {v2 : var2} {s : SVal}
+      {xs : List (SVal × (var1 × var2))}
+      {G : List ((var1 × SVal) × (var2 × SVal))},
+      (∀ x1 sv1 x2 sv2,
+        ((x1, sv1), (x2, sv2)) ∈ G →
+        (sv1, (x1, x2)) ∈ xs) →
+      (∀ x1 sv1 x2 sv2,
+        ((x1, sv1), (x2, sv2)) ∈ ((v1, s), (v2, s)) :: G →
+        (sv1, (x1, x2)) ∈ (s, (v1, v2)) :: xs) := by
+  intro v1 v2 s xs G hXs x1 sv1 x2 sv2 hIn
+  simp at hIn
+  cases hIn with
+  | inl hHead =>
+      rcases hHead with ⟨hLeft, hRight⟩
+      rcases hLeft with ⟨hx1, hSv1⟩
+      rcases hRight with ⟨hx2, _hSv2⟩
+      simpa [hSv1, hx1, hx2] using
+        (List.mem_cons_self (s, (v1, v2)) xs)
+  | inr hTail =>
+      simpa [List.mem_cons] using (Or.inr (hXs x1 sv1 x2 sv2 hTail))
+
+theorem xs_known :
+    ∀ {v1 : var1} {v2 : var2} {s : SVal}
+      {xs : List (SVal × (var1 × var2))}
+      {G : List ((var1 × SVal) × (var2 × SVal))},
+      (∀ x1 sv1 x2 sv2,
+        ((x1, sv1), (x2, sv2)) ∈ G →
+        (sv1, (x1, x2)) ∈ xs) →
+      (s, (v1, v2)) ∈ xs →
+      (∀ x1 sv1 x2 sv2,
+        ((x1, sv1), (x2, sv2)) ∈ ((v1, s), (v2, s)) :: G →
+        (sv1, (x1, x2)) ∈ xs) := by
+  intro v1 v2 s xs G hXs hKnown x1 sv1 x2 sv2 hIn
+  simp at hIn
+  cases hIn with
+  | inl hHead =>
+      rcases hHead with ⟨hLeft, hRight⟩
+      rcases hLeft with ⟨hx1, hSv1⟩
+      rcases hRight with ⟨hx2, _hSv2⟩
+      simpa [hSv1, hx1, hx2] using hKnown
+  | inr hTail =>
+      exact hXs x1 sv1 x2 sv2 hTail
+
+theorem xs_orA :
+    ∀ {F1 v1 : var1} {F2 v2 : var2} {sF s : SVal}
+      {xs : List (SVal × (var1 × var2))}
+      {G : List ((var1 × SVal) × (var2 × SVal))},
+      (∀ x1 sv1 x2 sv2,
+        ((x1, sv1), (x2, sv2)) ∈ G →
+        (sv1, (x1, x2)) ∈ xs) →
+      (∀ x1 sv1 x2 sv2,
+        ((x1, sv1), (x2, sv2)) ∈ ((F1, sF), (F2, sF)) :: ((v1, s), (v2, s)) :: G →
+        (sv1, (x1, x2)) ∈ (sF, (F1, F2)) :: (s, (v1, v2)) :: xs) := by
+  intro F1 v1 F2 v2 sF s xs G hXs x1 sv1 x2 sv2 hIn
+  simp at hIn
+  rcases hIn with hHead | hHead | hTail
+  · rcases hHead with ⟨hLeft, hRight⟩
+    rcases hLeft with ⟨hx1, hSv1⟩
+    rcases hRight with ⟨hx2, _hSv2⟩
+    simpa [hSv1, hx1, hx2] using
+      (List.mem_cons_self (sF, (F1, F2)) ((s, (v1, v2)) :: xs))
+  · rcases hHead with ⟨hLeft, hRight⟩
+    rcases hLeft with ⟨hx1, hSv1⟩
+    rcases hRight with ⟨hx2, _hSv2⟩
+    simpa [hSv1, hx1, hx2] using
+      (List.mem_cons_of_mem (List.mem_cons_self (s, (v1, v2)) xs))
+  · right
+    exact List.mem_cons_of_mem (y := (s, (v1, v2)))
+      (hXs x1 sv1 x2 sv2 hTail)
+
+theorem xs_init :
+    ∀ {v1 : var1} {v2 : var2}
+      {sv1 : SVal} {x1 : var1} {x2 : var2}
+      {xs : List (SVal × (var1 × var2))}
+      {G : List ((var1 × SVal) × (var2 × SVal))},
+      (∀ x1 sv1 x2 sv2,
+        ((x1, sv1), (x2, sv2)) ∈ G →
+        (sv1, (x1, x2)) ∈ xs) →
+      ((x1, sv1), (x2, sv1)) ∈
+        ((v1, .SVar (mkXs1 xs).length), (v2, .SVar (mkXs1 xs).length)) :: G →
+      (.SVar (mkXs1 xs).length, (v1, v2)) = (sv1, (x1, x2)) ∨
+      (sv1, (x1, x2)) ∈ xs := by
+  intro v1 v2 sv1 x1 x2 xs G hXs hIn
+  have hIn' :
+      (sv1, (x1, x2)) ∈
+        (.SVar (mkXs1 xs).length, (v1, v2)) :: xs := by
+    exact xs_or (v1 := v1) (v2 := v2) (s := .SVar (mkXs1 xs).length)
+      (xs := xs) (G := G) hXs x1 sv1 x2 sv1 hIn
+  simpa [eq_comm, and_assoc, and_left_comm, and_comm] using hIn'
+
+theorem xs_initA :
+    ∀ {F1 v1 : var1} {F2 v2 : var2}
+      {sv1 : SVal} {x1 : var1} {x2 : var2}
+      {xs : List (SVal × (var1 × var2))}
+      {G : List ((var1 × SVal) × (var2 × SVal))},
+      (∀ x1 sv1 x2 sv2,
+        ((x1, sv1), (x2, sv2)) ∈ G →
+        (sv1, (x1, x2)) ∈ xs) →
+      ((x1, sv1), (x2, sv1)) ∈
+        ((F1, .SVar (Nat.succ (mkXs1 xs).length)), (F2, .SVar (Nat.succ (mkXs1 xs).length)))::
+        ((v1, .SVar (mkXs1 xs).length), (v2, .SVar (mkXs1 xs).length)) :: G →
+      (.SVar (Nat.succ (mkXs1 xs).length), (F1, F2)) = (sv1, (x1, x2)) ∨
+      (.SVar (mkXs1 xs).length, (v1, v2)) = (sv1, (x1, x2)) ∨
+      (sv1, (x1, x2)) ∈ xs := by
+  intro F1 v1 F2 v2 sv1 x1 x2 xs G hXs hIn
+  have hIn' :
+      (sv1, (x1, x2)) ∈
+        (.SVar (Nat.succ (mkXs1 xs).length), (F1, F2)) ::
+        (.SVar (mkXs1 xs).length, (v1, v2)) :: xs := by
+    exact xs_orA
+      (F1 := F1) (v1 := v1) (F2 := F2) (v2 := v2)
+      (sF := .SVar (Nat.succ (mkXs1 xs).length))
+      (s := .SVar (mkXs1 xs).length)
+      (xs := xs) (G := G) hXs x1 sv1 x2 sv1 hIn
+  simpa [eq_comm, and_assoc, and_left_comm, and_comm] using hIn'
+
 end WfHelpers
 
 -- Placeholder theorem surface.
