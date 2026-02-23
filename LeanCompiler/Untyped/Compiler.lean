@@ -553,21 +553,6 @@ theorem regAlloc_correct_of_compileFlat_assumptions
     (pr := compileFlat e) (r := coreToFlatResult r)
     hFuncs hSmall hNoErase hEval
 
-theorem compileFlat_regAlloc_noFuncs_assumptions :
-    ∀ (e : Core.ExpClosed),
-      (compileFlat e).nslots ≤ 1 ∧
-      noEraseExp (compileFlat e).body = true := by
-  sorry
-
-theorem compileFlat_regAlloc_assumptions :
-    ∀ (e : Core.ExpClosed),
-      (compileFlat e).funcs = [] ∧
-      (compileFlat e).nslots ≤ 1 ∧
-      noEraseExp (compileFlat e).body = true := by
-  intro e
-  rcases compileFlat_regAlloc_noFuncs_assumptions e with ⟨hSmall, hNoErase⟩
-  exact ⟨compileFlat_funcs_nil e, hSmall, hNoErase⟩
-
 theorem regAlloc_correct_of_compileFlat_assumptions_noFuncs
     (compileFlat_regAlloc_assumptions :
       ∀ (e : Core.ExpClosed),
@@ -581,6 +566,24 @@ theorem regAlloc_correct_of_compileFlat_assumptions_noFuncs
   exact allocProg_correct_checked_emptyFuncs_smallSlots
     (pr := compileFlat e) (r := coreToFlatResult r)
     (compileFlat_funcs_nil e) hSmall hNoErase hEval
+
+def compileFlatCounterexampleExp : Core.ExpClosed :=
+  fun _ => Core.Exp.ELet
+    (Core.Exp.Pair Core.Exp.Unit Core.Exp.Unit)
+    (fun _ => Core.Exp.Unit)
+
+theorem compileFlat_counterexample_noErase :
+    noEraseExp (compileFlat compileFlatCounterexampleExp).body = false := by
+  native_decide
+
+theorem compileFlat_regAlloc_noFuncs_not_universal :
+    ¬ (∀ (e : Core.ExpClosed),
+      (compileFlat e).nslots ≤ 1 ∧
+      noEraseExp (compileFlat e).body = true) := by
+  intro h
+  have hCtr : noEraseExp (compileFlat compileFlatCounterexampleExp).body = true :=
+    (h compileFlatCounterexampleExp).2
+  simp [compileFlat_counterexample_noErase] at hCtr
 
 theorem Compile_correct_of_regAlloc_assumptions
     (cpsCc_correct :
@@ -1334,17 +1337,25 @@ theorem CompileSource_correct_of_regAlloc_noFuncs_assumptions_of_ported_nil_and_
 
 theorem Compile_correct_of_all_ported_placeholders
     [Core.ExpParametricity]
+    (compileFlat_regAlloc_assumptions :
+      ∀ (e : Core.ExpClosed),
+        (compileFlat e).nslots ≤ 1 ∧
+        noEraseExp (compileFlat e).body = true)
     (nRegs : Nat) (e : Core.ExpClosed) (s : Core.Closures) (h1 : Core.Heap) (r1 : Core.Result) :
       Core.Eval [] [] (e Core.Val) s h1 r1 →
         ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
           Asm.evalPr (Compile nRegs e) = (h2, r2) ∧ CompR h2 r1 r2 := by
   intro hEval
   exact Compile_correct_of_regAlloc_noFuncs_assumptions_of_ported_nil_and_codegen_placeholders
-    compileFlat_regAlloc_noFuncs_assumptions
+    compileFlat_regAlloc_assumptions
     nRegs e s h1 r1 hEval
 
 theorem CompileSource_correct_of_all_ported_placeholders
     [Core.ExpParametricity]
+    (compileFlat_regAlloc_assumptions :
+      ∀ (e : Core.ExpClosed),
+        (compileFlat e).nslots ≤ 1 ∧
+        noEraseExp (compileFlat e).body = true)
     (nRegs : Nat) (e : Source.ExpClosed) (hOut : Source.Heap) (r1 : Source.Result) :
       Source.Eval [] e hOut r1 →
       Source.isSource e →
@@ -1352,7 +1363,7 @@ theorem CompileSource_correct_of_all_ported_placeholders
           Asm.evalPr (CompileSource nRegs e) = (h2, r2) ∧ CompRS h2 r1 r2 := by
   intro hEval hSource
   exact CompileSource_correct_of_regAlloc_noFuncs_assumptions_of_ported_nil_and_codegen_placeholders
-    compileFlat_regAlloc_noFuncs_assumptions
+    compileFlat_regAlloc_assumptions
     nRegs e hOut r1 hEval hSource
 
 end Correctness

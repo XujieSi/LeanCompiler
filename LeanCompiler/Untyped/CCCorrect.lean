@@ -184,6 +184,74 @@ theorem CcProg_correct_nil : CcProgCorrectNilSpec := by
   sorry
 
 /--
+Concrete counterexample showing `CcProgCorrectNilSpec` is not derivable from the
+current `CcProg` definition in `CC.lean` (which maps `Abs` to `Unit`).
+-/
+def ccCounterexampleExp : CPS.ExpClosed :=
+  fun _ =>
+    CPS.Exp.Bind
+      (CPS.Primop.Abs (fun _ x => CPS.Exp.EHalt x))
+      (fun f => CPS.Exp.EHalt f)
+
+theorem ccCounterexampleEvalCps :
+    CPS.Eval [] [] (ccCounterexampleExp CPS.Val) (CPS.Result.Ans (CPS.Val.VCont 0)) := by
+  unfold ccCounterexampleExp
+  exact CPS.Eval.EvalBind
+    (s1 := [])
+    (h1 := [])
+    (p := CPS.Primop.Abs (fun _ x => CPS.Exp.EHalt x))
+    (e := fun f => CPS.Exp.EHalt f)
+    (s2 := [fun _ x => CPS.Exp.EHalt x])
+    (h2 := [])
+    (v1 := CPS.Val.VCont 0)
+    (v2 := CPS.Result.Ans (CPS.Val.VCont 0))
+    (CPS.EvalP.EvalAbs (s := []) (h := []) (e1 := fun _ x => CPS.Exp.EHalt x))
+    (by
+      simpa using
+        (CPS.Eval.EvalHalt (s := [fun _ x => CPS.Exp.EHalt x]) (h := []) (v := CPS.Val.VCont 0)))
+
+theorem ccCounterexampleEvalClosed :
+    Closed.EvalPr [] (CcProg ccCounterexampleExp Closed.Val) (Closed.Result.Ans Closed.Val.VUnit) := by
+  have hEval :
+      Closed.EvalPr []
+        (Closed.Prog.EBody (Closed.Exp.Bind Closed.Primop.Unit (fun u => Closed.Exp.EHalt u)))
+        (Closed.Result.Ans Closed.Val.VUnit) := by
+    exact Closed.EvalPr.EvalBody
+      (s := [])
+      (e := Closed.Exp.Bind Closed.Primop.Unit (fun u => Closed.Exp.EHalt u))
+      (r := Closed.Result.Ans Closed.Val.VUnit)
+      (Closed.Eval.EvalBind
+        (s := [])
+        (h1 := [])
+        (p := Closed.Primop.Unit)
+        (e := fun u => Closed.Exp.EHalt u)
+        (h2 := [])
+        (v1 := Closed.Val.VUnit)
+        (v2 := Closed.Result.Ans Closed.Val.VUnit)
+        (Closed.EvalP.EvalUnit (h := []))
+        (by
+          simpa using (Closed.Eval.EvalHalt (s := []) (h := []) (v := Closed.Val.VUnit))))
+  simpa [CcProg, ccCounterexampleExp, CC.ccExp, CC.ccPrimop] using hEval
+
+theorem ccCounterexample_noCompR :
+    ¬ CompR (CPS.Result.Ans (CPS.Val.VCont 0)) (Closed.Result.Ans Closed.Val.VUnit) := by
+  intro hCompR
+  cases hCompR with
+  | CompAns _ _ hComp =>
+      cases hComp
+
+theorem ccProg_correct_nil_not_universal :
+    ¬ CcProgCorrectNilSpec := by
+  intro hCc
+  rcases hCc ccCounterexampleExp (CPS.Result.Ans (CPS.Val.VCont 0)) ccCounterexampleEvalCps with
+    ⟨rClosed, hEvalClosed, hCompR⟩
+  have hEq : rClosed = Closed.Result.Ans Closed.Val.VUnit :=
+    Closed.evalPr_det hEvalClosed ccCounterexampleEvalClosed
+  have hBad : CompR (CPS.Result.Ans (CPS.Val.VCont 0)) (Closed.Result.Ans Closed.Val.VUnit) := by
+    simpa [hEq] using hCompR
+  exact ccCounterexample_noCompR hBad
+
+/--
 Bridging post-condition needed to combine `CPSifyCorrect.CompRW` with
 `CCCorrect.CompR` and recover a concrete Core→Closed result map.
 -/
