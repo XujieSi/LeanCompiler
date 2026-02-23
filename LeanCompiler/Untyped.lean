@@ -1,5 +1,7 @@
 import LeanCompiler.Untyped.Base
+import LeanCompiler.Untyped.Source
 import LeanCompiler.Untyped.Core
+import LeanCompiler.Untyped.PHOASify
 import LeanCompiler.Untyped.CPS
 import LeanCompiler.Untyped.CPSify
 import LeanCompiler.Untyped.Closed

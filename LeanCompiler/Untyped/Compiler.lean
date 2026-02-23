@@ -1,4 +1,6 @@
 import LeanCompiler.Untyped.Core
+import LeanCompiler.Untyped.Source
+import LeanCompiler.Untyped.PHOASify
 import LeanCompiler.Untyped.CPSify
 import LeanCompiler.Untyped.CC
 import LeanCompiler.Untyped.CSE
@@ -10,6 +12,8 @@ import LeanCompiler.Untyped.Asm
 namespace LeanCompiler.Untyped.Compiler
 
 open LeanCompiler.Untyped.Core
+open LeanCompiler.Untyped.Source
+open LeanCompiler.Untyped.PHOASify
 open LeanCompiler.Untyped.CPSify
 open LeanCompiler.Untyped.CC
 open LeanCompiler.Untyped.CSE
@@ -23,6 +27,9 @@ def compileFlat (e : Core.ExpClosed) : Flat.Prog :=
 
 def Compile (nRegs : Nat) (e : Core.ExpClosed) : Asm.Prog nRegs :=
   genProg nRegs (allocProg (compileFlat e))
+
+def CompileSource (nRegs : Nat) (e : Source.ExpClosed) : Asm.Prog nRegs :=
+  Compile nRegs (Phoasify e)
 
 section Correctness
 
@@ -57,6 +64,86 @@ inductive CompR (h : Asm.Heap nRegs) : Core.Result → Asm.Result → Prop where
   | CompEx : ∀ v1 v2,
       Comp h v1 v2 →
       CompR h (.Ex v1) (.Ex v2)
+
+inductive CompS (h : Asm.Heap nRegs) : Source.Val → Nat → Prop where
+  | CompFunc : ∀ l v,
+      CompS h (.VFunc l) v
+  | CompUnit : ∀ n,
+      CompS h .VUnit n
+  | CompPair : ∀ x y a,
+      CompS h x (Asm.heapGet h a) →
+      CompS h y (Asm.heapGet h (a + 1)) →
+      CompS h (.VPair x y) a
+  | CompInl : ∀ v a,
+      Asm.heapGet h a = 0 →
+      CompS h v (Asm.heapGet h (a + 1)) →
+      CompS h (.VInl v) a
+  | CompInr : ∀ v a,
+      Asm.heapGet h a = 1 →
+      CompS h v (Asm.heapGet h (a + 1)) →
+      CompS h (.VInr v) a
+  | CompRef : ∀ l v,
+      CompS h (.VRef l) v
+  | CompBase : ∀ b,
+      CompS h (.VBase b) (LeanCompiler.Untyped.Base.encode b)
+
+inductive CompRS (h : Asm.Heap nRegs) : Source.Result → Asm.Result → Prop where
+  | CompAns : ∀ v1 v2,
+      CompS h v1 v2 →
+      CompRS h (.Ans v1) (.Ans v2)
+  | CompEx : ∀ v1 v2,
+      CompS h v1 v2 →
+      CompRS h (.Ex v1) (.Ex v2)
+
+theorem comp_trans
+    (h : Asm.Heap nRegs) :
+    ∀ {vSrc : Source.Val} {vCore : Core.Val} {w : Nat},
+      PHOASify.Comp vSrc vCore →
+      Comp h vCore w →
+      CompS h vSrc w := by
+  intro vSrc vCore w hSrcCore hCoreAsm
+  induction hSrcCore generalizing w with
+  | CompFunc l v =>
+      exact CompS.CompFunc l w
+  | CompUnit =>
+      cases hCoreAsm with
+      | CompUnit =>
+          exact CompS.CompUnit w
+  | CompPair x1 y1 x2 y2 hx hy ihx ihy =>
+      cases hCoreAsm with
+      | CompPair _ _ _ hx' hy' =>
+          exact CompS.CompPair x1 y1 w (ihx hx') (ihy hy')
+  | CompInl v1 v2 hv ih =>
+      cases hCoreAsm with
+      | CompInl _ _ hTag hSub =>
+          exact CompS.CompInl v1 w hTag (ih hSub)
+  | CompInr v1 v2 hv ih =>
+      cases hCoreAsm with
+      | CompInr _ _ hTag hSub =>
+          exact CompS.CompInr v1 w hTag (ih hSub)
+  | CompRef l v =>
+      exact CompS.CompRef l w
+  | CompBase b =>
+      cases hCoreAsm with
+      | CompBase _ =>
+          exact CompS.CompBase b
+
+theorem compR_trans
+    (h : Asm.Heap nRegs) :
+    ∀ {rSrc : Source.Result} {rCore : Core.Result} {rAsm : Asm.Result},
+      PHOASify.CompR rSrc rCore →
+      CompR h rCore rAsm →
+      CompRS h rSrc rAsm := by
+  intro rSrc rCore rAsm hSrcCore hCoreAsm
+  cases hSrcCore with
+  | CompAns vSrc vCore hComp =>
+      cases hCoreAsm with
+      | CompAns _ w hCompCoreAsm =>
+          exact CompRS.CompAns vSrc w (comp_trans (h := h) hComp hCompCoreAsm)
+  | CompEx vSrc vCore hComp =>
+      cases hCoreAsm with
+      | CompEx _ w hCompCoreAsm =>
+          exact CompRS.CompEx vSrc w (comp_trans (h := h) hComp hCompCoreAsm)
 
 def coreToClosedVal : Core.Val → Closed.Val
   | .VFunc l => .VCont l
@@ -368,6 +455,40 @@ theorem Compile_correct
           Asm.evalPr (Compile nRegs e) = (h2, r2) ∧ CompR h2 r1 r2 := by
   intro hEval
   exact compile_correct_aux cpsCc_correct ccCps_wf flatten_correct regAlloc_correct codegen_correct nRegs e s h1 r1 hEval
+
+theorem CompileSource_correct
+    (cpsCc_correct :
+      ∀ (e : Core.ExpClosed) (s : Core.Closures) (h1 : Core.Heap) (r1 : Core.Result),
+        Core.Eval [] [] (e Core.Val) s h1 r1 →
+          Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) (coreToClosedResult r1))
+    (ccCps_wf :
+      ∀ (e : Core.ExpClosed),
+        Closed.ProgWf (CcProg (CpsExp e)))
+    (flatten_correct :
+      ∀ (P : Closed.ProgClosed) (r : Closed.Result),
+        Closed.EvalPr [] (P Closed.Val) r →
+          Flat.evalPr (FlattenProg P) (toFlatResult r))
+    (regAlloc_correct :
+      ∀ (e : Core.ExpClosed) (r : Core.Result),
+        Flat.evalPr (compileFlat e) (coreToFlatResult r) →
+          Flat.evalPr (allocProg (compileFlat e)) (coreToFlatResult r))
+    (codegen_correct :
+      ∀ (nRegs : Nat) (pr : Flat.Prog) (r1 : Core.Result),
+        Flat.evalPr pr (coreToFlatResult r1) →
+          ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
+            Asm.evalPr (genProg nRegs pr) = (h2, r2) ∧ CompR h2 r1 r2)
+    (nRegs : Nat) (e : Source.ExpClosed) (hOut : Source.Heap) (r1 : Source.Result) :
+      Source.Eval [] e hOut r1 →
+      Source.isSource e →
+        ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
+          Asm.evalPr (CompileSource nRegs e) = (h2, r2) ∧ CompRS h2 r1 r2 := by
+  intro hEval hSource
+  rcases Phoasify_correct e hOut r1 hEval hSource with ⟨s, hCore, rCore, hCoreEval, hCompSrcCore⟩
+  rcases (Compile_correct cpsCc_correct ccCps_wf flatten_correct regAlloc_correct codegen_correct
+      nRegs (Phoasify e) s hCore rCore hCoreEval) with ⟨h2, r2, hAsm, hCompCoreAsm⟩
+  refine ⟨h2, r2, ?_, ?_⟩
+  · simpa [CompileSource] using hAsm
+  · exact compR_trans (h := h2) hCompSrcCore hCompCoreAsm
 
 theorem Compile_correct_of_flatten_wf
     (cpsCc_correct :
