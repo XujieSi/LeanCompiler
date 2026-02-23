@@ -14,5 +14,6 @@ import LeanCompiler.Untyped.Flatten
 import LeanCompiler.Untyped.Asm
 import LeanCompiler.Untyped.RegAlloc
 import LeanCompiler.Untyped.Codegen
+import LeanCompiler.Untyped.CodegenCorrect
 import LeanCompiler.Untyped.Compiler
 import LeanCompiler.Untyped.Examples
