@@ -696,10 +696,10 @@ def allocProg (pr : Flat.Prog) : Flat.Prog :=
   simp [allocProg]
 
 def callSrcSlots (fc : Flat.Func) (fn : Nat) (xv : Flat.Val) : List (Option Flat.Val) :=
-  Flat.filler (Nat.pred (Nat.pred fc.nslots)) ++ [some (.VProc fn), some xv]
+  [some xv, some (.VProc fn)] ++ Flat.filler (Nat.pred (Nat.pred fc.nslots))
 
 def callDstSlots (fc : Flat.Func) (fn : Nat) (xv : Flat.Val) : List (Option Flat.Val) :=
-  Flat.filler (Nat.pred (Nat.pred (raMax fc.nslots (funcRA fc)))) ++ [some (.VProc fn), some xv]
+  [some xv, some (.VProc fn)] ++ Flat.filler (Nat.pred (Nat.pred (raMax fc.nslots (funcRA fc))))
 
 def FuncNoErase (funcs : List Flat.Func) : Prop :=
   ∀ fn fc, Flat.lookup? funcs fn = some fc → noEraseExp fc.body = true
@@ -936,7 +936,7 @@ theorem eval_allocExpDirect_of_slotRel_mapFuncs
           hCallRelFc hInjFc hCallBoundFc
       have hBodyAlloc :
           Flat.Eval (funcs.map allocFunc) h
-            (Flat.filler (Nat.pred (Nat.pred (allocFunc fc).nslots)) ++ [some (.VProc fn), some xv])
+            ([some xv, some (.VProc fn)] ++ Flat.filler (Nat.pred (Nat.pred (allocFunc fc).nslots)))
             (allocFunc fc).body r := by
         have hEqBody :
             (allocExp fc.body).build (funcRA fc) = allocExpDirect (funcRA fc) fc.body := by

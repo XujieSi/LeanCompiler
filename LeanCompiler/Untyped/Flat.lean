@@ -68,6 +68,14 @@ inductive Val : Type where
 @[simp] def lookup? {α : Type} (xs : List α) (n : Nat) : Option α :=
   xs[n]?
 
+@[simp] def lookupRev? {α : Type} : List α → Nat → Option α
+  | [], _ => none
+  | x :: xs, n =>
+      if n = xs.length then
+        some x
+      else
+        lookupRev? xs n
+
 theorem lookup?_updateAt_eq_of_lt {α : Type} :
     ∀ {xs : List α} {n : Nat} {v : α},
       n < xs.length →
@@ -225,7 +233,7 @@ inductive Eval (funcs : List Func) : List Val → List (Option Val) → Exp → 
       get sls x = some xv →
       lookup? funcs fn = some fc →
       Eval funcs h
-        (filler (Nat.pred (Nat.pred fc.nslots)) ++ [some (.VProc fn), some xv])
+        ([some xv, some (.VProc fn)] ++ filler (Nat.pred (Nat.pred fc.nslots)))
         fc.body r →
       Eval funcs h sls (.Call f x) r
   | EvalAssign : ∀ sls h1 p h2 v sl e r,

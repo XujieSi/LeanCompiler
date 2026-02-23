@@ -64,6 +64,33 @@ abbrev Heap : Type := List Val
 @[simp] def lookup? {α : Type} (xs : List α) (n : Nat) : Option α :=
   xs[n]?
 
+@[simp] def lookupRev? {α : Type} : List α → Nat → Option α
+  | [], _ => none
+  | x :: xs, n =>
+      if n = xs.length then
+        some x
+      else
+        lookupRev? xs n
+
+theorem lookupRev?_some_lt :
+    ∀ {α : Type} {xs : List α} {n : Nat} {x : α},
+      lookupRev? xs n = some x →
+      n < xs.length := by
+  intro α xs
+  induction xs with
+  | nil =>
+      intro n x h
+      simp [lookupRev?] at h
+  | cons y ys ih =>
+      intro n x h
+      simp [lookupRev?] at h
+      by_cases hEq : n = ys.length
+      · simp [hEq]
+      · have hRec : lookupRev? ys n = some x := by
+          simpa [hEq] using h
+        have hLt : n < ys.length := ih hRec
+        exact Nat.lt_trans hLt (Nat.lt_succ_self ys.length)
+
 inductive EvalP : Heap → PrimopV → Heap → Val → Prop where
   | EvalUnit : ∀ h,
       EvalP h .Unit h .VUnit
@@ -105,7 +132,7 @@ inductive Eval (s : Closures) : Heap → ExpV → Result → Prop where
   | EvalHalt : ∀ h v,
       Eval s h (.EHalt v) (.Ans v)
   | EvalApp : ∀ h1 l v (f : Closure) r,
-      lookup? s l = some f →
+      lookupRev? s l = some f →
       Eval s h1 (f (.VCont l) v) r →
       Eval s h1 (.Call (.VCont l) v) r
 
