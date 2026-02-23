@@ -290,7 +290,7 @@ mutual
 
 @[simp] def cr (s : Core.Closures) : Source.Val → Core.Val → Prop
   | .VFunc e1, .VFunc l =>
-      match Core.lookup? s l with
+      match Core.lookupClosure? s l with
       | none => False
       | some e2 =>
           ∀ F x, same s e1 (e2 F x) (extend2 (emptyEnv (var := Core.Val)) F x)
@@ -303,6 +303,242 @@ mutual
   | _, _ => False
 
 end
+
+/-- Variable-replacement relation used to reason about `Source.substExp` under `same`. -/
+def VarRep (s : Core.Closures) (σ : Fin n → Source.Exp m)
+    (env1 : Env Core.Val n) (env2 : Env Core.Val m) : Prop :=
+  ∀ i,
+    match σ i with
+    | .Var j => env2 j = env1 i
+    | .Value v => cr s v (env1 i)
+    | _ => False
+
+theorem varRep_liftSub1 {s : Core.Closures} {n m : Nat}
+    {σ : Fin n → Source.Exp m} {env1 : Env Core.Val n} {env2 : Env Core.Val m}
+    (hRep : VarRep s σ env1 env2) (x : Core.Val) :
+    VarRep s (Source.liftSub1 σ) (extend1 env1 x) (extend1 env2 x) := by
+  intro i
+  cases i with
+  | mk i hi =>
+      cases i with
+      | zero =>
+          rfl
+      | succ k =>
+          have hk : k < n := Nat.lt_of_succ_lt_succ hi
+          have hRepK := hRep ⟨k, hk⟩
+          cases hσ : σ ⟨k, hk⟩ <;>
+            simp [VarRep, Source.liftSub1, Source.rename, extend1, hσ] at hRepK ⊢
+          · exact hRepK
+          · exact hRepK
+
+theorem varRep_liftSub2 {s : Core.Closures} {n m : Nat}
+    {σ : Fin n → Source.Exp m} {env1 : Env Core.Val n} {env2 : Env Core.Val m}
+    (hRep : VarRep s σ env1 env2) (F x : Core.Val) :
+    VarRep s (Source.liftSub2 σ) (extend2 env1 F x) (extend2 env2 F x) := by
+  intro i
+  cases i with
+  | mk i hi =>
+      cases i with
+      | zero =>
+          rfl
+      | succ j =>
+          cases j with
+          | zero =>
+              rfl
+          | succ k =>
+              have hk : k < n := Nat.lt_of_succ_lt_succ (Nat.lt_of_succ_lt_succ hi)
+              have hRepK := hRep ⟨k, hk⟩
+              cases hσ : σ ⟨k, hk⟩ <;>
+                simp [VarRep, Source.liftSub2, Source.rename, Source.shift2, extend2, hσ] at hRepK ⊢
+              · exact hRepK
+              · exact hRepK
+
+theorem same_substExp :
+    ∀ {n : Nat} (e1 : Source.Exp n),
+      ∀ {m : Nat} (σ : Fin n → Source.Exp m)
+        {s : Core.Closures} {e2 : Core.Exp Core.Val}
+        {env1 : Env Core.Val n} {env2 : Env Core.Val m},
+        same s e1 e2 env1 →
+        VarRep s σ env1 env2 →
+        same s (Source.substExp σ e1) e2 env2 := by
+  refine Source.Exp.rec
+    (motive_1 := fun n e =>
+      ∀ {m : Nat} (σ : Fin n → Source.Exp m)
+        {s : Core.Closures} {e2 : Core.Exp Core.Val}
+        {env1 : Env Core.Val n} {env2 : Env Core.Val m},
+        same s e e2 env1 →
+        VarRep s σ env1 env2 →
+        same s (Source.substExp σ e) e2 env2)
+    (motive_2 := fun _ => True)
+    (Var := by
+      intro n i m σ s e2 env1 env2 hSame hRep
+      cases e2 <;> simp [same] at hSame ⊢
+      have hRepI := hRep i
+      cases hσ : σ i <;> simp [VarRep, Source.substExp, same, hσ] at hRepI ⊢
+      · simpa [hSame] using hRepI
+      · simpa [hSame] using hRepI)
+    (App := by
+      intro n e1 e2 ih1 ih2 m σ s e env1 env2 hSame hRep
+      cases e <;> simp [same] at hSame ⊢
+      rcases hSame with ⟨h1, h2⟩
+      exact ⟨ih1 σ h1 hRep, ih2 σ h2 hRep⟩)
+    (Abs := by
+      intro n e ih m σ s e2 env1 env2 hSame hRep
+      cases e2 <;> simp [same] at hSame ⊢
+      intro F x
+      exact ih (Source.liftSub2 σ) (hSame F x) (varRep_liftSub2 (hRep := hRep) (F := F) (x := x)))
+    (ELet := by
+      intro n e1 e2 ih1 ih2 m σ s e env1 env2 hSame hRep
+      cases e <;> simp [same] at hSame ⊢
+      rcases hSame with ⟨h1, h2⟩
+      refine ⟨ih1 σ h1 hRep, ?_⟩
+      intro x
+      exact ih2 (Source.liftSub1 σ) (h2 x) (varRep_liftSub1 (hRep := hRep) (x := x)))
+    (Unit := by
+      intro n m σ s e2 env1 env2 hSame hRep
+      cases e2 <;> simp [same] at hSame ⊢)
+    (Pair := by
+      intro n e1 e2 ih1 ih2 m σ s e env1 env2 hSame hRep
+      cases e <;> simp [same] at hSame ⊢
+      rcases hSame with ⟨h1, h2⟩
+      exact ⟨ih1 σ h1 hRep, ih2 σ h2 hRep⟩)
+    (EFst := by
+      intro n e ih m σ s e2 env1 env2 hSame hRep
+      cases e2 <;> simp [same] at hSame ⊢
+      exact ih σ hSame hRep)
+    (ESnd := by
+      intro n e ih m σ s e2 env1 env2 hSame hRep
+      cases e2 <;> simp [same] at hSame ⊢
+      exact ih σ hSame hRep)
+    (EInl := by
+      intro n e ih m σ s e2 env1 env2 hSame hRep
+      cases e2 <;> simp [same] at hSame ⊢
+      exact ih σ hSame hRep)
+    (EInr := by
+      intro n e ih m σ s e2 env1 env2 hSame hRep
+      cases e2 <;> simp [same] at hSame ⊢
+      exact ih σ hSame hRep)
+    (ECase := by
+      intro n e e1 e2 ih ih1 ih2 m σ s e' env1 env2 hSame hRep
+      cases e' <;> simp [same] at hSame ⊢
+      rcases hSame with ⟨h, h1, h2⟩
+      refine ⟨ih σ h hRep, ?_, ?_⟩
+      · intro x
+        exact ih1 (Source.liftSub1 σ) (h1 x) (varRep_liftSub1 (hRep := hRep) (x := x))
+      · intro x
+        exact ih2 (Source.liftSub1 σ) (h2 x) (varRep_liftSub1 (hRep := hRep) (x := x)))
+    (New := by
+      intro n e ih m σ s e2 env1 env2 hSame hRep
+      cases e2 <;> simp [same] at hSame ⊢
+      exact ih σ hSame hRep)
+    (Read := by
+      intro n e ih m σ s e2 env1 env2 hSame hRep
+      cases e2 <;> simp [same] at hSame ⊢
+      exact ih σ hSame hRep)
+    (Write := by
+      intro n e1 e2 ih1 ih2 m σ s e env1 env2 hSame hRep
+      cases e <;> simp [same] at hSame ⊢
+      rcases hSame with ⟨h1, h2⟩
+      exact ⟨ih1 σ h1 hRep, ih2 σ h2 hRep⟩)
+    (EThrow := by
+      intro n e ih m σ s e2 env1 env2 hSame hRep
+      cases e2 <;> simp [same] at hSame ⊢
+      exact ih σ hSame hRep)
+    (ECatch := by
+      intro n e1 e2 ih1 ih2 m σ s e env1 env2 hSame hRep
+      cases e <;> simp [same] at hSame ⊢
+      rcases hSame with ⟨h1, h2⟩
+      refine ⟨ih1 σ h1 hRep, ?_⟩
+      intro x
+      exact ih2 (Source.liftSub1 σ) (h2 x) (varRep_liftSub1 (hRep := hRep) (x := x)))
+    (Const := by
+      intro n b m σ s e2 env1 env2 hSame hRep
+      cases e2 <;> simp [same] at hSame ⊢
+      exact hSame)
+    (Eq := by
+      intro n e1 e2 ih1 ih2 m σ s e env1 env2 hSame hRep
+      cases e <;> simp [same] at hSame ⊢
+      rcases hSame with ⟨h1, h2⟩
+      exact ⟨ih1 σ h1 hRep, ih2 σ h2 hRep⟩)
+    (Value := by
+      intro n v hv m σ s e2 env1 env2 hSame hRep
+      cases e2 <;> simp [same, Source.substExp] at hSame ⊢
+      exact hSame)
+    (VFunc := by
+      intro f hf
+      trivial)
+    (VUnit := by
+      trivial)
+    (VPair := by
+      intro v1 v2 hv1 hv2
+      trivial)
+    (VInl := by
+      intro v hv
+      trivial)
+    (VInr := by
+      intro v hv
+      trivial)
+    (VRef := by
+      intro l
+      trivial)
+    (VBase := by
+      intro b
+      trivial)
+
+theorem same_subst :
+    ∀ {s : Core.Closures} {n : Nat} {e1 : Source.Exp (n + 1)} {e2 : Core.Exp Core.Val}
+      {env : Env Core.Val n} {v1 : Source.Val} {v2 : Core.Val},
+      same s e1 e2 (extend1 env v2) →
+      cr s v1 v2 →
+      same s (Source.subst e1 v1) e2 env := by
+  intro s n e1 e2 env v1 v2 hSame hCr
+  let σ : Fin (n + 1) → Source.Exp n :=
+    fun
+      | ⟨0, _⟩ => .Value v1
+      | ⟨Nat.succ k, hk⟩ => .Var ⟨k, Nat.lt_of_succ_lt_succ hk⟩
+  have hRep : VarRep s σ (extend1 env v2) env := by
+    intro i
+    cases i with
+    | mk i hi =>
+        cases i with
+        | zero =>
+            simpa [VarRep, σ, extend1] using hCr
+        | succ k =>
+            simp [VarRep, σ, extend1]
+  simpa [Source.subst, σ] using
+    (same_substExp (e1 := e1) (σ := σ) (s := s) (e2 := e2)
+      (env1 := extend1 env v2) (env2 := env) hSame hRep)
+
+theorem extend2_eq_extend1_extend1 {n : Nat} (env : Env Core.Val n) (F x : Core.Val) :
+    extend2 env F x = extend1 (extend1 env x) F := by
+  funext i
+  cases i with
+  | mk i hi =>
+      cases i with
+      | zero =>
+          simp [extend2, extend1]
+      | succ j =>
+          cases j with
+          | zero =>
+              simp [extend2, extend1]
+          | succ k =>
+              simp [extend2, extend1]
+
+theorem same_substA {s : Core.Closures} {e1 : Source.Exp 2} {e2 : Core.Exp Core.Val}
+    {F1 : Source.Val} {F2 : Core.Val} {v1 : Source.Val} {v2 : Core.Val} :
+    same s e1 e2 (extend2 (emptyEnv (var := Core.Val)) F2 v2) →
+    cr s F1 F2 →
+    cr s v1 v2 →
+    same s (Source.subst (Source.subst e1 F1) v1) e2 (emptyEnv (var := Core.Val)) := by
+  intro hSame hCrF hCrV
+  have hSame' : same s e1 e2 (extend1 (extend1 (emptyEnv (var := Core.Val)) v2) F2) := by
+    simpa [extend2_eq_extend1_extend1] using hSame
+  have hSubF : same s (Source.subst e1 F1) e2 (extend1 (emptyEnv (var := Core.Val)) v2) :=
+    same_subst (s := s) (e1 := e1) (e2 := e2)
+      (env := extend1 (emptyEnv (var := Core.Val)) v2) (v1 := F1) (v2 := F2)
+      hSame' hCrF
+  exact same_subst (s := s) (e1 := Source.subst e1 F1) (e2 := e2)
+    (env := emptyEnv (var := Core.Val)) (v1 := v1) (v2 := v2) hSubF hCrV
 
 theorem phoasify_same :
     ∀ {n : Nat} (e : Source.Exp n) (env : Env Core.Val n),
@@ -411,8 +647,28 @@ theorem phoasify_same :
   | .Ex v1, .Ex v2 => cr s v1 v2
   | _, _ => False
 
+theorem crR_ans_inv {s : Core.Closures} {v1 : Source.Val} {r2 : Core.Result} :
+    crR s (.Ans v1) r2 →
+    ∃ v2, r2 = .Ans v2 ∧ cr s v1 v2 := by
+  intro h
+  cases r2 with
+  | Ans v2 =>
+      exact ⟨v2, rfl, by simpa [crR] using h⟩
+  | Ex v2 =>
+      simp [crR] at h
+
+theorem crR_ex_inv {s : Core.Closures} {v1 : Source.Val} {r2 : Core.Result} :
+    crR s (.Ex v1) r2 →
+    ∃ v2, r2 = .Ex v2 ∧ cr s v1 v2 := by
+  intro h
+  cases r2 with
+  | Ans v2 =>
+      simp [crR] at h
+  | Ex v2 =>
+      exact ⟨v2, rfl, by simpa [crR] using h⟩
+
 def Extends (s s' : Core.Closures) : Prop :=
-  ∀ l f, Core.lookup? s l = some f → Core.lookup? s' l = some f
+  ∀ l f, Core.lookupClosure? s l = some f → Core.lookupClosure? s' l = some f
 
 theorem extends_refl (s : Core.Closures) : Extends s s := by
   intro l f h
@@ -422,6 +678,31 @@ theorem extends_trans {s1 s2 s3 : Core.Closures} :
     Extends s1 s2 → Extends s2 s3 → Extends s1 s3 := by
   intro h12 h23 l f h
   exact h23 l f (h12 l f h)
+
+theorem lookupClosure?_eq_some_lt_length
+    {s : Core.Closures} {l : Nat} {f : Core.Closure} :
+    Core.lookupClosure? s l = some f →
+    l < s.length := by
+  intro hLookup
+  induction s with
+  | nil =>
+      simp [Core.lookupClosure?] at hLookup
+  | cons g s ih =>
+      by_cases hEq : l = s.length
+      · subst hEq
+        simp [Core.lookupClosure?] at hLookup
+        simpa
+      · have hLookup' : Core.lookupClosure? s l = some f := by
+          simpa [Core.lookupClosure?, hEq] using hLookup
+        have hLt : l < s.length := ih hLookup'
+        exact Nat.lt_trans hLt (Nat.lt_succ_self _)
+
+theorem extends_cons (f : Core.Closure) (s : Core.Closures) :
+    Extends s (f :: s) := by
+  intro l g hLookup
+  have hLt : l < s.length := lookupClosure?_eq_some_lt_length hLookup
+  have hNe : l ≠ s.length := Nat.ne_of_lt hLt
+  simpa [Core.lookupClosure?, hNe] using hLookup
 
 mutual
 
@@ -512,12 +793,12 @@ theorem cr_monotone :
   | .VFunc e1, v2, s, s', hExt, hcr => by
       cases v2 with
       | VFunc l =>
-          cases hs : Core.lookup? s l with
+          cases hs : Core.lookupClosure? s l with
           | none =>
               rw [cr, hs] at hcr
               exact False.elim hcr
           | some clo =>
-              have hs' : Core.lookup? s' l = some clo := hExt l clo hs
+              have hs' : Core.lookupClosure? s' l = some clo := hExt l clo hs
               rw [cr, hs] at hcr
               have hBody : ∀ F x, same s e1 (clo F x) (extend2 (emptyEnv (var := Core.Val)) F x) := hcr
               have hBody' : ∀ F x, same s' e1 (clo F x) (extend2 (emptyEnv (var := Core.Val)) F x) := by
@@ -744,12 +1025,1007 @@ theorem refOk_write {s : Core.Closures} {h1 : Source.Heap} {h2 : Core.Heap}
     exact hLookupY
 
 theorem cr_VFunc {s : Core.Closures} {e1 : Source.Exp 2} {l : Nat} {e2 : Core.Closure} :
-    Core.lookup? s l = some e2 →
+    Core.lookupClosure? s l = some e2 →
     (∀ F x, same s e1 (e2 F x) (extend2 (emptyEnv (var := Core.Val)) F x)) →
     cr s (.VFunc e1) (.VFunc l) := by
   intro hLookup hBody
   rw [cr, hLookup]
   exact hBody
+
+theorem phoasify_follow :
+    ∀ {h1 : Source.Heap} {e1 : Source.ExpClosed} {h1' : Source.Heap} {r : Source.Result},
+      Source.Eval h1 e1 h1' r →
+      ∀ {s : Core.Closures} {e2 : Core.Exp Core.Val} {h2 : Core.Heap},
+        same s e1 e2 (emptyEnv (var := Core.Val)) →
+        (∀ rf, refOk s h1 h2 rf) →
+        h1.length = h2.length →
+        ∃ s' h2' r',
+          Core.Eval s h2 e2 s' h2' r' ∧
+          Extends s s' ∧
+          crR s' r r' ∧
+          (∀ rf, refOk s' h1' h2' rf) ∧
+          h1'.length = h2'.length := by
+  intro h1 e1 h1' r hEval
+  induction hEval with
+  | EvalApp eA eB h1 hA f hB vArg hOut rOut hEvalA hEvalB hEvalBody ihA ihB ihBody =>
+      intro s eCore h2 hSame hRef hLen
+      cases eCore with
+      | App eA' eB' =>
+          simp [same] at hSame
+          rcases hSame with ⟨hSameA, hSameB⟩
+          rcases ihA (s := s) (e2 := eA') (h2 := h2) hSameA hRef hLen with
+            ⟨s2, h2a, rA, hCoreA, hExt12, hcrRA, hRef2, hLen2⟩
+          rcases crR_ans_inv hcrRA with ⟨vA, hrAEq, hCrA⟩
+          subst hrAEq
+          cases vA with
+          | VFunc l =>
+              have hcrFun : cr s2 (.VFunc f) (.VFunc l) := by
+                simpa using hCrA
+              cases hLookup : Core.lookupClosure? s2 l with
+              | none =>
+                  simp [cr, hLookup] at hcrFun
+              | some clo =>
+                  have hBodySame : ∀ F x, same s2 f (clo F x) (extend2 (emptyEnv (var := Core.Val)) F x) := by
+                    simpa [cr, hLookup] using hcrFun
+                  have hSameB2 : same s2 eB eB' (emptyEnv (var := Core.Val)) := by
+                    exact same_monotone (s := s) (s' := s2) hExt12 hSameB
+                  rcases ihB (s := s2) (e2 := eB') (h2 := h2a) hSameB2 hRef2 hLen2 with
+                    ⟨s3, h2b, rB, hCoreB, hExt23, hcrRB, hRef3, hLen3⟩
+                  rcases crR_ans_inv hcrRB with ⟨vB, hrBEq, hCrB⟩
+                  subst hrBEq
+                  have hBodySame3 :
+                      same s3 f (clo (.VFunc l) vB)
+                        (extend2 (emptyEnv (var := Core.Val)) (.VFunc l) vB) := by
+                    exact same_monotone (s := s2) (s' := s3) hExt23 (hBodySame (.VFunc l) vB)
+                  have hcrFun3 : cr s3 (.VFunc f) (.VFunc l) := by
+                    exact cr_monotone (s := s2) (s' := s3) hExt23 hcrFun
+                  have hSubSame :
+                      same s3 (Source.subst (Source.subst f (.VFunc f)) vArg)
+                        (clo (.VFunc l) vB) (emptyEnv (var := Core.Val)) := by
+                    exact same_substA (s := s3) (e1 := f) (e2 := clo (.VFunc l) vB)
+                      (F1 := .VFunc f) (F2 := .VFunc l) (v1 := vArg) (v2 := vB)
+                      hBodySame3 hcrFun3 hCrB
+                  rcases ihBody (s := s3) (e2 := clo (.VFunc l) vB) (h2 := h2b)
+                    hSubSame hRef3 hLen3 with
+                    ⟨s4, h2c, rC, hCoreC, hExt34, hcrRC, hRef4, hLen4⟩
+                  refine ⟨s4, h2c, rC, ?_, ?_, hcrRC, hRef4, hLen4⟩
+                  · exact Core.Eval.EvalApp
+                      (e1 := eA') (e2 := eB')
+                      (s1 := s) (h1 := h2)
+                      (s2 := s2) (h2 := h2a)
+                      (l := l) (f := clo)
+                      (s3 := s3) (h3 := h2b)
+                      (v1 := vB)
+                      (s4 := s4) (h4 := h2c)
+                      (v2 := rC)
+                      hCoreA hLookup hCoreB hCoreC
+                  · exact extends_trans hExt12 (extends_trans hExt23 hExt34)
+          | VUnit =>
+              simp [cr] at hCrA
+          | VPair x y =>
+              simp [cr] at hCrA
+          | VInl v =>
+              simp [cr] at hCrA
+          | VInr v =>
+              simp [cr] at hCrA
+          | VRef l =>
+              simp [cr] at hCrA
+          | VBase b =>
+              simp [cr] at hCrA
+      | _ =>
+          simp [same] at hSame
+  | EvalAppEx1 eA eB h1 hA v hEvalA ihA =>
+      intro s eCore h2 hSame hRef hLen
+      cases eCore with
+      | App eA' eB' =>
+          simp [same] at hSame
+          rcases hSame with ⟨hSameA, _⟩
+          rcases ihA (s := s) (e2 := eA') (h2 := h2) hSameA hRef hLen with
+            ⟨s2, h2a, rA, hCoreA, hExt12, hcrRA, hRef2, hLen2⟩
+          rcases crR_ex_inv hcrRA with ⟨v', hrEq, hCr⟩
+          subst hrEq
+          refine ⟨s2, h2a, .Ex v', ?_, hExt12, ?_, hRef2, hLen2⟩
+          · exact Core.Eval.EvalAppEx1
+              (e1 := eA') (e2 := eB')
+              (s1 := s) (h1 := h2)
+              (s2 := s2) (h2 := h2a)
+              (v := v') hCoreA
+          simpa [crR] using hCr
+      | _ =>
+          simp [same] at hSame
+  | EvalAppEx2 eA eB h1 hA f hB v hEvalA hEvalB ihA ihB =>
+      intro s eCore h2 hSame hRef hLen
+      cases eCore with
+      | App eA' eB' =>
+          simp [same] at hSame
+          rcases hSame with ⟨hSameA, hSameB⟩
+          rcases ihA (s := s) (e2 := eA') (h2 := h2) hSameA hRef hLen with
+            ⟨s2, h2a, rA, hCoreA, hExt12, hcrRA, hRef2, hLen2⟩
+          rcases crR_ans_inv hcrRA with ⟨vA, hrAEq, hCrA⟩
+          subst hrAEq
+          cases vA with
+          | VFunc l =>
+              have hSameB2 : same s2 eB eB' (emptyEnv (var := Core.Val)) := by
+                exact same_monotone (s := s) (s' := s2) hExt12 hSameB
+              rcases ihB (s := s2) (e2 := eB') (h2 := h2a) hSameB2 hRef2 hLen2 with
+                ⟨s3, h2b, rB, hCoreB, hExt23, hcrRB, hRef3, hLen3⟩
+              rcases crR_ex_inv hcrRB with ⟨v', hrBEq, hCrB⟩
+              subst hrBEq
+              refine ⟨s3, h2b, .Ex v', ?_, ?_, ?_, hRef3, hLen3⟩
+              · exact Core.Eval.EvalAppEx2
+                  (e1 := eA') (e2 := eB')
+                  (s1 := s) (h1 := h2)
+                  (s2 := s2) (h2 := h2a)
+                  (l := l)
+                  (s3 := s3) (h3 := h2b)
+                  (v := v') hCoreA hCoreB
+              · exact extends_trans hExt12 hExt23
+              · simpa [crR] using hCrB
+          | VUnit =>
+              simp [cr] at hCrA
+          | VPair x y =>
+              simp [cr] at hCrA
+          | VInl v =>
+              simp [cr] at hCrA
+          | VInr v =>
+              simp [cr] at hCrA
+          | VRef l =>
+              simp [cr] at hCrA
+          | VBase b =>
+              simp [cr] at hCrA
+      | _ =>
+          simp [same] at hSame
+  | EvalAbs h eBody =>
+      intro s eCore h2 hSame hRef hLen
+      cases eCore with
+      | Abs clo =>
+          simp [same] at hSame
+          have hCore : Core.Eval s h2 (.Abs clo) (clo :: s) h2 (.Ans (.VFunc s.length)) :=
+            Core.Eval.EvalAbs (s := s) (h := h2) (e1 := clo)
+          have hLookup : Core.lookupClosure? (clo :: s) s.length = some clo := by
+            simp [Core.lookupClosure?]
+          have hcrFun : cr (clo :: s) (.VFunc eBody) (.VFunc s.length) := by
+            apply cr_VFunc (s := clo :: s) (e1 := eBody) (l := s.length) (e2 := clo)
+            · exact hLookup
+            · intro F x
+              exact same_monotone (s := s) (s' := clo :: s) (extends_cons clo s) (hSame F x)
+          refine ⟨clo :: s, h2, .Ans (.VFunc s.length), hCore, extends_cons clo s, ?_, ?_, ?_⟩
+          · simpa [crR] using hcrFun
+          · intro rf
+            exact refOk_monotone (rf := rf) (hRef rf) (extends_cons clo s)
+          · simpa [hLen]
+      | _ =>
+          simp [same] at hSame
+  | EvalLet h1 eA hA v hOut eB r hEvalA hEvalB ihA ihB =>
+      intro s eCore h2 hSame hRef hLen
+      cases eCore with
+      | ELet eA' eB' =>
+          simp [same] at hSame
+          rcases hSame with ⟨hSameA, hSameB⟩
+          rcases ihA (s := s) (e2 := eA') (h2 := h2) hSameA hRef hLen with
+            ⟨s2, h2a, rA, hCoreA, hExt12, hcrRA, hRef2, hLen2⟩
+          rcases crR_ans_inv hcrRA with ⟨v', hrAEq, hCrA⟩
+          subst hrAEq
+          have hBodySame0 : same s2 eB (eB' v') (extend1 (emptyEnv (var := Core.Val)) v') := by
+            exact same_monotone (s := s) (s' := s2) hExt12 (hSameB v')
+          have hBodySame : same s2 (Source.subst eB v) (eB' v') (emptyEnv (var := Core.Val)) := by
+            exact same_subst (s := s2) (e1 := eB) (e2 := eB' v')
+              (env := emptyEnv (var := Core.Val)) (v1 := v) (v2 := v') hBodySame0 hCrA
+          rcases ihB (s := s2) (e2 := eB' v') (h2 := h2a) hBodySame hRef2 hLen2 with
+            ⟨s3, h2b, rB, hCoreB, hExt23, hcrRB, hRef3, hLen3⟩
+          refine ⟨s3, h2b, rB, Core.Eval.EvalLet
+            (s1 := s) (h1 := h2) (e1 := eA') (s2 := s2) (h2 := h2a) (v := v')
+            (s3 := s3) (h3 := h2b) (e2 := eB') (r := rB) hCoreA hCoreB,
+            extends_trans hExt12 hExt23,
+            hcrRB, hRef3, hLen3⟩
+      | _ =>
+          simp [same] at hSame
+  | EvalLetEx h1 eA hA v eB hEvalA ihA =>
+      intro s eCore h2 hSame hRef hLen
+      cases eCore with
+      | ELet eA' eB' =>
+          simp [same] at hSame
+          rcases hSame with ⟨hSameA, _⟩
+          rcases ihA (s := s) (e2 := eA') (h2 := h2) hSameA hRef hLen with
+            ⟨s2, h2a, rA, hCoreA, hExt12, hcrRA, hRef2, hLen2⟩
+          rcases crR_ex_inv hcrRA with ⟨v', hrEq, hCr⟩
+          subst hrEq
+          refine ⟨s2, h2a, .Ex v', Core.Eval.EvalLetEx
+            (s1 := s) (h1 := h2) (e1 := eA')
+            (s2 := s2) (h2 := h2a) (v := v') (e2 := eB') hCoreA,
+            hExt12, ?_, hRef2, hLen2⟩
+          simpa [crR] using hCr
+      | _ =>
+          simp [same] at hSame
+  | EvalUnit h =>
+      intro s eCore h2 hSame hRef hLen
+      cases eCore with
+      | Unit =>
+          simp [same] at hSame
+          refine ⟨s, h2, .Ans .VUnit, Core.Eval.EvalUnit (s := s) (h := h2), extends_refl s, ?_, ?_, hLen⟩
+          · simp [crR, cr]
+          · exact hRef
+      | _ =>
+          simp [same] at hSame
+  | EvalPair h1 eA hA v1 eB hOut v2 hEvalA hEvalB ihA ihB =>
+      intro s eCore h2 hSame hRef hLen
+      cases eCore with
+      | Pair eA' eB' =>
+          simp [same] at hSame
+          rcases hSame with ⟨hSameA, hSameB⟩
+          rcases ihA (s := s) (e2 := eA') (h2 := h2) hSameA hRef hLen with
+            ⟨s2, h2a, rA, hCoreA, hExt12, hcrRA, hRef2, hLen2⟩
+          rcases crR_ans_inv hcrRA with ⟨v1', hrAEq, hCr1⟩
+          subst hrAEq
+          have hSameB2 : same s2 eB eB' (emptyEnv (var := Core.Val)) := by
+            exact same_monotone (s := s) (s' := s2) hExt12 hSameB
+          rcases ihB (s := s2) (e2 := eB') (h2 := h2a) hSameB2 hRef2 hLen2 with
+            ⟨s3, h2b, rB, hCoreB, hExt23, hcrRB, hRef3, hLen3⟩
+          rcases crR_ans_inv hcrRB with ⟨v2', hrBEq, hCr2⟩
+          subst hrBEq
+          have hCr1' : cr s3 v1 v1' := cr_monotone (s := s2) (s' := s3) hExt23 hCr1
+          refine ⟨s3, h2b, .Ans (.VPair v1' v2'), Core.Eval.EvalPair
+            (s1 := s) (h1 := h2) (e1 := eA')
+            (s2 := s2) (h2 := h2a) (v1 := v1')
+            (e2 := eB') (s3 := s3) (h3 := h2b) (v2 := v2')
+            hCoreA hCoreB,
+            extends_trans hExt12 hExt23, ?_, hRef3, hLen3⟩
+          simpa [crR, cr] using And.intro hCr1' hCr2
+      | _ =>
+          simp [same] at hSame
+  | EvalPairEx1 h1 eA hA v eB hEvalA ihA =>
+      intro s eCore h2 hSame hRef hLen
+      cases eCore with
+      | Pair eA' eB' =>
+          simp [same] at hSame
+          rcases hSame with ⟨hSameA, _⟩
+          rcases ihA (s := s) (e2 := eA') (h2 := h2) hSameA hRef hLen with
+            ⟨s2, h2a, rA, hCoreA, hExt12, hcrRA, hRef2, hLen2⟩
+          rcases crR_ex_inv hcrRA with ⟨v', hrEq, hCr⟩
+          subst hrEq
+          refine ⟨s2, h2a, .Ex v', Core.Eval.EvalPairEx1
+            (s1 := s) (h1 := h2) (e1 := eA')
+            (s2 := s2) (h2 := h2a) (v := v') (e2 := eB') hCoreA,
+            hExt12, ?_, hRef2, hLen2⟩
+          simpa [crR] using hCr
+      | _ =>
+          simp [same] at hSame
+  | EvalPairEx2 h1 eA hA v1 eB hOut v2 hEvalA hEvalB ihA ihB =>
+      intro s eCore h2 hSame hRef hLen
+      cases eCore with
+      | Pair eA' eB' =>
+          simp [same] at hSame
+          rcases hSame with ⟨hSameA, hSameB⟩
+          rcases ihA (s := s) (e2 := eA') (h2 := h2) hSameA hRef hLen with
+            ⟨s2, h2a, rA, hCoreA, hExt12, hcrRA, hRef2, hLen2⟩
+          rcases crR_ans_inv hcrRA with ⟨v1', hrAEq, hCr1⟩
+          subst hrAEq
+          have hSameB2 : same s2 eB eB' (emptyEnv (var := Core.Val)) := by
+            exact same_monotone (s := s) (s' := s2) hExt12 hSameB
+          rcases ihB (s := s2) (e2 := eB') (h2 := h2a) hSameB2 hRef2 hLen2 with
+            ⟨s3, h2b, rB, hCoreB, hExt23, hcrRB, hRef3, hLen3⟩
+          rcases crR_ex_inv hcrRB with ⟨v', hrBEq, hCr⟩
+          subst hrBEq
+          refine ⟨s3, h2b, .Ex v', Core.Eval.EvalPairEx2
+            (s1 := s) (h1 := h2) (e1 := eA')
+            (s2 := s2) (h2 := h2a) (v1 := v1')
+            (e2 := eB') (s3 := s3) (h3 := h2b) (v2 := v')
+            hCoreA hCoreB,
+            extends_trans hExt12 hExt23, ?_, hRef3, hLen3⟩
+          simpa [crR] using hCr
+      | _ =>
+          simp [same] at hSame
+  | EvalFst h1 e h2 v1 v2 hEval ih =>
+      intro s eCore hCore hSame hRef hLen
+      cases eCore with
+      | EFst e' =>
+          simp [same] at hSame
+          rcases ih (s := s) (e2 := e') (h2 := hCore) hSame hRef hLen with
+            ⟨s2, h2a, rA, hCoreA, hExt, hcrRA, hRef2, hLen2⟩
+          rcases crR_ans_inv hcrRA with ⟨v', hrEq, hCr⟩
+          subst hrEq
+          cases v' with
+          | VPair x y =>
+              rcases hCr with ⟨hCr1, _⟩
+              refine ⟨s2, h2a, .Ans x, Core.Eval.EvalFst
+                (s1 := s) (h1 := hCore) (e := e')
+                (s2 := s2) (h2 := h2a) (v1 := x) (v2 := y) hCoreA,
+                hExt, ?_, hRef2, hLen2⟩
+              simpa [crR] using hCr1
+          | VFunc l =>
+              simp [cr] at hCr
+          | VUnit =>
+              simp [cr] at hCr
+          | VInl v =>
+              simp [cr] at hCr
+          | VInr v =>
+              simp [cr] at hCr
+          | VRef l =>
+              simp [cr] at hCr
+          | VBase b =>
+              simp [cr] at hCr
+      | _ =>
+          simp [same] at hSame
+  | EvalFstEx h1 e h2 v hEval ih =>
+      intro s eCore hCore hSame hRef hLen
+      cases eCore with
+      | EFst e' =>
+          simp [same] at hSame
+          rcases ih (s := s) (e2 := e') (h2 := hCore) hSame hRef hLen with
+            ⟨s2, h2a, rA, hCoreA, hExt, hcrRA, hRef2, hLen2⟩
+          rcases crR_ex_inv hcrRA with ⟨v', hrEq, hCr⟩
+          subst hrEq
+          refine ⟨s2, h2a, .Ex v', Core.Eval.EvalFstEx
+            (s1 := s) (h1 := hCore) (e := e')
+            (s2 := s2) (h2 := h2a) (v := v') hCoreA,
+            hExt, ?_, hRef2, hLen2⟩
+          simpa [crR] using hCr
+      | _ =>
+          simp [same] at hSame
+  | EvalSnd h1 e h2 v1 v2 hEval ih =>
+      intro s eCore hCore hSame hRef hLen
+      cases eCore with
+      | ESnd e' =>
+          simp [same] at hSame
+          rcases ih (s := s) (e2 := e') (h2 := hCore) hSame hRef hLen with
+            ⟨s2, h2a, rA, hCoreA, hExt, hcrRA, hRef2, hLen2⟩
+          rcases crR_ans_inv hcrRA with ⟨v', hrEq, hCr⟩
+          subst hrEq
+          cases v' with
+          | VPair x y =>
+              rcases hCr with ⟨_, hCr2⟩
+              refine ⟨s2, h2a, .Ans y, Core.Eval.EvalSnd
+                (s1 := s) (h1 := hCore) (e := e')
+                (s2 := s2) (h2 := h2a) (v1 := x) (v2 := y) hCoreA,
+                hExt, ?_, hRef2, hLen2⟩
+              simpa [crR] using hCr2
+          | VFunc l =>
+              simp [cr] at hCr
+          | VUnit =>
+              simp [cr] at hCr
+          | VInl v =>
+              simp [cr] at hCr
+          | VInr v =>
+              simp [cr] at hCr
+          | VRef l =>
+              simp [cr] at hCr
+          | VBase b =>
+              simp [cr] at hCr
+      | _ =>
+          simp [same] at hSame
+  | EvalSndEx h1 e h2 v hEval ih =>
+      intro s eCore hCore hSame hRef hLen
+      cases eCore with
+      | ESnd e' =>
+          simp [same] at hSame
+          rcases ih (s := s) (e2 := e') (h2 := hCore) hSame hRef hLen with
+            ⟨s2, h2a, rA, hCoreA, hExt, hcrRA, hRef2, hLen2⟩
+          rcases crR_ex_inv hcrRA with ⟨v', hrEq, hCr⟩
+          subst hrEq
+          refine ⟨s2, h2a, .Ex v', Core.Eval.EvalSndEx
+            (s1 := s) (h1 := hCore) (e := e')
+            (s2 := s2) (h2 := h2a) (v := v') hCoreA,
+            hExt, ?_, hRef2, hLen2⟩
+          simpa [crR] using hCr
+      | _ =>
+          simp [same] at hSame
+  | EvalInl h1 e h2 v hEval ih =>
+      intro s eCore hCore hSame hRef hLen
+      cases eCore with
+      | EInl e' =>
+          simp [same] at hSame
+          rcases ih (s := s) (e2 := e') (h2 := hCore) hSame hRef hLen with
+            ⟨s2, h2a, rA, hCoreA, hExt, hcrRA, hRef2, hLen2⟩
+          rcases crR_ans_inv hcrRA with ⟨v', hrEq, hCr⟩
+          subst hrEq
+          refine ⟨s2, h2a, .Ans (.VInl v'), Core.Eval.EvalInl
+            (s1 := s) (h1 := hCore) (e := e')
+            (s2 := s2) (h2 := h2a) (v := v') hCoreA,
+            hExt, ?_, hRef2, hLen2⟩
+          simpa [crR, cr] using hCr
+      | _ =>
+          simp [same] at hSame
+  | EvalInlEx h1 e h2 v hEval ih =>
+      intro s eCore hCore hSame hRef hLen
+      cases eCore with
+      | EInl e' =>
+          simp [same] at hSame
+          rcases ih (s := s) (e2 := e') (h2 := hCore) hSame hRef hLen with
+            ⟨s2, h2a, rA, hCoreA, hExt, hcrRA, hRef2, hLen2⟩
+          rcases crR_ex_inv hcrRA with ⟨v', hrEq, hCr⟩
+          subst hrEq
+          refine ⟨s2, h2a, .Ex v', Core.Eval.EvalInlEx
+            (s1 := s) (h1 := hCore) (e := e')
+            (s2 := s2) (h2 := h2a) (v := v') hCoreA,
+            hExt, ?_, hRef2, hLen2⟩
+          simpa [crR] using hCr
+      | _ =>
+          simp [same] at hSame
+  | EvalInr h1 e h2 v hEval ih =>
+      intro s eCore hCore hSame hRef hLen
+      cases eCore with
+      | EInr e' =>
+          simp [same] at hSame
+          rcases ih (s := s) (e2 := e') (h2 := hCore) hSame hRef hLen with
+            ⟨s2, h2a, rA, hCoreA, hExt, hcrRA, hRef2, hLen2⟩
+          rcases crR_ans_inv hcrRA with ⟨v', hrEq, hCr⟩
+          subst hrEq
+          refine ⟨s2, h2a, .Ans (.VInr v'), Core.Eval.EvalInr
+            (s1 := s) (h1 := hCore) (e := e')
+            (s2 := s2) (h2 := h2a) (v := v') hCoreA,
+            hExt, ?_, hRef2, hLen2⟩
+          simpa [crR, cr] using hCr
+      | _ =>
+          simp [same] at hSame
+  | EvalInrEx h1 e h2 v hEval ih =>
+      intro s eCore hCore hSame hRef hLen
+      cases eCore with
+      | EInr e' =>
+          simp [same] at hSame
+          rcases ih (s := s) (e2 := e') (h2 := hCore) hSame hRef hLen with
+            ⟨s2, h2a, rA, hCoreA, hExt, hcrRA, hRef2, hLen2⟩
+          rcases crR_ex_inv hcrRA with ⟨v', hrEq, hCr⟩
+          subst hrEq
+          refine ⟨s2, h2a, .Ex v', Core.Eval.EvalInrEx
+            (s1 := s) (h1 := hCore) (e := e')
+            (s2 := s2) (h2 := h2a) (v := v') hCoreA,
+            hExt, ?_, hRef2, hLen2⟩
+          simpa [crR] using hCr
+      | _ =>
+          simp [same] at hSame
+  | EvalCaseL h1 e e1 e2 h2 v h3 r hEval1 hEval2 ih1 ih2 =>
+      intro s eCore hCore hSame hRef hLen
+      cases eCore with
+      | ECase e' e1' e2' =>
+          simp [same] at hSame
+          rcases hSame with ⟨hSameE, hSameL, _⟩
+          rcases ih1 (s := s) (e2 := e') (h2 := hCore) hSameE hRef hLen with
+            ⟨s2, h2a, rE, hCoreE, hExt12, hcrRE, hRef2, hLen2⟩
+          rcases crR_ans_inv hcrRE with ⟨vE, hrEq, hCrE⟩
+          subst hrEq
+          cases vE with
+          | VInl v' =>
+              have hCrV : cr s2 v v' := by simpa [cr] using hCrE
+              have hSameL2 : same s2 e1 (e1' v') (extend1 (emptyEnv (var := Core.Val)) v') := by
+                exact same_monotone (s := s) (s' := s2) hExt12 (hSameL v')
+              have hSub : same s2 (Source.subst e1 v) (e1' v') (emptyEnv (var := Core.Val)) := by
+                exact same_subst (s := s2) (e1 := e1) (e2 := e1' v')
+                  (env := emptyEnv (var := Core.Val)) (v1 := v) (v2 := v') hSameL2 hCrV
+              rcases ih2 (s := s2) (e2 := e1' v') (h2 := h2a) hSub hRef2 hLen2 with
+                ⟨s3, h2b, rB, hCoreB, hExt23, hcrRB, hRef3, hLen3⟩
+              refine ⟨s3, h2b, rB, Core.Eval.EvalCaseL
+                (s1 := s) (h1 := hCore) (e := e')
+                (e1 := e1') (e2 := e2')
+                (s2 := s2) (h2 := h2a) (v := v')
+                (s3 := s3) (h3 := h2b) (r := rB)
+                hCoreE hCoreB,
+                extends_trans hExt12 hExt23, hcrRB, hRef3, hLen3⟩
+          | VFunc l =>
+              simp [cr] at hCrE
+          | VUnit =>
+              simp [cr] at hCrE
+          | VPair x y =>
+              simp [cr] at hCrE
+          | VInr v' =>
+              simp [cr] at hCrE
+          | VRef l =>
+              simp [cr] at hCrE
+          | VBase b =>
+              simp [cr] at hCrE
+      | _ =>
+          simp [same] at hSame
+  | EvalCaseR h1 e e1 e2 h2 v h3 r hEval1 hEval2 ih1 ih2 =>
+      intro s eCore hCore hSame hRef hLen
+      cases eCore with
+      | ECase e' e1' e2' =>
+          simp [same] at hSame
+          rcases hSame with ⟨hSameE, _, hSameR⟩
+          rcases ih1 (s := s) (e2 := e') (h2 := hCore) hSameE hRef hLen with
+            ⟨s2, h2a, rE, hCoreE, hExt12, hcrRE, hRef2, hLen2⟩
+          rcases crR_ans_inv hcrRE with ⟨vE, hrEq, hCrE⟩
+          subst hrEq
+          cases vE with
+          | VInr v' =>
+              have hCrV : cr s2 v v' := by simpa [cr] using hCrE
+              have hSameR2 : same s2 e2 (e2' v') (extend1 (emptyEnv (var := Core.Val)) v') := by
+                exact same_monotone (s := s) (s' := s2) hExt12 (hSameR v')
+              have hSub : same s2 (Source.subst e2 v) (e2' v') (emptyEnv (var := Core.Val)) := by
+                exact same_subst (s := s2) (e1 := e2) (e2 := e2' v')
+                  (env := emptyEnv (var := Core.Val)) (v1 := v) (v2 := v') hSameR2 hCrV
+              rcases ih2 (s := s2) (e2 := e2' v') (h2 := h2a) hSub hRef2 hLen2 with
+                ⟨s3, h2b, rB, hCoreB, hExt23, hcrRB, hRef3, hLen3⟩
+              refine ⟨s3, h2b, rB, Core.Eval.EvalCaseR
+                (s1 := s) (h1 := hCore) (e := e')
+                (e1 := e1') (e2 := e2')
+                (s2 := s2) (h2 := h2a) (v := v')
+                (s3 := s3) (h3 := h2b) (r := rB)
+                hCoreE hCoreB,
+                extends_trans hExt12 hExt23, hcrRB, hRef3, hLen3⟩
+          | VFunc l =>
+              simp [cr] at hCrE
+          | VUnit =>
+              simp [cr] at hCrE
+          | VPair x y =>
+              simp [cr] at hCrE
+          | VInl v' =>
+              simp [cr] at hCrE
+          | VRef l =>
+              simp [cr] at hCrE
+          | VBase b =>
+              simp [cr] at hCrE
+      | _ =>
+          simp [same] at hSame
+  | EvalCaseEx h1 e e1 e2 h2 v hEval ih =>
+      intro s eCore hCore hSame hRef hLen
+      cases eCore with
+      | ECase e' e1' e2' =>
+          simp [same] at hSame
+          rcases hSame with ⟨hSameE, _, _⟩
+          rcases ih (s := s) (e2 := e') (h2 := hCore) hSameE hRef hLen with
+            ⟨s2, h2a, rE, hCoreE, hExt, hcrRE, hRef2, hLen2⟩
+          rcases crR_ex_inv hcrRE with ⟨v', hrEq, hCr⟩
+          subst hrEq
+          refine ⟨s2, h2a, .Ex v', Core.Eval.EvalCaseEx
+            (s1 := s) (h1 := hCore) (e := e')
+            (e1 := e1') (e2 := e2')
+            (s2 := s2) (h2 := h2a) (v := v') hCoreE,
+            hExt, ?_, hRef2, hLen2⟩
+          simpa [crR] using hCr
+      | _ =>
+          simp [same] at hSame
+  | EvalNew h1 e h2 v hEval ih =>
+      intro s eCore hCore hSame hRef hLen
+      cases eCore with
+      | New e' =>
+          simp [same] at hSame
+          rcases ih (s := s) (e2 := e') (h2 := hCore) hSame hRef hLen with
+            ⟨s2, h2a, rE, hCoreE, hExt, hcrRE, hRef2, hLen2⟩
+          rcases crR_ans_inv hcrRE with ⟨v', hrEq, hCr⟩
+          subst hrEq
+          refine ⟨s2, v' :: h2a, .Ans (.VRef h2a.length), Core.Eval.EvalNew
+            (s1 := s) (h1 := hCore) (e := e')
+            (s2 := s2) (h2 := h2a) (v := v') hCoreE,
+            hExt, ?_, ?_, ?_⟩
+          · simpa [crR, cr, hLen2]
+          · exact refOk_push (s := s2) (h1 := h2) (h2 := h2a) (v1 := v) (v2 := v')
+              hRef2 hCr hLen2
+          · simpa [hLen2]
+      | _ =>
+          simp [same] at hSame
+  | EvalNewEx h1 e h2 v hEval ih =>
+      intro s eCore hCore hSame hRef hLen
+      cases eCore with
+      | New e' =>
+          simp [same] at hSame
+          rcases ih (s := s) (e2 := e') (h2 := hCore) hSame hRef hLen with
+            ⟨s2, h2a, rA, hCoreA, hExt, hcrRA, hRef2, hLen2⟩
+          rcases crR_ex_inv hcrRA with ⟨v', hrEq, hCr⟩
+          subst hrEq
+          refine ⟨s2, h2a, .Ex v', Core.Eval.EvalNewEx
+            (s1 := s) (h1 := hCore) (e := e')
+            (s2 := s2) (h2 := h2a) (v := v') hCoreA,
+            hExt, ?_, hRef2, hLen2⟩
+          simpa [crR] using hCr
+      | _ =>
+          simp [same] at hSame
+  | EvalRead h1 e h2 r v hEval hLookup ih =>
+      intro s eCore hCore hSame hRef hLen
+      cases eCore with
+      | Read e' =>
+          simp [same] at hSame
+          rcases ih (s := s) (e2 := e') (h2 := hCore) hSame hRef hLen with
+            ⟨s2, h2a, rE, hCoreE, hExt, hcrRE, hRef2, hLen2⟩
+          rcases crR_ans_inv hcrRE with ⟨vRef, hrEq, hCrRef⟩
+          subst hrEq
+          cases vRef with
+          | VRef r' =>
+              have hrEq : r = r' := by simpa [cr] using hCrRef
+              subst r'
+              rcases hRef2 r v hLookup with ⟨v2, hLookup2, hCrV⟩
+              refine ⟨s2, h2a, .Ans v2, Core.Eval.EvalRead
+                (s1 := s) (h1 := hCore) (e := e')
+                (s2 := s2) (h2 := h2a) (r := r) (v := v2)
+                hCoreE hLookup2,
+                hExt, ?_, hRef2, hLen2⟩
+              simpa [crR] using hCrV
+          | VFunc l =>
+              simp [cr] at hCrRef
+          | VUnit =>
+              simp [cr] at hCrRef
+          | VPair x y =>
+              simp [cr] at hCrRef
+          | VInl v =>
+              simp [cr] at hCrRef
+          | VInr v =>
+              simp [cr] at hCrRef
+          | VBase b =>
+              simp [cr] at hCrRef
+      | _ =>
+          simp [same] at hSame
+  | EvalReadEx h1 e h2 v hEval ih =>
+      intro s eCore hCore hSame hRef hLen
+      cases eCore with
+      | Read e' =>
+          simp [same] at hSame
+          rcases ih (s := s) (e2 := e') (h2 := hCore) hSame hRef hLen with
+            ⟨s2, h2a, rA, hCoreA, hExt, hcrRA, hRef2, hLen2⟩
+          rcases crR_ex_inv hcrRA with ⟨v', hrEq, hCr⟩
+          subst hrEq
+          refine ⟨s2, h2a, .Ex v', Core.Eval.EvalReadEx
+            (s1 := s) (h1 := hCore) (e := e')
+            (s2 := s2) (h2 := h2a) (v := v') hCoreA,
+            hExt, ?_, hRef2, hLen2⟩
+          simpa [crR] using hCr
+      | _ =>
+          simp [same] at hSame
+  | EvalWrite h1 e1 h2 e2 r h3 v hEval1 hEval2 ih1 ih2 =>
+      intro s eCore hCore hSame hRef hLen
+      cases eCore with
+      | Write e1' e2' =>
+          simp [same] at hSame
+          rcases hSame with ⟨hSame1, hSame2⟩
+          rcases ih1 (s := s) (e2 := e1') (h2 := hCore) hSame1 hRef hLen with
+            ⟨s2, h2a, rA, hCoreA, hExt12, hcrRA, hRef2, hLen2⟩
+          rcases crR_ans_inv hcrRA with ⟨vRef, hrAEq, hCrRef⟩
+          subst hrAEq
+          cases vRef with
+          | VRef r' =>
+              have hrEq : r = r' := by simpa [cr] using hCrRef
+              subst r'
+              have hSame2' : same s2 e2 e2' (emptyEnv (var := Core.Val)) := by
+                exact same_monotone (s := s) (s' := s2) hExt12 hSame2
+              rcases ih2 (s := s2) (e2 := e2') (h2 := h2a) hSame2' hRef2 hLen2 with
+                ⟨s3, h2b, rB, hCoreB, hExt23, hcrRB, hRef3, hLen3⟩
+              rcases crR_ans_inv hcrRB with ⟨v', hrBEq, hCrV⟩
+              subst hrBEq
+              refine ⟨s3, Core.updateAt h2b r v', .Ans .VUnit, Core.Eval.EvalWrite
+                (s1 := s) (h1 := hCore) (e1 := e1')
+                (s2 := s2) (h2 := h2a) (e2 := e2')
+                (r := r) (s3 := s3) (h3 := h2b) (v := v')
+                hCoreA hCoreB,
+                extends_trans hExt12 hExt23, ?_, ?_, ?_⟩
+              · simp [crR, cr]
+              · exact refOk_write (s := s3) (h1 := h3) (h2 := h2b) (v1 := v) (v2 := v') (l := r)
+                  hRef3 hCrV hLen3
+              · simpa [source_updateAt_length, core_updateAt_length] using hLen3
+          | VFunc l =>
+              simp [cr] at hCrRef
+          | VUnit =>
+              simp [cr] at hCrRef
+          | VPair x y =>
+              simp [cr] at hCrRef
+          | VInl v =>
+              simp [cr] at hCrRef
+          | VInr v =>
+              simp [cr] at hCrRef
+          | VBase b =>
+              simp [cr] at hCrRef
+      | _ =>
+          simp [same] at hSame
+  | EvalWriteEx1 h1 e1 h2 e2 v hEval ih =>
+      intro s eCore hCore hSame hRef hLen
+      cases eCore with
+      | Write e1' e2' =>
+          simp [same] at hSame
+          rcases hSame with ⟨hSame1, _⟩
+          rcases ih (s := s) (e2 := e1') (h2 := hCore) hSame1 hRef hLen with
+            ⟨s2, h2a, rA, hCoreA, hExt, hcrRA, hRef2, hLen2⟩
+          rcases crR_ex_inv hcrRA with ⟨v', hrEq, hCr⟩
+          subst hrEq
+          refine ⟨s2, h2a, .Ex v', Core.Eval.EvalWriteEx1
+            (s1 := s) (h1 := hCore) (e1 := e1')
+            (s2 := s2) (h2 := h2a) (e2 := e2') (v := v') hCoreA,
+            hExt, ?_, hRef2, hLen2⟩
+          simpa [crR] using hCr
+      | _ =>
+          simp [same] at hSame
+  | EvalWriteEx2 h1 e1 h2 e2 r h3 v hEval1 hEval2 ih1 ih2 =>
+      intro s eCore hCore hSame hRef hLen
+      cases eCore with
+      | Write e1' e2' =>
+          simp [same] at hSame
+          rcases hSame with ⟨hSame1, hSame2⟩
+          rcases ih1 (s := s) (e2 := e1') (h2 := hCore) hSame1 hRef hLen with
+            ⟨s2, h2a, rA, hCoreA, hExt12, hcrRA, hRef2, hLen2⟩
+          rcases crR_ans_inv hcrRA with ⟨vRef, hrAEq, hCrRef⟩
+          subst hrAEq
+          cases vRef with
+          | VRef r' =>
+              have hrEq : r = r' := by simpa [cr] using hCrRef
+              subst r'
+              have hSame2' : same s2 e2 e2' (emptyEnv (var := Core.Val)) := by
+                exact same_monotone (s := s) (s' := s2) hExt12 hSame2
+              rcases ih2 (s := s2) (e2 := e2') (h2 := h2a) hSame2' hRef2 hLen2 with
+                ⟨s3, h2b, rB, hCoreB, hExt23, hcrRB, hRef3, hLen3⟩
+              rcases crR_ex_inv hcrRB with ⟨v', hrBEq, hCr⟩
+              subst hrBEq
+              refine ⟨s3, h2b, .Ex v', Core.Eval.EvalWriteEx2
+                (s1 := s) (h1 := hCore) (e1 := e1')
+                (s2 := s2) (h2 := h2a) (e2 := e2')
+                (r := r) (s3 := s3) (h3 := h2b) (v := v')
+                hCoreA hCoreB,
+                extends_trans hExt12 hExt23, ?_, hRef3, hLen3⟩
+              simpa [crR] using hCr
+          | VFunc l =>
+              simp [cr] at hCrRef
+          | VUnit =>
+              simp [cr] at hCrRef
+          | VPair x y =>
+              simp [cr] at hCrRef
+          | VInl v =>
+              simp [cr] at hCrRef
+          | VInr v =>
+              simp [cr] at hCrRef
+          | VBase b =>
+              simp [cr] at hCrRef
+      | _ =>
+          simp [same] at hSame
+  | EvalThrow h1 e1 h2 v hEval ih =>
+      intro s eCore hCore hSame hRef hLen
+      cases eCore with
+      | EThrow e1' =>
+          simp [same] at hSame
+          rcases ih (s := s) (e2 := e1') (h2 := hCore) hSame hRef hLen with
+            ⟨s2, h2a, rA, hCoreA, hExt, hcrRA, hRef2, hLen2⟩
+          rcases crR_ans_inv hcrRA with ⟨v', hrEq, hCr⟩
+          subst hrEq
+          refine ⟨s2, h2a, .Ex v', Core.Eval.EvalThrow
+            (s1 := s) (h1 := hCore) (e1 := e1')
+            (s2 := s2) (h2 := h2a) (v := v') hCoreA,
+            hExt, ?_, hRef2, hLen2⟩
+          simpa [crR] using hCr
+      | _ =>
+          simp [same] at hSame
+  | EvalThrowEx h1 e1 h2 v hEval ih =>
+      intro s eCore hCore hSame hRef hLen
+      cases eCore with
+      | EThrow e1' =>
+          simp [same] at hSame
+          rcases ih (s := s) (e2 := e1') (h2 := hCore) hSame hRef hLen with
+            ⟨s2, h2a, rA, hCoreA, hExt, hcrRA, hRef2, hLen2⟩
+          rcases crR_ex_inv hcrRA with ⟨v', hrEq, hCr⟩
+          subst hrEq
+          refine ⟨s2, h2a, .Ex v', Core.Eval.EvalThrowEx
+            (s1 := s) (h1 := hCore) (e1 := e1')
+            (s2 := s2) (h2 := h2a) (v := v') hCoreA,
+            hExt, ?_, hRef2, hLen2⟩
+          simpa [crR] using hCr
+      | _ =>
+          simp [same] at hSame
+  | EvalCatch h1 e1 h2 v e2 hEval ih =>
+      intro s eCore hCore hSame hRef hLen
+      cases eCore with
+      | ECatch e1' e2' =>
+          simp [same] at hSame
+          rcases hSame with ⟨hSame1, _⟩
+          rcases ih (s := s) (e2 := e1') (h2 := hCore) hSame1 hRef hLen with
+            ⟨s2, h2a, rA, hCoreA, hExt, hcrRA, hRef2, hLen2⟩
+          rcases crR_ans_inv hcrRA with ⟨v', hrEq, hCr⟩
+          subst hrEq
+          refine ⟨s2, h2a, .Ans v', Core.Eval.EvalCatch
+            (s1 := s) (h1 := hCore) (e1 := e1')
+            (s2 := s2) (h2 := h2a) (v := v') (e2 := e2') hCoreA,
+            hExt, ?_, hRef2, hLen2⟩
+          simpa [crR] using hCr
+      | _ =>
+          simp [same] at hSame
+  | EvalCatchEx h1 e1 h2 v e2 h3 r hEval1 hEval2 ih1 ih2 =>
+      intro s eCore hCore hSame hRef hLen
+      cases eCore with
+      | ECatch e1' e2' =>
+          simp [same] at hSame
+          rcases hSame with ⟨hSame1, hSame2⟩
+          rcases ih1 (s := s) (e2 := e1') (h2 := hCore) hSame1 hRef hLen with
+            ⟨s2, h2a, rA, hCoreA, hExt12, hcrRA, hRef2, hLen2⟩
+          rcases crR_ex_inv hcrRA with ⟨v', hrAEq, hCrV⟩
+          subst hrAEq
+          have hSame2' : same s2 e2 (e2' v') (extend1 (emptyEnv (var := Core.Val)) v') := by
+            exact same_monotone (s := s) (s' := s2) hExt12 (hSame2 v')
+          have hSub : same s2 (Source.subst e2 v) (e2' v') (emptyEnv (var := Core.Val)) := by
+            exact same_subst (s := s2) (e1 := e2) (e2 := e2' v')
+              (env := emptyEnv (var := Core.Val)) (v1 := v) (v2 := v') hSame2' hCrV
+          rcases ih2 (s := s2) (e2 := e2' v') (h2 := h2a) hSub hRef2 hLen2 with
+            ⟨s3, h2b, rB, hCoreB, hExt23, hcrRB, hRef3, hLen3⟩
+          refine ⟨s3, h2b, rB, Core.Eval.EvalCatchEx
+            (s1 := s) (h1 := hCore) (e1 := e1')
+            (s2 := s2) (h2 := h2a) (v := v') (e2 := e2')
+            (s3 := s3) (h3 := h2b) (r := rB)
+            hCoreA hCoreB,
+            extends_trans hExt12 hExt23, hcrRB, hRef3, hLen3⟩
+      | _ =>
+          simp [same] at hSame
+  | EvalConst h b =>
+      intro s eCore hCore hSame hRef hLen
+      cases eCore with
+      | Const b' =>
+          simp [same] at hSame
+          refine ⟨s, hCore, .Ans (.VBase b'), Core.Eval.EvalConst (s := s) (h := hCore) (b := b'),
+            extends_refl s, ?_, hRef, hLen⟩
+          simpa [crR, cr, hSame]
+      | _ =>
+          simp [same] at hSame
+  | EvalEqT e1 e2 h1 h2 b h3 hEval1 hEval2 ih1 ih2 =>
+      intro s eCore hCore hSame hRef hLen
+      cases eCore with
+      | Eq e1' e2' =>
+          simp [same] at hSame
+          rcases hSame with ⟨hSame1, hSame2⟩
+          rcases ih1 (s := s) (e2 := e1') (h2 := hCore) hSame1 hRef hLen with
+            ⟨s2, h2a, rA, hCoreA, hExt12, hcrRA, hRef2, hLen2⟩
+          rcases crR_ans_inv hcrRA with ⟨v1', hrAEq, hCr1⟩
+          subst hrAEq
+          cases v1' with
+          | VBase b1 =>
+              have hb1 : b = b1 := by simpa [cr] using hCr1
+              subst b1
+              have hSame2' : same s2 e2 e2' (emptyEnv (var := Core.Val)) := by
+                exact same_monotone (s := s) (s' := s2) hExt12 hSame2
+              rcases ih2 (s := s2) (e2 := e2') (h2 := h2a) hSame2' hRef2 hLen2 with
+                ⟨s3, h2b, rB, hCoreB, hExt23, hcrRB, hRef3, hLen3⟩
+              rcases crR_ans_inv hcrRB with ⟨v2', hrBEq, hCr2⟩
+              subst hrBEq
+              cases v2' with
+              | VBase b2 =>
+                  have hb2 : b = b2 := by simpa [cr] using hCr2
+                  subst b2
+                  refine ⟨s3, h2b, .Ans (.VInr .VUnit), Core.Eval.EvalEqT
+                    (s1 := s) (h1 := hCore) (e1 := e1')
+                    (s2 := s2) (h2 := h2a) (e2 := e2')
+                    (b := b) (s3 := s3) (h3 := h2b)
+                    hCoreA hCoreB,
+                    extends_trans hExt12 hExt23, ?_, hRef3, hLen3⟩
+                  simp [crR, cr]
+              | VFunc l =>
+                  simp [cr] at hCr2
+              | VUnit =>
+                  simp [cr] at hCr2
+              | VPair x y =>
+                  simp [cr] at hCr2
+              | VInl v =>
+                  simp [cr] at hCr2
+              | VInr v =>
+                  simp [cr] at hCr2
+              | VRef l =>
+                  simp [cr] at hCr2
+          | VFunc l =>
+              simp [cr] at hCr1
+          | VUnit =>
+              simp [cr] at hCr1
+          | VPair x y =>
+              simp [cr] at hCr1
+          | VInl v =>
+              simp [cr] at hCr1
+          | VInr v =>
+              simp [cr] at hCr1
+          | VRef l =>
+              simp [cr] at hCr1
+      | _ =>
+          simp [same] at hSame
+  | EvalEqF e1 e2 h1 h2 b1 h3 b2 hEval1 hEval2 hNe ih1 ih2 =>
+      intro s eCore hCore hSame hRef hLen
+      cases eCore with
+      | Eq e1' e2' =>
+          simp [same] at hSame
+          rcases hSame with ⟨hSame1, hSame2⟩
+          rcases ih1 (s := s) (e2 := e1') (h2 := hCore) hSame1 hRef hLen with
+            ⟨s2, h2a, rA, hCoreA, hExt12, hcrRA, hRef2, hLen2⟩
+          rcases crR_ans_inv hcrRA with ⟨v1', hrAEq, hCr1⟩
+          subst hrAEq
+          cases v1' with
+          | VBase b1' =>
+              have hb1' : b1 = b1' := by simpa [cr] using hCr1
+              subst b1'
+              have hSame2' : same s2 e2 e2' (emptyEnv (var := Core.Val)) := by
+                exact same_monotone (s := s) (s' := s2) hExt12 hSame2
+              rcases ih2 (s := s2) (e2 := e2') (h2 := h2a) hSame2' hRef2 hLen2 with
+                ⟨s3, h2b, rB, hCoreB, hExt23, hcrRB, hRef3, hLen3⟩
+              rcases crR_ans_inv hcrRB with ⟨v2', hrBEq, hCr2⟩
+              subst hrBEq
+              cases v2' with
+              | VBase b2' =>
+                  have hb2' : b2 = b2' := by simpa [cr] using hCr2
+                  subst b2'
+                  refine ⟨s3, h2b, .Ans (.VInl .VUnit), Core.Eval.EvalEqF
+                    (s1 := s) (h1 := hCore) (e1 := e1')
+                    (s2 := s2) (h2 := h2a) (e2 := e2')
+                    (b1 := b1) (s3 := s3) (h3 := h2b) (b2 := b2)
+                    hCoreA hCoreB hNe,
+                    extends_trans hExt12 hExt23, ?_, hRef3, hLen3⟩
+                  simp [crR, cr]
+              | VFunc l =>
+                  simp [cr] at hCr2
+              | VUnit =>
+                  simp [cr] at hCr2
+              | VPair x y =>
+                  simp [cr] at hCr2
+              | VInl v =>
+                  simp [cr] at hCr2
+              | VInr v =>
+                  simp [cr] at hCr2
+              | VRef l =>
+                  simp [cr] at hCr2
+          | VFunc l =>
+              simp [cr] at hCr1
+          | VUnit =>
+              simp [cr] at hCr1
+          | VPair x y =>
+              simp [cr] at hCr1
+          | VInl v =>
+              simp [cr] at hCr1
+          | VInr v =>
+              simp [cr] at hCr1
+          | VRef l =>
+              simp [cr] at hCr1
+      | _ =>
+          simp [same] at hSame
+  | EvalEqEx1 h1 e1 h2 e2 v hEval ih =>
+      intro s eCore hCore hSame hRef hLen
+      cases eCore with
+      | Eq e1' e2' =>
+          simp [same] at hSame
+          rcases hSame with ⟨hSame1, _⟩
+          rcases ih (s := s) (e2 := e1') (h2 := hCore) hSame1 hRef hLen with
+            ⟨s2, h2a, rA, hCoreA, hExt, hcrRA, hRef2, hLen2⟩
+          rcases crR_ex_inv hcrRA with ⟨v', hrEq, hCr⟩
+          subst hrEq
+          refine ⟨s2, h2a, .Ex v', Core.Eval.EvalEqEx1
+            (s1 := s) (h1 := hCore) (e1 := e1')
+            (s2 := s2) (h2 := h2a) (e2 := e2') (v := v') hCoreA,
+            hExt, ?_, hRef2, hLen2⟩
+          simpa [crR] using hCr
+      | _ =>
+          simp [same] at hSame
+  | EvalEqEx2 h1 e1 h2 e2 b h3 v hEval1 hEval2 ih1 ih2 =>
+      intro s eCore hCore hSame hRef hLen
+      cases eCore with
+      | Eq e1' e2' =>
+          simp [same] at hSame
+          rcases hSame with ⟨hSame1, hSame2⟩
+          rcases ih1 (s := s) (e2 := e1') (h2 := hCore) hSame1 hRef hLen with
+            ⟨s2, h2a, rA, hCoreA, hExt12, hcrRA, hRef2, hLen2⟩
+          rcases crR_ans_inv hcrRA with ⟨v1', hrAEq, hCr1⟩
+          subst hrAEq
+          cases v1' with
+          | VBase b' =>
+              have hb' : b = b' := by simpa [cr] using hCr1
+              subst b'
+              have hSame2' : same s2 e2 e2' (emptyEnv (var := Core.Val)) := by
+                exact same_monotone (s := s) (s' := s2) hExt12 hSame2
+              rcases ih2 (s := s2) (e2 := e2') (h2 := h2a) hSame2' hRef2 hLen2 with
+                ⟨s3, h2b, rB, hCoreB, hExt23, hcrRB, hRef3, hLen3⟩
+              rcases crR_ex_inv hcrRB with ⟨v', hrBEq, hCr⟩
+              subst hrBEq
+              refine ⟨s3, h2b, .Ex v', Core.Eval.EvalEqEx2
+                (s1 := s) (h1 := hCore) (e1 := e1')
+                (s2 := s2) (h2 := h2a) (e2 := e2')
+                (b := b) (s3 := s3) (h3 := h2b) (v := v')
+                hCoreA hCoreB,
+                extends_trans hExt12 hExt23, ?_, hRef3, hLen3⟩
+              simpa [crR] using hCr
+          | VFunc l =>
+              simp [cr] at hCr1
+          | VUnit =>
+              simp [cr] at hCr1
+          | VPair x y =>
+              simp [cr] at hCr1
+          | VInl v =>
+              simp [cr] at hCr1
+          | VInr v =>
+              simp [cr] at hCr1
+          | VRef l =>
+              simp [cr] at hCr1
+      | _ =>
+          simp [same] at hSame
+  | EvalValue h v =>
+      intro s eCore hCore hSame hRef hLen
+      cases eCore with
+      | Var v' =>
+          simp [same] at hSame
+          refine ⟨s, hCore, .Ans v', Core.Eval.EvalVar (s := s) (h := hCore) (v := v'),
+            extends_refl s, ?_, hRef, hLen⟩
+          simpa [crR] using hSame
+      | _ =>
+          simp [same] at hSame
 
 inductive Comp : Source.Val → Core.Val → Prop where
   | CompFunc : ∀ l v,
@@ -909,17 +2185,26 @@ theorem crR_to_compR {s : Core.Closures} :
   | .Ex v1, .Ex v2, h =>
       CompR.CompEx v1 v2 (cr_to_comp h)
 
-/--
-Bridge theorem placeholder from source semantics to core semantics.
-This isolates the front-end gap without changing downstream compiler proofs.
--/
-axiom Phoasify_correct_cr :
+theorem Phoasify_correct_cr :
   ∀ (e : Source.ExpClosed) (hOut : Source.Heap) (r : Source.Result),
     Source.Eval [] e hOut r →
     Source.isSource e →
     ∃ (s : Core.Closures) (hCore : Core.Heap) (rCore : Core.Result),
       Core.Eval [] [] (Phoasify e Core.Val) s hCore rCore ∧
-      crR s r rCore
+      crR s r rCore := by
+  intro e hOut r hEval hSrc
+  have hSame :
+      same ([] : Core.Closures) e (Phoasify e Core.Val) (emptyEnv (var := Core.Val)) := by
+    simpa [Phoasify] using
+      (phoasify_same (e := e) (env := emptyEnv (var := Core.Val)) hSrc)
+  have hRef0 : ∀ rf, refOk ([] : Core.Closures) ([] : Source.Heap) ([] : Core.Heap) rf := by
+    intro rf
+    exact refOk_nil rf
+  rcases phoasify_follow (h1 := []) (e1 := e) (h1' := hOut) (r := r) hEval
+    (s := []) (e2 := Phoasify e Core.Val) (h2 := [])
+    hSame hRef0 rfl with
+    ⟨s, hCore, rCore, hCoreEval, _hExt, hcrR, _hRef, _hLen⟩
+  exact ⟨s, hCore, rCore, hCoreEval, hcrR⟩
 
 theorem Phoasify_correct :
   ∀ (e : Source.ExpClosed) (hOut : Source.Heap) (r : Source.Result),
