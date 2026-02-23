@@ -167,10 +167,146 @@ theorem cpsExp_wf :
         (by intro p hp; exact hp) (hMap _ hIn)
   | EqApp hEqf hEqx ihf ihx =>
       intro k1 k2 ke1 ke2 G' hMap hk hke
-      sorry
+      simp [cpsExp]
+      apply ihf
+      · intro p hp
+        exact hMap p hp
+      · intro G'' f1 f2 hSub hFIn
+        apply ihx
+          (k1 := fun x1 =>
+            CPS.Exp.Bind (CPS.Primop.Abs (fun _ r => k1 r)) (fun kf1 =>
+              CPS.Exp.Bind (CPS.Primop.Abs (fun _ r => ke1 r)) (fun keF1 =>
+                CPS.Exp.Bind (CPS.Primop.Pair kf1 keF1) (fun p1 =>
+                  CPS.Exp.Bind (CPS.Primop.Pair x1 p1) (fun p =>
+                    CPS.Exp.Call f1 p)))))
+          (k2 := fun x2 =>
+            CPS.Exp.Bind (CPS.Primop.Abs (fun _ r => k2 r)) (fun kf2 =>
+              CPS.Exp.Bind (CPS.Primop.Abs (fun _ r => ke2 r)) (fun keF2 =>
+                CPS.Exp.Bind (CPS.Primop.Pair kf2 keF2) (fun p2 =>
+                  CPS.Exp.Bind (CPS.Primop.Pair x2 p2) (fun p =>
+                    CPS.Exp.Call f2 p)))))
+          (ke1 := ke1) (ke2 := ke2)
+          (G' := G'')
+        · intro p hp
+          exact hSub p (hMap p hp)
+        · intro G''' x1 x2 hSub' hInX
+          apply CPS.ExpEquiv.EqBind
+          · apply CPS.PrimopEquiv.EqAbs
+            intro F1 F2 r1 r2
+            exact hk
+              (G'' := (F1, F2) :: (r1, r2) :: G''')
+              (x1 := r1) (x2 := r2)
+              (by
+                intro p hp
+                exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (hSub' p (hSub p hp))))
+              (by simp)
+          · intro kf1 kf2
+            apply CPS.ExpEquiv.EqBind
+            · apply CPS.PrimopEquiv.EqAbs
+              intro F1 F2 r1 r2
+              exact hke
+                (G'' := (F1, F2) :: (r1, r2) :: (kf1, kf2) :: G''')
+                (x1 := r1) (x2 := r2)
+                (by
+                  intro p hp
+                  exact List.mem_cons_of_mem _
+                    (List.mem_cons_of_mem _
+                      (List.mem_cons_of_mem _ (hSub' p (hSub p hp))))
+                )
+                (by simp)
+            · intro keF1 keF2
+              apply CPS.ExpEquiv.EqBind
+              · exact CPS.PrimopEquiv.EqPair
+                  ((keF1, keF2) :: (kf1, kf2) :: G''')
+                  kf1 keF1 kf2 keF2
+                  (by simp)
+                  (by simp)
+              · intro p1 p2
+                apply CPS.ExpEquiv.EqBind
+                · exact CPS.PrimopEquiv.EqPair
+                    ((p1, p2) :: (keF1, keF2) :: (kf1, kf2) :: G''')
+                    x1 p1 x2 p2
+                    (by simp [hInX])
+                    (by simp)
+                · intro pL pR
+                  exact CPS.ExpEquiv.EqApp
+                    ((pL, pR) :: (p1, p2) :: (keF1, keF2) :: (kf1, kf2) :: G''')
+                    f1 pL f2 pR
+                    (by
+                      exact List.mem_cons_of_mem _
+                        (List.mem_cons_of_mem _
+                          (List.mem_cons_of_mem _
+                            (List.mem_cons_of_mem _
+                              (hSub' _ hFIn))))
+                    )
+                    (by simp)
+        · intro G''' y1 y2 hSub' hIn'
+          exact hke
+            (G'' := G''')
+            (x1 := y1) (x2 := y2)
+            (by
+              intro p hp
+              exact hSub' p (hSub p hp))
+            hIn'
+      · intro G'' y1 y2 hSub hIn
+        exact hke
+          (G'' := G'')
+          (x1 := y1) (x2 := y2)
+          hSub
+          hIn
   | EqAbs hEq ih =>
+      rename_i G0 f1 f2
       intro k1 k2 ke1 ke2 G' hMap hk hke
-      sorry
+      simp [cpsExp]
+      apply CPS.ExpEquiv.EqBind
+      · apply CPS.PrimopEquiv.EqAbs
+        intro F1 F2 p1 p2
+        simp [cpsFunc']
+        apply CPS.ExpEquiv.EqBind
+        · exact CPS.PrimopEquiv.EqFst _ p1 p2 (by simp)
+        · intro x1 x2
+          apply CPS.ExpEquiv.EqBind
+          · exact CPS.PrimopEquiv.EqSnd _ p1 p2 (by simp)
+          · intro p1' p2'
+            apply CPS.ExpEquiv.EqBind
+            · exact CPS.PrimopEquiv.EqFst _ p1' p2' (by simp)
+            · intro kf1 kf2
+              apply CPS.ExpEquiv.EqBind
+              · exact CPS.PrimopEquiv.EqSnd _ p1' p2' (by simp)
+              · intro keF1 keF2
+                exact ih F1 F2 x1 x2
+                  (k1 := fun r => CPS.Exp.Call kf1 r)
+                  (k2 := fun r => CPS.Exp.Call kf2 r)
+                  (ke1 := fun r => CPS.Exp.Call keF1 r)
+                  (ke2 := fun r => CPS.Exp.Call keF2 r)
+                  (G' := (keF1, keF2) :: (kf1, kf2) :: (p1', p2') ::
+                    (x1, x2) :: (F1, F2) :: (p1, p2) :: G')
+                  (by
+                    intro p hp
+                    simp at hp
+                    rcases hp with hX | hF | hTail
+                    · simpa [hX]
+                    · simpa [hF]
+                    · exact by
+                        simp [hMap p hTail])
+                  (by
+                    intro G'' y1 y2 hSub hIn
+                    exact CPS.ExpEquiv.EqApp G'' kf1 y1 kf2 y2
+                      (hSub _ (by simp))
+                      hIn)
+                  (by
+                    intro G'' y1 y2 hSub hIn
+                    exact CPS.ExpEquiv.EqApp G'' keF1 y1 keF2 y2
+                      (hSub _ (by simp))
+                      hIn)
+      · intro v1 v2
+        exact hk
+          (G'' := (v1, v2) :: G')
+          (x1 := v1) (x2 := v2)
+          (by
+            intro p hp
+            exact List.mem_cons_of_mem _ hp)
+          (by simp)
   | EqLet hEq1 hEq2 ih1 ih2 =>
       intro k1 k2 ke1 ke2 G' hMap hk hke
       simp [cpsExp]

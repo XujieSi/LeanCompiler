@@ -115,6 +115,9 @@ theorem compile_correct_aux
       ∀ (e : Core.ExpClosed) (s : Core.Closures) (h1 : Core.Heap) (r1 : Core.Result),
         Core.Eval [] [] (e Core.Val) s h1 r1 →
           Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) (coreToClosedResult r1))
+    (ccCps_wf :
+      ∀ (e : Core.ExpClosed),
+        Closed.ProgWf (CcProg (CpsExp e)))
     (flatten_correct :
       ∀ (P : Closed.ProgClosed) (r : Closed.Result),
         Closed.EvalPr [] (P Closed.Val) r →
@@ -137,7 +140,7 @@ theorem compile_correct_aux
     cpsCc_correct e s h1 r1 hEval
   have hCse :
       Closed.EvalPr [] (CseProg (CcProg (CpsExp e)) Closed.Val) (coreToClosedResult r1) := by
-    exact CseProg_correct (Pr := CcProg (CpsExp e)) (r := coreToClosedResult r1) hCc
+    exact CseProg_correct (Pr := CcProg (CpsExp e)) (r := coreToClosedResult r1) (ccCps_wf e) hCc
   have hFlatClosed :
       Flat.evalPr (FlattenProg (CseProg (CcProg (CpsExp e))))
         (toFlatResult (coreToClosedResult r1)) := by
@@ -159,6 +162,9 @@ theorem compile_correct_aux_of_flatten_wf
       ∀ (e : Core.ExpClosed) (s : Core.Closures) (h1 : Core.Heap) (r1 : Core.Result),
         Core.Eval [] [] (e Core.Val) s h1 r1 →
           Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) (coreToClosedResult r1))
+    (ccCps_wf :
+      ∀ (e : Core.ExpClosed),
+        Closed.ProgWf (CcProg (CpsExp e)))
     (cseCcCps_wf :
       ∀ (e : Core.ExpClosed),
         Closed.ProgWf (CseProg (CcProg (CpsExp e))))
@@ -180,7 +186,7 @@ theorem compile_correct_aux_of_flatten_wf
     cpsCc_correct e s h1 r1 hEval
   have hCse :
       Closed.EvalPr [] (CseProg (CcProg (CpsExp e)) Closed.Val) (coreToClosedResult r1) := by
-    exact CseProg_correct (Pr := CcProg (CpsExp e)) (r := coreToClosedResult r1) hCc
+    exact CseProg_correct (Pr := CcProg (CpsExp e)) (r := coreToClosedResult r1) (ccCps_wf e) hCc
   have hFlatClosed :
       Flat.evalPr (FlattenProg (CseProg (CcProg (CpsExp e))))
         (toFlatResult (coreToClosedResult r1)) := by
@@ -225,6 +231,7 @@ theorem compile_correct_aux_of_cc_wf
   intro hEval
   exact compile_correct_aux_of_flatten_wf
     cpsCc_correct
+    ccCps_wf
     (fun e => CseProg_wf (Pr := CcProg (CpsExp e)) (ccCps_wf e))
     regAlloc_correct
     codegen_correct
@@ -308,6 +315,9 @@ theorem Compile_correct_of_regAlloc_assumptions
       ∀ (e : Core.ExpClosed) (s : Core.Closures) (h1 : Core.Heap) (r1 : Core.Result),
         Core.Eval [] [] (e Core.Val) s h1 r1 →
           Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) (coreToClosedResult r1))
+    (ccCps_wf :
+      ∀ (e : Core.ExpClosed),
+        Closed.ProgWf (CcProg (CpsExp e)))
     (flatten_correct :
       ∀ (P : Closed.ProgClosed) (r : Closed.Result),
         Closed.EvalPr [] (P Closed.Val) r →
@@ -327,7 +337,7 @@ theorem Compile_correct_of_regAlloc_assumptions
       ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
         Asm.evalPr (Compile nRegs e) = (h2, r2) ∧ CompR h2 r1 r2 := by
   intro hEval
-  exact compile_correct_aux cpsCc_correct flatten_correct
+  exact compile_correct_aux cpsCc_correct ccCps_wf flatten_correct
     (regAlloc_correct_of_compileFlat_assumptions compileFlat_regAlloc_assumptions)
     codegen_correct nRegs e s h1 r1 hEval
 
@@ -336,6 +346,9 @@ theorem Compile_correct
       ∀ (e : Core.ExpClosed) (s : Core.Closures) (h1 : Core.Heap) (r1 : Core.Result),
         Core.Eval [] [] (e Core.Val) s h1 r1 →
           Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) (coreToClosedResult r1))
+    (ccCps_wf :
+      ∀ (e : Core.ExpClosed),
+        Closed.ProgWf (CcProg (CpsExp e)))
     (flatten_correct :
       ∀ (P : Closed.ProgClosed) (r : Closed.Result),
         Closed.EvalPr [] (P Closed.Val) r →
@@ -354,13 +367,16 @@ theorem Compile_correct
         ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
           Asm.evalPr (Compile nRegs e) = (h2, r2) ∧ CompR h2 r1 r2 := by
   intro hEval
-  exact compile_correct_aux cpsCc_correct flatten_correct regAlloc_correct codegen_correct nRegs e s h1 r1 hEval
+  exact compile_correct_aux cpsCc_correct ccCps_wf flatten_correct regAlloc_correct codegen_correct nRegs e s h1 r1 hEval
 
 theorem Compile_correct_of_flatten_wf
     (cpsCc_correct :
       ∀ (e : Core.ExpClosed) (s : Core.Closures) (h1 : Core.Heap) (r1 : Core.Result),
         Core.Eval [] [] (e Core.Val) s h1 r1 →
           Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) (coreToClosedResult r1))
+    (ccCps_wf :
+      ∀ (e : Core.ExpClosed),
+        Closed.ProgWf (CcProg (CpsExp e)))
     (cseCcCps_wf :
       ∀ (e : Core.ExpClosed),
         Closed.ProgWf (CseProg (CcProg (CpsExp e))))
@@ -379,7 +395,7 @@ theorem Compile_correct_of_flatten_wf
           Asm.evalPr (Compile nRegs e) = (h2, r2) ∧ CompR h2 r1 r2 := by
   intro hEval
   exact compile_correct_aux_of_flatten_wf
-    cpsCc_correct cseCcCps_wf regAlloc_correct codegen_correct
+    cpsCc_correct ccCps_wf cseCcCps_wf regAlloc_correct codegen_correct
     nRegs e s h1 r1 hEval
 
 theorem Compile_correct_of_cc_wf
