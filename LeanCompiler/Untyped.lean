@@ -7,6 +7,7 @@ import LeanCompiler.Untyped.CPSify
 import LeanCompiler.Untyped.CPSifyCorrect
 import LeanCompiler.Untyped.Closed
 import LeanCompiler.Untyped.CC
+import LeanCompiler.Untyped.CCCorrect
 import LeanCompiler.Untyped.CSE
 import LeanCompiler.Untyped.Flat
 import LeanCompiler.Untyped.Flatten

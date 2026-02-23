@@ -4,6 +4,7 @@ import LeanCompiler.Untyped.PHOASify
 import LeanCompiler.Untyped.CPSify
 import LeanCompiler.Untyped.CPSifyCorrect
 import LeanCompiler.Untyped.CC
+import LeanCompiler.Untyped.CCCorrect
 import LeanCompiler.Untyped.CSE
 import LeanCompiler.Untyped.Flatten
 import LeanCompiler.Untyped.RegAlloc
@@ -18,6 +19,7 @@ open LeanCompiler.Untyped.PHOASify
 open LeanCompiler.Untyped.CPSify
 open LeanCompiler.Untyped.CPSifyCorrect
 open LeanCompiler.Untyped.CC
+open LeanCompiler.Untyped.CCCorrect
 open LeanCompiler.Untyped.CSE
 open LeanCompiler.Untyped.Flatten
 open LeanCompiler.Untyped.RegAlloc
@@ -201,14 +203,7 @@ def coreToFlatResult : Core.Result → Flat.Result
 
 theorem cpsCc_correct_of_cpsify_spec
     (hCpsify : CPSifyCorrect.CpsExpCorrectSpec)
-    (hCpsToClosed :
-      ∀ (e : Core.ExpClosed)
-        (sCore : Core.Closures) (hCore : Core.Heap) (rCore : Core.Result)
-        (sCps : CPS.Closures) (hCps : CPS.Heap) (rCps : CPS.Result),
-        CPSifyCorrect.CompR sCore sCps rCore rCps →
-        CPSifyCorrect.CompH sCore sCps hCore hCps →
-        CPS.Eval sCps hCps (CpsExp e CPS.Val) rCps →
-          Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) (coreToClosedResult rCore)) :
+    (hCpsToClosed : CCCorrect.CpsToClosedBridgeSpec coreToClosedResult) :
     ∀ (e : Core.ExpClosed) (sCore : Core.Closures) (hCore : Core.Heap) (rCore : Core.Result),
       Core.Eval [] [] (e Core.Val) sCore hCore rCore →
         Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) (coreToClosedResult rCore) := by
@@ -477,14 +472,7 @@ theorem Compile_correct
 
 theorem Compile_correct_of_cpsify_spec
     (hCpsify : CPSifyCorrect.CpsExpCorrectSpec)
-    (hCpsToClosed :
-      ∀ (e : Core.ExpClosed)
-        (sCore : Core.Closures) (hCore : Core.Heap) (rCore : Core.Result)
-        (sCps : CPS.Closures) (hCps : CPS.Heap) (rCps : CPS.Result),
-        CPSifyCorrect.CompR sCore sCps rCore rCps →
-        CPSifyCorrect.CompH sCore sCps hCore hCps →
-        CPS.Eval sCps hCps (CpsExp e CPS.Val) rCps →
-          Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) (coreToClosedResult rCore))
+    (hCpsToClosed : CCCorrect.CpsToClosedBridgeSpec coreToClosedResult)
     (ccCps_wf :
       ∀ (e : Core.ExpClosed),
         Closed.ProgWf (CcProg (CpsExp e)))
@@ -547,14 +535,7 @@ theorem CompileSource_correct
 
 theorem CompileSource_correct_of_cpsify_spec
     (hCpsify : CPSifyCorrect.CpsExpCorrectSpec)
-    (hCpsToClosed :
-      ∀ (e : Core.ExpClosed)
-        (sCore : Core.Closures) (hCore : Core.Heap) (rCore : Core.Result)
-        (sCps : CPS.Closures) (hCps : CPS.Heap) (rCps : CPS.Result),
-        CPSifyCorrect.CompR sCore sCps rCore rCps →
-        CPSifyCorrect.CompH sCore sCps hCore hCps →
-        CPS.Eval sCps hCps (CpsExp e CPS.Val) rCps →
-          Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) (coreToClosedResult rCore))
+    (hCpsToClosed : CCCorrect.CpsToClosedBridgeSpec coreToClosedResult)
     (ccCps_wf :
       ∀ (e : Core.ExpClosed),
         Closed.ProgWf (CcProg (CpsExp e)))
