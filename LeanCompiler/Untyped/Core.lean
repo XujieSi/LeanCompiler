@@ -270,6 +270,9 @@ inductive ExpEquiv {var1 var2 : Type} : Ctxt var1 var2 → Exp var1 → Exp var2
       ExpEquiv G e1' e2' →
       ExpEquiv G (.Eq e1 e1') (.Eq e2 e2')
 
+def ExpWf (E : ExpClosed) : Prop :=
+  ∀ var1 var2, ExpEquiv ([] : Ctxt var1 var2) (E var1) (E var2)
+
 class ExpParametricity : Prop where
   closed :
     ∀ (E : ExpClosed) (var1 var2 : Type),
