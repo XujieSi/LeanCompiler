@@ -481,6 +481,47 @@ theorem CcProgFull_correct_nil : CcProgFullCorrectNilSpec := by
   sorry
 
 /--
+Weak Coq-aligned closure-conversion correctness shape:
+`CcProg` preserves CPS evaluation from `nil/nil`, up to `CompRLoose`.
+-/
+def CcProgCorrectNilLooseSpec : Prop :=
+  ∀ (E : CPS.ExpClosed) (rCps : CPS.Result),
+    CPS.Eval [] [] (E CPS.Val) rCps →
+      ∃ (rClosed : Closed.Result),
+        Closed.EvalPr [] (CcProg E Closed.Val) rClosed ∧
+        CompRLoose rCps rClosed
+
+/--
+Weak Coq-aligned correctness shape for full closure conversion (`CC.Full.CcProgFull`).
+-/
+def CcProgFullCorrectNilLooseSpec : Prop :=
+  ∀ (E : CPS.ExpClosed) (hWf : CC.Full.wfE 0 (E Nat)) (rCps : CPS.Result),
+    CPS.Eval [] [] (E CPS.Val) rCps →
+      ∃ (rClosed : Closed.Result),
+        Closed.EvalPr [] (CC.Full.CcProgFull E hWf Closed.Val) rClosed ∧
+        CompRLoose rCps rClosed
+
+theorem ccProgCorrectNilLoose_of_strict
+    (hCc : CcProgCorrectNilSpec) :
+    CcProgCorrectNilLooseSpec := by
+  intro E rCps hEval
+  rcases hCc E rCps hEval with ⟨rClosed, hEvalClosed, hCompClosed⟩
+  exact ⟨rClosed, hEvalClosed, compRLoose_of_compR hCompClosed⟩
+
+theorem ccProgFullCorrectNilLoose_of_strict
+    (hCc : CcProgFullCorrectNilSpec) :
+    CcProgFullCorrectNilLooseSpec := by
+  intro E hWf rCps hEval
+  rcases hCc E hWf rCps hEval with ⟨rClosed, hEvalClosed, hCompClosed⟩
+  exact ⟨rClosed, hEvalClosed, compRLoose_of_compR hCompClosed⟩
+
+theorem CcProg_correct_nil_loose : CcProgCorrectNilLooseSpec := by
+  exact ccProgCorrectNilLoose_of_strict CcProg_correct_nil
+
+theorem CcProgFull_correct_nil_loose : CcProgFullCorrectNilLooseSpec := by
+  exact ccProgFullCorrectNilLoose_of_strict CcProgFull_correct_nil
+
+/--
 Concrete counterexample showing `CcProgCorrectNilSpec` is not derivable from the
 current `CcProg` definition in `CC.lean` (which maps `Abs` to `Unit`).
 -/
@@ -657,6 +698,29 @@ def CpsToClosedFullNilBridgeSpec (toClosed : Core.Result → Closed.Result) : Pr
     CPS.Eval [] [] (CpsExp e CPS.Val) rCps →
       Closed.EvalPr [] (CC.Full.CcProgFull (CpsExp e) hWf Closed.Val) (toClosed rCore)
 
+/--
+Loose bridge obligation between CPSify and closure conversion in the `nil/nil` setting.
+-/
+def CpsToClosedNilBridgeLooseSpec : Prop :=
+  ∀ (e : Core.ExpClosed) (rCore : Core.Result) (rCps : CPS.Result),
+    CPSifyCorrect.CompRW rCore rCps →
+    CPS.Eval [] [] (CpsExp e CPS.Val) rCps →
+      ∃ (rClosed : Closed.Result),
+        Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) rClosed ∧
+        CompRLoose rCps rClosed
+
+/--
+Loose full-CC bridge obligation for `CC.Full.CcProgFull` in the `nil/nil` setting.
+-/
+def CpsToClosedFullNilBridgeLooseSpec : Prop :=
+  ∀ (e : Core.ExpClosed) (hWf : CC.Full.wfE 0 (CpsExp e Nat))
+    (rCore : Core.Result) (rCps : CPS.Result),
+    CPSifyCorrect.CompRW rCore rCps →
+    CPS.Eval [] [] (CpsExp e CPS.Val) rCps →
+      ∃ (rClosed : Closed.Result),
+        Closed.EvalPr [] (CC.Full.CcProgFull (CpsExp e) hWf Closed.Val) rClosed ∧
+        CompRLoose rCps rClosed
+
 theorem cpsToClosedNilBridge_of_specs
     (toClosed : Core.Result → Closed.Result)
     (hCc : CcProgCorrectNilSpec)
@@ -676,5 +740,17 @@ theorem cpsToClosedFullNilBridge_of_specs
   rcases hCc (CpsExp e) hWf rCps hEval with ⟨rClosed, hEvalClosed, hCompClosed⟩
   have hEq : rClosed = toClosed rCore := hMatch rCore rCps rClosed hComp hCompClosed
   simpa [hEq] using hEvalClosed
+
+theorem cpsToClosedNilBridgeLoose_of_specs
+    (hCc : CcProgCorrectNilLooseSpec) :
+    CpsToClosedNilBridgeLooseSpec := by
+  intro e rCore rCps _hComp hEval
+  exact hCc (CpsExp e) rCps hEval
+
+theorem cpsToClosedFullNilBridgeLoose_of_specs
+    (hCc : CcProgFullCorrectNilLooseSpec) :
+    CpsToClosedFullNilBridgeLooseSpec := by
+  intro e hWf rCore rCps _hComp hEval
+  exact hCc (CpsExp e) hWf rCps hEval
 
 end LeanCompiler.Untyped.CCCorrect
