@@ -374,6 +374,15 @@ noncomputable def ccProg {var : Type} (e : CPS.Exp Nat) : Closed.Prog var :=
 noncomputable def CcProgFull (E : CPS.ExpClosed) (_hWf : wfE 0 (E Nat)) : Closed.ProgClosed :=
   fun var => ccProg (var := var) (E Nat)
 
+/--
+Coq-aligned bridge theorem (`CC.v` theorem `WfE`): closed CPS parametric
+well-formedness implies first-order well-formedness at `Nat`.
+-/
+theorem WfE (E : CPS.ExpClosed) :
+    CPS.ExpWf E →
+    wfE 0 (E Nat) := by
+  sorry
+
 end Full
 
 mutual
