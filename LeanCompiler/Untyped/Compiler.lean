@@ -1256,6 +1256,12 @@ theorem Compile_correct_of_core_wf
     cpsCc_correct core_wf regAlloc_correct codegen_correct
     nRegs e s h1 r1 hEval
 
+theorem coreWf_of_parametricity
+    [Core.ExpParametricity] :
+    ∀ (e : Core.ExpClosed), Core.ExpWf e := by
+  intro e var1 var2
+  exact Core.expEquivClosed e var1 var2
+
 theorem Compile_correct_of_core_parametricity
     [Core.ExpParametricity]
     (cpsCc_correct :
@@ -1276,11 +1282,8 @@ theorem Compile_correct_of_core_parametricity
         ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
           Asm.evalPr (Compile nRegs e) = (h2, r2) ∧ CompR h2 r1 r2 := by
   intro hEval
-  have hCoreWf : ∀ (e : Core.ExpClosed), Core.ExpWf e := by
-    intro e var1 var2
-    exact Core.expEquivClosed e var1 var2
   exact Compile_correct_of_core_wf
-    cpsCc_correct hCoreWf regAlloc_correct codegen_correct
+    cpsCc_correct coreWf_of_parametricity regAlloc_correct codegen_correct
     nRegs e s h1 r1 hEval
 
 theorem CompileSource_correct_of_core_parametricity
@@ -1353,6 +1356,77 @@ theorem CompileSource_correct_of_core_parametricity_of_ported_nil_placeholders
   intro hEval hSource
   exact CompileSource_correct_of_core_parametricity
     cpsCc_correct_of_ported_nil_placeholders
+    regAlloc_correct
+    codegen_correct
+    nRegs e hOut r1 hEval hSource
+
+theorem CompileFull_correct_of_core_parametricity_of_ported_nil_placeholders
+    [Core.ExpParametricity]
+    (ccFull_wf :
+      ∀ (e : Core.ExpClosed),
+        Closed.ProgWf
+          (CC.Full.CcProgFull (CpsExp e) ((ccFull_wf_of_core_wf coreWf_of_parametricity) e)))
+    (flatten_correct :
+      ∀ (P : Closed.ProgClosed) (r : Closed.Result),
+        Closed.EvalPr [] (P Closed.Val) r →
+          Flat.evalPr (FlattenProg P) (toFlatResult r))
+    (regAlloc_correct :
+      ∀ (e : Core.ExpClosed) (r : Core.Result),
+        Flat.evalPr (compileFlatFull e ((ccFull_wf_of_core_wf coreWf_of_parametricity) e)) (coreToFlatResult r) →
+          Flat.evalPr (allocProg (compileFlatFull e ((ccFull_wf_of_core_wf coreWf_of_parametricity) e)))
+            (coreToFlatResult r))
+    (codegen_correct :
+      ∀ (nRegs : Nat) (pr : Flat.Prog) (r1 : Core.Result),
+        Flat.evalPr pr (coreToFlatResult r1) →
+          ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
+            Asm.evalPr (genProg nRegs pr) = (h2, r2) ∧ CompR h2 r1 r2)
+    (nRegs : Nat) (e : Core.ExpClosed) (s : Core.Closures) (h1 : Core.Heap) (r1 : Core.Result) :
+    Core.Eval [] [] (e Core.Val) s h1 r1 →
+      ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
+        Asm.evalPr (CompileFull nRegs e ((ccFull_wf_of_core_wf coreWf_of_parametricity) e)) = (h2, r2) ∧
+        CompR h2 r1 r2 := by
+  intro hEval
+  exact CompileFull_correct_of_ported_nil_placeholders_of_core_wf
+    coreWf_of_parametricity
+    ccFull_wf
+    flatten_correct
+    regAlloc_correct
+    codegen_correct
+    nRegs e s h1 r1 hEval
+
+theorem CompileSourceFull_correct_of_core_parametricity_of_ported_nil_placeholders
+    [Core.ExpParametricity]
+    (ccFull_wf :
+      ∀ (e : Core.ExpClosed),
+        Closed.ProgWf
+          (CC.Full.CcProgFull (CpsExp e) ((ccFull_wf_of_core_wf coreWf_of_parametricity) e)))
+    (flatten_correct :
+      ∀ (P : Closed.ProgClosed) (r : Closed.Result),
+        Closed.EvalPr [] (P Closed.Val) r →
+          Flat.evalPr (FlattenProg P) (toFlatResult r))
+    (regAlloc_correct :
+      ∀ (e : Core.ExpClosed) (r : Core.Result),
+        Flat.evalPr (compileFlatFull e ((ccFull_wf_of_core_wf coreWf_of_parametricity) e)) (coreToFlatResult r) →
+          Flat.evalPr (allocProg (compileFlatFull e ((ccFull_wf_of_core_wf coreWf_of_parametricity) e)))
+            (coreToFlatResult r))
+    (codegen_correct :
+      ∀ (nRegs : Nat) (pr : Flat.Prog) (r1 : Core.Result),
+        Flat.evalPr pr (coreToFlatResult r1) →
+          ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
+            Asm.evalPr (genProg nRegs pr) = (h2, r2) ∧ CompR h2 r1 r2)
+    (nRegs : Nat) (e : Source.ExpClosed) (hOut : Source.Heap) (r1 : Source.Result) :
+    Source.Eval [] e hOut r1 →
+    Source.isSource e →
+      ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
+        Asm.evalPr
+          (CompileSourceFull nRegs e ((ccFull_wf_of_core_wf coreWf_of_parametricity) (Phoasify e))) =
+          (h2, r2) ∧
+        CompRS h2 r1 r2 := by
+  intro hEval hSource
+  exact CompileSourceFull_correct_of_ported_nil_placeholders_of_core_wf
+    coreWf_of_parametricity
+    ccFull_wf
+    flatten_correct
     regAlloc_correct
     codegen_correct
     nRegs e hOut r1 hEval hSource
