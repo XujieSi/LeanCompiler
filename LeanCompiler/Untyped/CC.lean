@@ -119,6 +119,61 @@ def envProd : Fvs → Nat
   | false :: ue => envProd ue
 
 /--
+Lookup helper in a filtered environment (`eenv` analogue).
+Returns the variable at source index `x` if that index is marked `true`.
+-/
+def oneE? {var : Type} (x : Nat) : Fvs → List var → Option var
+  | [], _eE => none
+  | b :: ue, eE =>
+      let G := ue.length
+      if x = G then
+        if b then eE.head? else none
+      else
+        oneE? x ue (if b then eE.drop 1 else eE)
+
+/--
+List-based analogue of Coq's `unmerge1`: project the left mask payload from a
+payload encoded with `mergeFvs`.
+-/
+def unmerge1 {var : Type} : Fvs → Fvs → List var → List var
+  | [], _ue2, _eE => []
+  | _ue1, [], _eE => []
+  | b1 :: ue1, b2 :: ue2, eE =>
+      if b1 || b2 then
+        match eE with
+        | [] => []
+        | x :: eE' =>
+            if b1 then
+              x :: unmerge1 ue1 ue2 eE'
+            else
+              unmerge1 ue1 ue2 eE'
+      else
+        unmerge1 ue1 ue2 eE
+
+/--
+List-based analogue of Coq's `unmerge2`: project the right mask payload from a
+payload encoded with `mergeFvs`.
+-/
+def unmerge2 {var : Type} : Fvs → Fvs → List var → List var
+  | [], _ue2, _eE => []
+  | _ue1, [], _eE => []
+  | b1 :: ue1, b2 :: ue2, eE =>
+      if b1 || b2 then
+        match eE with
+        | [] => []
+        | x :: eE' =>
+            if b2 then
+              x :: unmerge2 ue1 ue2 eE'
+            else
+              unmerge2 ue1 ue2 eE'
+      else
+        unmerge2 ue1 ue2 eE
+
+/-- List-based analogue of Coq's `push'`/`push`: extend with a new binder. -/
+def pushEnv {var : Type} (x : var) (b : Bool) (eE : List var) : List var :=
+  if b then x :: eE else eE
+
+/--
 Build an environment tuple value from currently in-scope variables and a usage mask.
 This is the list-based Lean analogue of Coq's `makeEnv`.
 -/
