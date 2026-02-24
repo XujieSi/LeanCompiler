@@ -50,6 +50,70 @@ inductive CompR : Closed.Result → Flat.Result → Prop where
       Comp v1 v2 →
       CompR (.Ex v1) (.Ex v2)
 
+/--
+Coq-style weak Closed→Flat relation:
+continuations and refs are related to any Flat value.
+-/
+inductive CompLoose : Closed.Val → Flat.Val → Prop where
+  | CompCont : ∀ l v,
+      CompLoose (.VCont l) v
+  | CompUnit :
+      CompLoose .VUnit .VUnit
+  | CompPair : ∀ x y x' y',
+      CompLoose x x' →
+      CompLoose y y' →
+      CompLoose (.VPair x y) (.VPair x' y')
+  | CompInl : ∀ v1 v2,
+      CompLoose v1 v2 →
+      CompLoose (.VInl v1) (.VInl v2)
+  | CompInr : ∀ v1 v2,
+      CompLoose v1 v2 →
+      CompLoose (.VInr v1) (.VInr v2)
+  | CompRef : ∀ l v,
+      CompLoose (.VRef l) v
+  | CompBase : ∀ b,
+      CompLoose (.VBase b) (.VBase b)
+
+inductive CompRLoose : Closed.Result → Flat.Result → Prop where
+  | CompAns : ∀ v1 v2,
+      CompLoose v1 v2 →
+      CompRLoose (.Ans v1) (.Ans v2)
+  | CompEx : ∀ v1 v2,
+      CompLoose v1 v2 →
+      CompRLoose (.Ex v1) (.Ex v2)
+
+theorem compLoose_of_comp :
+    ∀ {v1 : Closed.Val} {v2 : Flat.Val},
+      Comp v1 v2 →
+      CompLoose v1 v2 := by
+  intro v1 v2 hComp
+  induction hComp with
+  | CompCont l =>
+      exact CompLoose.CompCont l (.VProc l)
+  | CompUnit =>
+      exact CompLoose.CompUnit
+  | CompPair _ _ _ _ h1 h2 ih1 ih2 =>
+      exact CompLoose.CompPair _ _ _ _ ih1 ih2
+  | CompInl _ _ h ih =>
+      exact CompLoose.CompInl _ _ ih
+  | CompInr _ _ h ih =>
+      exact CompLoose.CompInr _ _ ih
+  | CompRef l =>
+      exact CompLoose.CompRef l (.VRef l)
+  | CompBase b =>
+      exact CompLoose.CompBase b
+
+theorem compRLoose_of_compR :
+    ∀ {r1 : Closed.Result} {r2 : Flat.Result},
+      CompR r1 r2 →
+      CompRLoose r1 r2 := by
+  intro r1 r2 hComp
+  cases hComp with
+  | CompAns _ _ h =>
+      exact CompRLoose.CompAns _ _ (compLoose_of_comp h)
+  | CompEx _ _ h =>
+      exact CompRLoose.CompEx _ _ (compLoose_of_comp h)
+
 def toFlatVal : Closed.Val → Flat.Val
   | .VCont l => .VProc l
   | .VUnit => .VUnit
@@ -82,6 +146,25 @@ theorem comp_toFlatVal :
   | VBase b =>
       exact Comp.CompBase b
 
+theorem compLoose_toFlatVal :
+    ∀ v, CompLoose v (toFlatVal v) := by
+  intro v
+  induction v with
+  | VCont l =>
+      exact CompLoose.CompCont l (toFlatVal (.VCont l))
+  | VUnit =>
+      exact CompLoose.CompUnit
+  | VPair x y ihx ihy =>
+      simpa [toFlatVal] using CompLoose.CompPair x y (toFlatVal x) (toFlatVal y) ihx ihy
+  | VInl v ih =>
+      simpa [toFlatVal] using CompLoose.CompInl v (toFlatVal v) ih
+  | VInr v ih =>
+      simpa [toFlatVal] using CompLoose.CompInr v (toFlatVal v) ih
+  | VRef l =>
+      exact CompLoose.CompRef l (toFlatVal (.VRef l))
+  | VBase b =>
+      exact CompLoose.CompBase b
+
 theorem comp_toFlatVal_eq :
     ∀ {v : Closed.Val} {v2 : Flat.Val},
       Comp v v2 →
@@ -111,6 +194,15 @@ theorem compR_toFlatResult :
       exact CompR.CompAns v (toFlatVal v) (comp_toFlatVal v)
   | Ex v =>
       exact CompR.CompEx v (toFlatVal v) (comp_toFlatVal v)
+
+theorem compRLoose_toFlatResult :
+    ∀ r, CompRLoose r (toFlatResult r) := by
+  intro r
+  cases r with
+  | Ans v =>
+      exact CompRLoose.CompAns v (toFlatVal v) (compLoose_toFlatVal v)
+  | Ex v =>
+      exact CompRLoose.CompEx v (toFlatVal v) (compLoose_toFlatVal v)
 
 theorem compR_toFlatResult_eq :
     ∀ {r1 : Closed.Result} {r2 : Flat.Result},

@@ -278,6 +278,93 @@ theorem codegen_correct_of_ported_placeholder :
     ⟨h2, r2, hAsm, hCompR⟩
   exact ⟨h2, r2, hAsm, compR_of_codegenCompR (h := h2) hCompR⟩
 
+theorem compW_ccLoose_flattenLoose_codegen_to_comp
+    (h : Asm.Heap nRegs) :
+    ∀ {vCore : Core.Val} {vCps : CPS.Val} {vClosed : Closed.Val} {vFlat : Flat.Val} {w : Nat},
+      CPSifyCorrect.CompW vCore vCps →
+      CCCorrect.CompLoose vCps vClosed →
+      Flatten.CompLoose vClosed vFlat →
+      CodegenCorrect.Comp h vFlat w →
+      Comp h vCore w := by
+  intro vCore vCps vClosed vFlat w hCompWCps hCompCc hCompFlat hCompCodegen
+  induction hCompWCps generalizing vClosed vFlat w with
+  | CompFunc l =>
+      exact Comp.CompFunc l w
+  | CompUnit =>
+      cases hCompCc with
+      | CompUnit =>
+          cases hCompFlat with
+          | CompUnit =>
+              cases hCompCodegen with
+              | CompUnit =>
+                  exact Comp.CompUnit w
+  | CompPair v1 v2 w1 w2 h1 h2 ih1 ih2 =>
+      cases hCompCc with
+      | CompPair _ _ _ _ hCc1 hCc2 =>
+          cases hCompFlat with
+          | CompPair _ _ _ _ hFl1 hFl2 =>
+              cases hCompCodegen with
+              | CompPair _ _ _ hCg1 hCg2 =>
+                  exact Comp.CompPair v1 v2 w (ih1 hCc1 hFl1 hCg1) (ih2 hCc2 hFl2 hCg2)
+  | CompInl v w' hSub ih =>
+      cases hCompCc with
+      | CompInl _ _ hCcSub =>
+          cases hCompFlat with
+          | CompInl _ _ hFlSub =>
+              cases hCompCodegen with
+              | CompInl _ _ hTagCg hCgSub =>
+                  exact Comp.CompInl v w hTagCg (ih hCcSub hFlSub hCgSub)
+  | CompInr v w' hSub ih =>
+      cases hCompCc with
+      | CompInr _ _ hCcSub =>
+          cases hCompFlat with
+          | CompInr _ _ hFlSub =>
+              cases hCompCodegen with
+              | CompInr _ _ hTagCg hCgSub =>
+                  exact Comp.CompInr v w hTagCg (ih hCcSub hFlSub hCgSub)
+  | CompRef l =>
+      exact Comp.CompRef l w
+  | CompBase b =>
+      cases hCompCc with
+      | CompBase =>
+          cases hCompFlat with
+          | CompBase =>
+              cases hCompCodegen with
+              | CompBase =>
+                  exact Comp.CompBase b
+
+theorem compRW_ccRLoose_flattenRLoose_codegenR_to_compR
+    (h : Asm.Heap nRegs) :
+    ∀ {rCore : Core.Result} {rCps : CPS.Result} {rClosed : Closed.Result}
+      {rFlat : Flat.Result} {rAsm : Asm.Result},
+      CPSifyCorrect.CompRW rCore rCps →
+      CCCorrect.CompRLoose rCps rClosed →
+      Flatten.CompRLoose rClosed rFlat →
+      CodegenCorrect.CompR h rFlat rAsm →
+      CompR h rCore rAsm := by
+  intro rCore rCps rClosed rFlat rAsm hCompRW hCompCc hCompFlat hCompCodegen
+  cases hCompRW with
+  | CompAns vCore vCps hCompWCps =>
+      cases hCompCc with
+      | CompAns _ vClosed hCompCcV =>
+          cases hCompFlat with
+          | CompAns _ vFlat hCompFlatV =>
+              cases hCompCodegen with
+              | CompAns _ w hCompCodegenV =>
+                  exact CompR.CompAns vCore w
+                    (compW_ccLoose_flattenLoose_codegen_to_comp
+                      (h := h) hCompWCps hCompCcV hCompFlatV hCompCodegenV)
+  | CompEx vCore vCps hCompWCps =>
+      cases hCompCc with
+      | CompEx _ vClosed hCompCcV =>
+          cases hCompFlat with
+          | CompEx _ vFlat hCompFlatV =>
+              cases hCompCodegen with
+              | CompEx _ w hCompCodegenV =>
+                  exact CompR.CompEx vCore w
+                    (compW_ccLoose_flattenLoose_codegen_to_comp
+                      (h := h) hCompWCps hCompCcV hCompFlatV hCompCodegenV)
+
 theorem compW_comp_to_coreToClosedVal
     {vCore : Core.Val} {vCps : CPS.Val} {vClosed : Closed.Val} :
     CPSifyCorrect.CompW vCore vCps →
