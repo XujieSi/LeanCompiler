@@ -35,6 +35,126 @@ decreasing_by
 def CcProg (E : CPS.ExpClosed) : Closed.ProgClosed :=
   fun var => .EBody (ccExp (E var))
 
+namespace Full
+
+/-
+Coq-aligned well-formedness predicates over first-orderized CPS terms (`var = Nat`).
+These mirror `wfE` / `wfP` from `examples/Untyped/CC.v`.
+-/
+mutual
+  def wfE : Nat → CPS.Exp Nat → Prop
+    | G, .EHalt x => x < G
+    | G, .Call x1 x2 => x1 < G ∧ x2 < G
+    | G, .Bind p e => wfP G p ∧ wfE (G + 1) (e G)
+    | G, .ECase x e1 e2 => x < G ∧ wfE (G + 1) (e1 G) ∧ wfE (G + 1) (e2 G)
+    | G, .EUncaught x => x < G
+
+  def wfP : Nat → CPS.Primop Nat → Prop
+    | G, .Abs e => wfE (G + 2) (e (G + 1) G)
+    | _G, .Unit => True
+    | G, .Pair x1 x2 => x1 < G ∧ x2 < G
+    | G, .EFst x => x < G
+    | G, .ESnd x => x < G
+    | G, .EInl x => x < G
+    | G, .EInr x => x < G
+    | G, .New x => x < G
+    | G, .Read x => x < G
+    | G, .Write x1 x2 => x1 < G ∧ x2 < G
+    | _G, .Const _ => True
+    | G, .Eq x1 x2 => x1 < G ∧ x2 < G
+end
+
+abbrev Fvs := List Bool
+
+/-- `none` in Coq: no variable is marked as used. -/
+def noneFvs : Nat → Fvs
+  | 0 => []
+  | G + 1 => false :: noneFvs G
+
+/-- `one` in Coq: mark exactly variable `x` (if in range) in a `G`-sized context. -/
+def oneFvs (x : Nat) : Nat → Fvs
+  | 0 => []
+  | G + 1 => decide (x = G) :: oneFvs x G
+
+/-- Pointwise boolean-or (`merge` in Coq) over same-length usage vectors. -/
+def mergeFvs : Fvs → Fvs → Fvs
+  | [], _ => []
+  | _, [] => []
+  | b1 :: t1, b2 :: t2 => (b1 || b2) :: mergeFvs t1 t2
+
+/-
+Coq-aligned free-variable usage analysis (`usedP` / `usedE`) on first-orderized CPS terms.
+Heads correspond to the newest in-scope variable, matching the original encoding.
+-/
+mutual
+  def usedP : Nat → CPS.Primop Nat → Fvs
+    | G, .Abs e => (usedE (G + 2) (e (G + 1) G)).drop 2
+    | G, .Unit => noneFvs G
+    | G, .Pair x1 x2 => mergeFvs (oneFvs x1 G) (oneFvs x2 G)
+    | G, .EFst x => oneFvs x G
+    | G, .ESnd x => oneFvs x G
+    | G, .EInl x => oneFvs x G
+    | G, .EInr x => oneFvs x G
+    | G, .New x => oneFvs x G
+    | G, .Read x => oneFvs x G
+    | G, .Write x1 x2 => mergeFvs (oneFvs x1 G) (oneFvs x2 G)
+    | G, .Const _ => noneFvs G
+    | G, .Eq x1 x2 => mergeFvs (oneFvs x1 G) (oneFvs x2 G)
+
+  def usedE : Nat → CPS.Exp Nat → Fvs
+    | G, .EHalt x => oneFvs x G
+    | G, .EUncaught x => oneFvs x G
+    | G, .Call f x => mergeFvs (oneFvs f G) (oneFvs x G)
+    | G, .Bind p e => mergeFvs (usedP G p) ((usedE (G + 1) (e G)).drop 1)
+    | G, .ECase x e1 e2 =>
+        mergeFvs
+          (oneFvs x G)
+          (mergeFvs ((usedE (G + 1) (e1 G)).drop 1) ((usedE (G + 1) (e2 G)).drop 1))
+end
+
+/-- Number of `true` bits in a free-variable usage vector. -/
+def envProd : Fvs → Nat
+  | [] => 0
+  | true :: ue => envProd ue + 1
+  | false :: ue => envProd ue
+
+/--
+Build an environment tuple value from currently in-scope variables and a usage mask.
+This is the list-based Lean analogue of Coq's `makeEnv`.
+-/
+def makeEnv {var : Type} : Fvs → List var → (var → Closed.Exp var) → Closed.Exp var
+  | [], _eE, k =>
+      Closed.Exp.Bind Closed.Primop.Unit (fun p => k p)
+  | true :: ue, x :: eE, k =>
+      makeEnv ue eE (fun p' => Closed.Exp.Bind (Closed.Primop.Pair x p') (fun p => k p))
+  | false :: ue, _x :: eE, k =>
+      makeEnv ue eE k
+  | _ :: ue, [], k =>
+      makeEnv ue [] k
+
+/--
+Deconstruct an environment tuple according to the usage mask.
+This is the list-based Lean analogue of Coq's `supplyEnv`.
+-/
+def supplyEnv {var : Type} : Fvs → var → (List var → Closed.Exp var) → Closed.Exp var
+  | [], _p, k =>
+      k []
+  | true :: ue, p, k =>
+      Closed.Exp.Bind (Closed.Primop.EFst p) (fun x =>
+        Closed.Exp.Bind (Closed.Primop.ESnd p) (fun p' =>
+          supplyEnv ue p' (fun eE => k (x :: eE))))
+  | false :: ue, p, k =>
+      supplyEnv ue p k
+
+/--
+Bridge placeholder while porting Coq's full closure-conversion algorithm.
+The full `ccPrimop/ccExp` port will replace this alias.
+-/
+def CcProgFull (E : CPS.ExpClosed) (_hWf : wfE 0 (E Nat)) : Closed.ProgClosed :=
+  CC.CcProg E
+
+end Full
+
 mutual
   theorem ccPrimop_wf :
       ∀ {var1 var2 : Type}
