@@ -44,6 +44,10 @@ noncomputable def CompileFull (nRegs : Nat) (e : Core.ExpClosed) (hWf : CC.Full.
 def CompileSource (nRegs : Nat) (e : Source.ExpClosed) : Asm.Prog nRegs :=
   Compile nRegs (Phoasify e)
 
+noncomputable def CompileSourceFull (nRegs : Nat) (e : Source.ExpClosed)
+    (hWf : CC.Full.wfE 0 (CpsExp (Phoasify e) Nat)) : Asm.Prog nRegs :=
+  CompileFull nRegs (Phoasify e) hWf
+
 section Correctness
 
 variable {nRegs : Nat}
@@ -1101,6 +1105,49 @@ theorem CompileSource_correct_of_ported_nil_placeholders
     cpsCc_correct_of_ported_nil_placeholders
     ccCps_wf flatten_correct regAlloc_correct codegen_correct
     nRegs e hOut r1 hEval hSource
+
+theorem CompileSourceFull_correct_of_ported_nil_placeholders_of_core_wf
+    (core_wf : ∀ (e : Core.ExpClosed), Core.ExpWf e)
+    (ccFull_wf :
+      ∀ (e : Core.ExpClosed),
+        Closed.ProgWf (CC.Full.CcProgFull (CpsExp e) ((ccFull_wf_of_core_wf core_wf) e)))
+    (flatten_correct :
+      ∀ (P : Closed.ProgClosed) (r : Closed.Result),
+        Closed.EvalPr [] (P Closed.Val) r →
+          Flat.evalPr (FlattenProg P) (toFlatResult r))
+    (regAlloc_correct :
+      ∀ (e : Core.ExpClosed) (r : Core.Result),
+        Flat.evalPr (compileFlatFull e ((ccFull_wf_of_core_wf core_wf) e)) (coreToFlatResult r) →
+          Flat.evalPr (allocProg (compileFlatFull e ((ccFull_wf_of_core_wf core_wf) e))) (coreToFlatResult r))
+    (codegen_correct :
+      ∀ (nRegs : Nat) (pr : Flat.Prog) (r1 : Core.Result),
+        Flat.evalPr pr (coreToFlatResult r1) →
+          ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
+            Asm.evalPr (genProg nRegs pr) = (h2, r2) ∧ CompR h2 r1 r2)
+    (nRegs : Nat) (e : Source.ExpClosed) (hOut : Source.Heap) (rSrc : Source.Result) :
+    Source.Eval [] e hOut rSrc →
+    Source.isSource e →
+      ∃ (h2 : Asm.Heap nRegs) (rAsm : Asm.Result),
+        Asm.evalPr (CompileSourceFull nRegs e ((ccFull_wf_of_core_wf core_wf) (Phoasify e))) = (h2, rAsm) ∧
+        CompRS h2 rSrc rAsm := by
+  intro hEval hSource
+  rcases Phoasify_correct e hOut rSrc hEval hSource with
+    ⟨sCore, hCore, rCore, hCoreEval, hCompSrcCore⟩
+  rcases
+      (CompileFull_correct_of_ported_nil_placeholders_of_core_wf
+        (core_wf := core_wf)
+        (ccFull_wf := ccFull_wf)
+        (flatten_correct := flatten_correct)
+        (regAlloc_correct := regAlloc_correct)
+        (codegen_correct := codegen_correct)
+        (nRegs := nRegs)
+        (e := Phoasify e)
+        (s := sCore) (h1 := hCore) (r1 := rCore)
+        hCoreEval) with
+    ⟨h2, rAsm, hAsm, hCompCoreAsm⟩
+  refine ⟨h2, rAsm, ?_, ?_⟩
+  · simpa [CompileSourceFull] using hAsm
+  · exact compR_trans (h := h2) hCompSrcCore hCompCoreAsm
 
 theorem Compile_correct_of_flatten_wf
     (cpsCc_correct :

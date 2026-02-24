@@ -378,10 +378,151 @@ noncomputable def CcProgFull (E : CPS.ExpClosed) (_hWf : wfE 0 (E Nat)) : Closed
 Coq-aligned bridge theorem (`CC.v` theorem `WfE`): closed CPS parametric
 well-formedness implies first-order well-formedness at `Nat`.
 -/
+private theorem bound_cons
+    {Γ : List (Nat × Nat)} {a b : Nat}
+    (hBound : ∀ x1 x2, (x1, x2) ∈ Γ → x2 < Γ.length)
+    (hB : b < Γ.length + 1) :
+    ∀ x1 x2, (x1, x2) ∈ ((a, b) :: Γ) → x2 < ((a, b) :: Γ).length := by
+  intro x1 x2 hIn
+  simp at hIn
+  rcases hIn with hEq | hTail
+  · rcases hEq with ⟨rfl, rfl⟩
+    simpa using hB
+  · have hLt : x2 < Γ.length := hBound x1 x2 hTail
+    exact Nat.lt_trans hLt (Nat.lt_succ_self Γ.length)
+
+mutual
+  private theorem wfP_of_equiv :
+      ∀ {Γ : List (Nat × Nat)} {p1 p2 : CPS.Primop Nat},
+        CPS.PrimopEquiv Γ p1 p2 →
+        (∀ x1 x2, (x1, x2) ∈ Γ → x2 < Γ.length) →
+        wfP Γ.length p2 := by
+    intro Γ p1 p2 hEq hBound
+    cases hEq with
+    | EqAbs Γ f1 f2 hAbs =>
+        have hEqBody :
+            CPS.ExpEquiv
+              ((Γ.length + 1, Γ.length + 1) :: (Γ.length, Γ.length) :: Γ)
+              (f1 (Γ.length + 1) Γ.length)
+              (f2 (Γ.length + 1) Γ.length) :=
+          hAbs (Γ.length + 1) (Γ.length + 1) Γ.length Γ.length
+        have hBound1 :
+            ∀ x1 x2, (x1, x2) ∈ ((Γ.length, Γ.length) :: Γ) →
+              x2 < ((Γ.length, Γ.length) :: Γ).length :=
+          bound_cons (Γ := Γ) (a := Γ.length) (b := Γ.length)
+            hBound (Nat.lt_succ_self Γ.length)
+        have hBound2 :
+            ∀ x1 x2, (x1, x2) ∈ ((Γ.length + 1, Γ.length + 1) :: (Γ.length, Γ.length) :: Γ) →
+              x2 < ((Γ.length + 1, Γ.length + 1) :: (Γ.length, Γ.length) :: Γ).length := by
+          apply bound_cons (Γ := (Γ.length, Γ.length) :: Γ) (a := Γ.length + 1) (b := Γ.length + 1)
+          · exact hBound1
+          · simpa using Nat.lt_succ_self (Γ.length + 1)
+        simpa using wfE_of_equiv (Γ := (Γ.length + 1, Γ.length + 1) :: (Γ.length, Γ.length) :: Γ)
+          (e1 := f1 (Γ.length + 1) Γ.length)
+          (e2 := f2 (Γ.length + 1) Γ.length)
+          hEqBody hBound2
+    | EqUnit Γ =>
+        trivial
+    | EqPair Γ x y x' y' hx hy =>
+        exact ⟨hBound _ _ hx, hBound _ _ hy⟩
+    | EqFst Γ v v' hv =>
+        exact hBound _ _ hv
+    | EqSnd Γ v v' hv =>
+        exact hBound _ _ hv
+    | EqInl Γ v v' hv =>
+        exact hBound _ _ hv
+    | EqInr Γ v v' hv =>
+        exact hBound _ _ hv
+    | EqNew Γ v1 v2 hv =>
+        exact hBound _ _ hv
+    | EqRead Γ v1 v2 hv =>
+        exact hBound _ _ hv
+    | EqWrite Γ v1 v1' v2 v2' hv hv' =>
+        exact ⟨hBound _ _ hv, hBound _ _ hv'⟩
+    | EqConst Γ b =>
+        trivial
+    | EqEq Γ v1 v1' v2 v2' hv hv' =>
+        exact ⟨hBound _ _ hv, hBound _ _ hv'⟩
+
+  private theorem wfE_of_equiv :
+      ∀ {Γ : List (Nat × Nat)} {e1 e2 : CPS.Exp Nat},
+        CPS.ExpEquiv Γ e1 e2 →
+        (∀ x1 x2, (x1, x2) ∈ Γ → x2 < Γ.length) →
+        wfE Γ.length e2 := by
+    intro Γ e1 e2 hEq hBound
+    cases hEq with
+    | EqHalt Γ v v' hIn =>
+        exact hBound _ _ hIn
+    | EqUncaught Γ v v' hIn =>
+        exact hBound _ _ hIn
+    | EqApp Γ f1 x1 f2 x2 hF hX =>
+        exact ⟨hBound _ _ hF, hBound _ _ hX⟩
+    | EqBind Γ p1 p2 e1 e2 hEqP hEqE =>
+        have hBound1 :
+            ∀ x1 x2, (x1, x2) ∈ ((Γ.length, Γ.length) :: Γ) →
+              x2 < ((Γ.length, Γ.length) :: Γ).length :=
+          bound_cons (Γ := Γ) (a := Γ.length) (b := Γ.length)
+            hBound (Nat.lt_succ_self Γ.length)
+        have hEqBody :
+            CPS.ExpEquiv
+              ((Γ.length, Γ.length) :: Γ)
+              (e1 Γ.length)
+              (e2 Γ.length) :=
+          hEqE Γ.length Γ.length
+        exact ⟨
+          wfP_of_equiv (Γ := Γ) (p1 := p1) (p2 := p2) hEqP hBound,
+          by
+            simpa using wfE_of_equiv
+              (Γ := (Γ.length, Γ.length) :: Γ)
+              (e1 := e1 Γ.length)
+              (e2 := e2 Γ.length)
+              hEqBody hBound1
+        ⟩
+    | EqCase Γ v v' e1 e1' e2 e2' hV hEqL hEqR =>
+        have hBound1 :
+            ∀ x1 x2, (x1, x2) ∈ ((Γ.length, Γ.length) :: Γ) →
+              x2 < ((Γ.length, Γ.length) :: Γ).length :=
+          bound_cons (Γ := Γ) (a := Γ.length) (b := Γ.length)
+            hBound (Nat.lt_succ_self Γ.length)
+        have hEqL' :
+            CPS.ExpEquiv
+              ((Γ.length, Γ.length) :: Γ)
+              (e1 Γ.length)
+              (e1' Γ.length) :=
+          hEqL Γ.length Γ.length
+        have hEqR' :
+            CPS.ExpEquiv
+              ((Γ.length, Γ.length) :: Γ)
+              (e2 Γ.length)
+              (e2' Γ.length) :=
+          hEqR Γ.length Γ.length
+        exact ⟨
+          hBound _ _ hV,
+          by
+            simpa using wfE_of_equiv
+              (Γ := (Γ.length, Γ.length) :: Γ)
+              (e1 := e1 Γ.length)
+              (e2 := e1' Γ.length)
+              hEqL' hBound1,
+          by
+            simpa using wfE_of_equiv
+              (Γ := (Γ.length, Γ.length) :: Γ)
+              (e1 := e2 Γ.length)
+              (e2 := e2' Γ.length)
+              hEqR' hBound1
+        ⟩
+end
+
 theorem WfE (E : CPS.ExpClosed) :
     CPS.ExpWf E →
     wfE 0 (E Nat) := by
-  sorry
+  intro hWf
+  have hEq : CPS.ExpEquiv (var1 := Nat) (var2 := Nat) [] (E Nat) (E Nat) :=
+    hWf Nat Nat
+  have hBoundNil : ∀ x1 x2, (x1, x2) ∈ ([] : List (Nat × Nat)) → x2 < ([] : List (Nat × Nat)).length := by
+    intro x1 x2 hIn
+    cases hIn
+  simpa using wfE_of_equiv (Γ := []) (e1 := E Nat) (e2 := E Nat) hEq hBoundNil
 
 end Full
 
