@@ -2270,6 +2270,104 @@ theorem CompileSource_correct_of_all_ported_placeholders
     compileFlat_regAlloc_assumptions
     nRegs e hOut r1 hEval hSource
 
+theorem Compile_correct_loose_of_regAlloc_noFuncs_assumptions_of_ported_nil_and_codegen_placeholders
+    (ccCps_wf :
+      ∀ (e : Core.ExpClosed),
+        Closed.ProgWf (CcProg (CpsExp e)))
+    (flatten_correct :
+      ∀ (P : Closed.ProgClosed) (r : Closed.Result),
+        Closed.EvalPr [] (P Closed.Val) r →
+          Flat.evalPr (FlattenProg P) (toFlatResult r))
+    (compileFlat_regAlloc_assumptions :
+      ∀ (e : Core.ExpClosed),
+        (compileFlat e).nslots ≤ 1 ∧
+        noEraseExp (compileFlat e).body = true)
+    (nRegs : Nat) (e : Core.ExpClosed) (s : Core.Closures) (h1 : Core.Heap) (r1 : Core.Result) :
+      Core.Eval [] [] (e Core.Val) s h1 r1 →
+        ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
+          Asm.evalPr (Compile nRegs e) = (h2, r2) ∧ CompR h2 r1 r2 := by
+  intro hEval
+  exact Compile_correct_loose
+    cpsCc_loose_of_ported_nil_placeholders
+    ccCps_wf
+    flatten_correct
+    (regAlloc_correct_any_of_compileFlat_assumptions_noFuncs compileFlat_regAlloc_assumptions)
+    codegen_correct_rel_of_ported_placeholder
+    nRegs e s h1 r1 hEval
+
+theorem CompileSource_correct_loose_of_regAlloc_noFuncs_assumptions_of_ported_nil_and_codegen_placeholders
+    (ccCps_wf :
+      ∀ (e : Core.ExpClosed),
+        Closed.ProgWf (CcProg (CpsExp e)))
+    (flatten_correct :
+      ∀ (P : Closed.ProgClosed) (r : Closed.Result),
+        Closed.EvalPr [] (P Closed.Val) r →
+          Flat.evalPr (FlattenProg P) (toFlatResult r))
+    (compileFlat_regAlloc_assumptions :
+      ∀ (e : Core.ExpClosed),
+        (compileFlat e).nslots ≤ 1 ∧
+        noEraseExp (compileFlat e).body = true)
+    (nRegs : Nat) (e : Source.ExpClosed) (hOut : Source.Heap) (r1 : Source.Result) :
+      Source.Eval [] e hOut r1 →
+      Source.isSource e →
+        ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
+          Asm.evalPr (CompileSource nRegs e) = (h2, r2) ∧ CompRS h2 r1 r2 := by
+  intro hEval hSource
+  exact CompileSource_correct_loose
+    cpsCc_loose_of_ported_nil_placeholders
+    ccCps_wf
+    flatten_correct
+    (regAlloc_correct_any_of_compileFlat_assumptions_noFuncs compileFlat_regAlloc_assumptions)
+    codegen_correct_rel_of_ported_placeholder
+    nRegs e hOut r1 hEval hSource
+
+theorem Compile_correct_loose_of_all_ported_placeholders
+    (ccCps_wf :
+      ∀ (e : Core.ExpClosed),
+        Closed.ProgWf (CcProg (CpsExp e)))
+    (flatten_correct :
+      ∀ (P : Closed.ProgClosed) (r : Closed.Result),
+        Closed.EvalPr [] (P Closed.Val) r →
+          Flat.evalPr (FlattenProg P) (toFlatResult r))
+    (compileFlat_regAlloc_assumptions :
+      ∀ (e : Core.ExpClosed),
+        (compileFlat e).nslots ≤ 1 ∧
+        noEraseExp (compileFlat e).body = true)
+    (nRegs : Nat) (e : Core.ExpClosed) (s : Core.Closures) (h1 : Core.Heap) (r1 : Core.Result) :
+      Core.Eval [] [] (e Core.Val) s h1 r1 →
+        ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
+          Asm.evalPr (Compile nRegs e) = (h2, r2) ∧ CompR h2 r1 r2 := by
+  intro hEval
+  exact Compile_correct_loose_of_regAlloc_noFuncs_assumptions_of_ported_nil_and_codegen_placeholders
+    ccCps_wf
+    flatten_correct
+    compileFlat_regAlloc_assumptions
+    nRegs e s h1 r1 hEval
+
+theorem CompileSource_correct_loose_of_all_ported_placeholders
+    (ccCps_wf :
+      ∀ (e : Core.ExpClosed),
+        Closed.ProgWf (CcProg (CpsExp e)))
+    (flatten_correct :
+      ∀ (P : Closed.ProgClosed) (r : Closed.Result),
+        Closed.EvalPr [] (P Closed.Val) r →
+          Flat.evalPr (FlattenProg P) (toFlatResult r))
+    (compileFlat_regAlloc_assumptions :
+      ∀ (e : Core.ExpClosed),
+        (compileFlat e).nslots ≤ 1 ∧
+        noEraseExp (compileFlat e).body = true)
+    (nRegs : Nat) (e : Source.ExpClosed) (hOut : Source.Heap) (r1 : Source.Result) :
+      Source.Eval [] e hOut r1 →
+      Source.isSource e →
+        ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
+          Asm.evalPr (CompileSource nRegs e) = (h2, r2) ∧ CompRS h2 r1 r2 := by
+  intro hEval hSource
+  exact CompileSource_correct_loose_of_regAlloc_noFuncs_assumptions_of_ported_nil_and_codegen_placeholders
+    ccCps_wf
+    flatten_correct
+    compileFlat_regAlloc_assumptions
+    nRegs e hOut r1 hEval hSource
+
 end Correctness
 
 end LeanCompiler.Untyped.Compiler
