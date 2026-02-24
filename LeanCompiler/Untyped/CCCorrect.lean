@@ -379,6 +379,71 @@ inductive CompR : CPS.Result → Closed.Result → Prop where
       CompR (.Ex v) (.Ex w)
 
 /--
+Coq-style weak CPS→Closed value relation:
+continuations and refs are related to any Closed value.
+This is the relation used by `examples/Untyped/CCCorrect.v`.
+-/
+inductive CompLoose : CPS.Val → Closed.Val → Prop where
+  | CompCont : ∀ (l : Nat) (v : Closed.Val),
+      CompLoose (.VCont l) v
+  | CompUnit :
+      CompLoose .VUnit .VUnit
+  | CompPair : ∀ v1 v2 w1 w2,
+      CompLoose v1 w1 →
+      CompLoose v2 w2 →
+      CompLoose (.VPair v1 v2) (.VPair w1 w2)
+  | CompInl : ∀ v w,
+      CompLoose v w →
+      CompLoose (.VInl v) (.VInl w)
+  | CompInr : ∀ v w,
+      CompLoose v w →
+      CompLoose (.VInr v) (.VInr w)
+  | CompRef : ∀ (l : Nat) (v : Closed.Val),
+      CompLoose (.VRef l) v
+  | CompBase : ∀ (b : LeanCompiler.Untyped.Base.Base),
+      CompLoose (.VBase b) (.VBase b)
+
+inductive CompRLoose : CPS.Result → Closed.Result → Prop where
+  | CompAns : ∀ v w,
+      CompLoose v w →
+      CompRLoose (.Ans v) (.Ans w)
+  | CompEx : ∀ v w,
+      CompLoose v w →
+      CompRLoose (.Ex v) (.Ex w)
+
+theorem compLoose_of_comp :
+    ∀ {v : CPS.Val} {w : Closed.Val},
+      Comp v w →
+      CompLoose v w := by
+  intro v w hComp
+  induction hComp with
+  | CompCont l =>
+      exact CompLoose.CompCont l (.VCont l)
+  | CompUnit =>
+      exact CompLoose.CompUnit
+  | CompPair _ _ _ _ h1 h2 ih1 ih2 =>
+      exact CompLoose.CompPair _ _ _ _ ih1 ih2
+  | CompInl _ _ h ih =>
+      exact CompLoose.CompInl _ _ ih
+  | CompInr _ _ h ih =>
+      exact CompLoose.CompInr _ _ ih
+  | CompRef l =>
+      exact CompLoose.CompRef l (.VRef l)
+  | CompBase b =>
+      exact CompLoose.CompBase b
+
+theorem compRLoose_of_compR :
+    ∀ {r1 : CPS.Result} {r2 : Closed.Result},
+      CompR r1 r2 →
+      CompRLoose r1 r2 := by
+  intro r1 r2 hComp
+  cases hComp with
+  | CompAns _ _ h =>
+      exact CompRLoose.CompAns _ _ (compLoose_of_comp h)
+  | CompEx _ _ h =>
+      exact CompRLoose.CompEx _ _ (compLoose_of_comp h)
+
+/--
 Coq-aligned closure-conversion correctness shape:
 `CcProg` preserves CPS evaluation from `nil/nil`, up to `CompR`.
 -/
@@ -542,6 +607,11 @@ theorem ccCounterexampleEclFuel_noCompR :
   cases hCompR with
   | CompAns _ _ hComp =>
       cases hComp
+
+theorem ccCounterexampleEclFuel_compRLoose :
+    CompRLoose (CPS.Result.Ans (CPS.Val.VCont 0))
+      (Closed.Result.Ans (Closed.Val.VPair Closed.Val.VUnit (Closed.Val.VCont 0))) := by
+  exact CompRLoose.CompAns _ _ (CompLoose.CompCont 0 _)
 
 /--
 Bridging post-condition needed to combine `CPSifyCorrect.CompRW` with
