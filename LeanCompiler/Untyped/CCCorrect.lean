@@ -184,6 +184,25 @@ theorem CcProg_correct_nil : CcProgCorrectNilSpec := by
   sorry
 
 /--
+Coq-aligned correctness shape for the full closure-conversion pass in `CC.Full`.
+Unlike `CcProgCorrectNilSpec`, this targets the first-orderized/well-formedness-guided
+translator `CcProgFull`.
+-/
+def CcProgFullCorrectNilSpec : Prop :=
+  ∀ (E : CPS.ExpClosed) (hWf : CC.Full.wfE 0 (E Nat)) (rCps : CPS.Result),
+    CPS.Eval [] [] (E CPS.Val) rCps →
+      ∃ (rClosed : Closed.Result),
+        Closed.EvalPr [] (CC.Full.CcProgFull E hWf Closed.Val) rClosed ∧
+        CompR rCps rClosed
+
+/--
+Porting placeholder for the Coq theorem `CcProg_correct`, instantiated to the
+full closure-conversion pass (`CC.Full.CcProgFull`).
+-/
+theorem CcProgFull_correct_nil : CcProgFullCorrectNilSpec := by
+  sorry
+
+/--
 Concrete counterexample showing `CcProgCorrectNilSpec` is not derivable from the
 current `CcProg` definition in `CC.lean` (which maps `Abs` to `Unit`).
 -/
@@ -285,6 +304,16 @@ def CpsToClosedNilBridgeSpec (toClosed : Core.Result → Closed.Result) : Prop :
     CPS.Eval [] [] (CpsExp e CPS.Val) rCps →
       Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) (toClosed rCore)
 
+/--
+Full-CC version of `CpsToClosedNilBridgeSpec`, targeting `CC.Full.CcProgFull`.
+-/
+def CpsToClosedFullNilBridgeSpec (toClosed : Core.Result → Closed.Result) : Prop :=
+  ∀ (e : Core.ExpClosed) (hWf : CC.Full.wfE 0 (CpsExp e Nat))
+    (rCore : Core.Result) (rCps : CPS.Result),
+    CPSifyCorrect.CompRW rCore rCps →
+    CPS.Eval [] [] (CpsExp e CPS.Val) rCps →
+      Closed.EvalPr [] (CC.Full.CcProgFull (CpsExp e) hWf Closed.Val) (toClosed rCore)
+
 theorem cpsToClosedNilBridge_of_specs
     (toClosed : Core.Result → Closed.Result)
     (hCc : CcProgCorrectNilSpec)
@@ -292,6 +321,16 @@ theorem cpsToClosedNilBridge_of_specs
     CpsToClosedNilBridgeSpec toClosed := by
   intro e rCore rCps hComp hEval
   rcases hCc (CpsExp e) rCps hEval with ⟨rClosed, hEvalClosed, hCompClosed⟩
+  have hEq : rClosed = toClosed rCore := hMatch rCore rCps rClosed hComp hCompClosed
+  simpa [hEq] using hEvalClosed
+
+theorem cpsToClosedFullNilBridge_of_specs
+    (toClosed : Core.Result → Closed.Result)
+    (hCc : CcProgFullCorrectNilSpec)
+    (hMatch : CoreToClosedMatchSpec toClosed) :
+    CpsToClosedFullNilBridgeSpec toClosed := by
+  intro e hWf rCore rCps hComp hEval
+  rcases hCc (CpsExp e) hWf rCps hEval with ⟨rClosed, hEvalClosed, hCompClosed⟩
   have hEq : rClosed = toClosed rCore := hMatch rCore rCps rClosed hComp hCompClosed
   simpa [hEq] using hEvalClosed
 

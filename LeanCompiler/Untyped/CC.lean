@@ -201,12 +201,178 @@ def supplyEnv {var : Type} : Fvs → var → (List var → Closed.Exp var) → C
   | false :: ue, p, k =>
       supplyEnv ue p k
 
-/--
-Bridge placeholder while porting Coq's full closure-conversion algorithm.
-The full `ccPrimop/ccExp` port will replace this alias.
--/
-def CcProgFull (E : CPS.ExpClosed) (_hWf : wfE 0 (E Nat)) : Closed.ProgClosed :=
-  CC.CcProg E
+/-- Helper: head boolean flag of a usage mask (default `false` on empty). -/
+def headFlag : Fvs → Bool
+  | [] => false
+  | b :: _ => b
+
+def withOneE {var : Type}
+    (x : Nat) (ue : Fvs) (eE : List var) (k : var → Closed.Exp var) : Closed.Exp var :=
+  match oneE? x ue eE with
+  | some v => k v
+  | none => Closed.Exp.Bind Closed.Primop.Unit k
+
+def withTwoE {var : Type}
+    (x1 : Nat) (ue1 : Fvs) (x2 : Nat) (ue2 : Fvs) (eE : List var)
+    (k : var → var → Closed.Exp var) : Closed.Exp var :=
+  withOneE x1 ue1 (unmerge1 ue1 ue2 eE) (fun v1 =>
+    withOneE x2 ue2 (unmerge2 ue1 ue2 eE) (fun v2 =>
+      k v1 v2))
+
+mutual
+  /--
+  Port of Coq `ccPrimop`, using list-based filtered environments.
+  It may introduce fresh code blocks (`Closed.Prog.Abs`) for CPS `Abs`.
+  -/
+  partial def ccPrimop (G : Nat) (p : CPS.Primop Nat) {var : Type} :
+      (((List var → (var → Closed.Exp var) → Closed.Exp var) → Closed.Prog var) → Closed.Prog var) :=
+    match p with
+    | .Abs e =>
+        fun k =>
+          ccExp (G + 2) (e (G + 1) G) (var := var) (fun ke =>
+            Closed.Prog.Abs
+              (fun F p =>
+                Closed.Exp.Bind (Closed.Primop.EFst p) (fun veE =>
+                  Closed.Exp.Bind (Closed.Primop.ESnd p) (fun arg =>
+                    Closed.Exp.Bind (Closed.Primop.Pair veE F) (fun F' =>
+                      supplyEnv ((usedE (G + 2) (e (G + 1) G)).drop 2) veE (fun eEnv =>
+                        let bodyUsed := usedE (G + 2) (e (G + 1) G)
+                        let eWithArg := pushEnv arg (headFlag (bodyUsed.drop 1)) eEnv
+                        let eWithF := pushEnv F' (headFlag bodyUsed) eWithArg
+                        ke eWithF)))))
+              (fun f =>
+                k (fun eEnv k' =>
+                  makeEnv ((usedE (G + 2) (e (G + 1) G)).drop 2) eEnv (fun veE =>
+                    Closed.Exp.Bind (Closed.Primop.Pair veE f) (fun cl =>
+                      k' cl)))))
+    | .Unit =>
+        fun k =>
+          k (fun _eE k' => Closed.Exp.Bind Closed.Primop.Unit k')
+    | .Pair x1 x2 =>
+        fun k =>
+          let ux1 := oneFvs x1 G
+          let ux2 := oneFvs x2 G
+          k (fun eEnv k' =>
+            withTwoE x1 ux1 x2 ux2 eEnv (fun v1 v2 =>
+              Closed.Exp.Bind (Closed.Primop.Pair v1 v2) k'))
+    | .EFst x =>
+        fun k =>
+          k (fun eEnv k' =>
+            withOneE x (oneFvs x G) eEnv (fun v =>
+              Closed.Exp.Bind (Closed.Primop.EFst v) k'))
+    | .ESnd x =>
+        fun k =>
+          k (fun eEnv k' =>
+            withOneE x (oneFvs x G) eEnv (fun v =>
+              Closed.Exp.Bind (Closed.Primop.ESnd v) k'))
+    | .EInl x =>
+        fun k =>
+          k (fun eEnv k' =>
+            withOneE x (oneFvs x G) eEnv (fun v =>
+              Closed.Exp.Bind (Closed.Primop.EInl v) k'))
+    | .EInr x =>
+        fun k =>
+          k (fun eEnv k' =>
+            withOneE x (oneFvs x G) eEnv (fun v =>
+              Closed.Exp.Bind (Closed.Primop.EInr v) k'))
+    | .New x =>
+        fun k =>
+          k (fun eEnv k' =>
+            withOneE x (oneFvs x G) eEnv (fun v =>
+              Closed.Exp.Bind (Closed.Primop.New v) k'))
+    | .Read x =>
+        fun k =>
+          k (fun eEnv k' =>
+            withOneE x (oneFvs x G) eEnv (fun v =>
+              Closed.Exp.Bind (Closed.Primop.Read v) k'))
+    | .Write x1 x2 =>
+        fun k =>
+          let ux1 := oneFvs x1 G
+          let ux2 := oneFvs x2 G
+          k (fun eEnv k' =>
+            withTwoE x1 ux1 x2 ux2 eEnv (fun v1 v2 =>
+              Closed.Exp.Bind (Closed.Primop.Write v1 v2) k'))
+    | .Const b =>
+        fun k =>
+          k (fun _eEnv k' => Closed.Exp.Bind (Closed.Primop.Const b) k')
+    | .Eq x1 x2 =>
+        fun k =>
+          let ux1 := oneFvs x1 G
+          let ux2 := oneFvs x2 G
+          k (fun eEnv k' =>
+            withTwoE x1 ux1 x2 ux2 eEnv (fun v1 v2 =>
+              Closed.Exp.Bind (Closed.Primop.Eq v1 v2) k'))
+
+  /--
+  Port of Coq `ccExp`, using list-based filtered environments.
+  -/
+  partial def ccExp (G : Nat) (e : CPS.Exp Nat) {var : Type} :
+      (((List var → Closed.Exp var) → Closed.Prog var) → Closed.Prog var) :=
+    match e with
+    | .EHalt x =>
+        fun k =>
+          k (fun eEnv =>
+            withOneE x (oneFvs x G) eEnv (fun v =>
+              Closed.Exp.EHalt v))
+    | .EUncaught x =>
+        fun k =>
+          k (fun eEnv =>
+            withOneE x (oneFvs x G) eEnv (fun v =>
+              Closed.Exp.EUncaught v))
+    | .Call f x =>
+        let uf := oneFvs f G
+        let ux := oneFvs x G
+        fun k =>
+          k (fun eEnv =>
+            let eF := unmerge1 uf ux eEnv
+            let eX := unmerge2 uf ux eEnv
+            withOneE f uf eF (fun fv =>
+              withOneE x ux eX (fun xv =>
+                Closed.Exp.Bind (Closed.Primop.EFst fv) (fun env =>
+                  Closed.Exp.Bind (Closed.Primop.ESnd fv) (fun f' =>
+                    Closed.Exp.Bind (Closed.Primop.Pair env xv) (fun p =>
+                      Closed.Exp.Call f' p))))))
+    | .Bind p e' =>
+        let up := usedP G p
+        let ueBody := usedE (G + 1) (e' G)
+        let ueTail := ueBody.drop 1
+        fun k =>
+          ccPrimop G p (var := var) (fun kP =>
+            ccExp (G + 1) (e' G) (var := var) (fun kE =>
+              k (fun eEnv =>
+                let eP := unmerge1 up ueTail eEnv
+                let eE := unmerge2 up ueTail eEnv
+                kP eP (fun x =>
+                  kE (pushEnv x (headFlag ueBody) eE)))))
+    | .ECase x e1 e2 =>
+        let ux := oneFvs x G
+        let ue1Body := usedE (G + 1) (e1 G)
+        let ue2Body := usedE (G + 1) (e2 G)
+        let ue1 := ue1Body.drop 1
+        let ue2 := ue2Body.drop 1
+        let ueRest := mergeFvs ue1 ue2
+        fun k =>
+          ccExp (G + 1) (e1 G) (var := var) (fun k1 =>
+            ccExp (G + 1) (e2 G) (var := var) (fun k2 =>
+              k (fun eEnv =>
+                let eX := unmerge1 ux ueRest eEnv
+                let eR := unmerge2 ux ueRest eEnv
+                withOneE x ux eX (fun xv =>
+                  Closed.Exp.ECase xv
+                    (fun y =>
+                      let eL0 := unmerge1 ue1 ue2 eR
+                      let eL := pushEnv y (headFlag ue1Body) eL0
+                      k1 eL)
+                    (fun z =>
+                      let eR0 := unmerge2 ue1 ue2 eR
+                      let eR' := pushEnv z (headFlag ue2Body) eR0
+                      k2 eR')))))
+end
+noncomputable def ccProg {var : Type} (e : CPS.Exp Nat) : Closed.Prog var :=
+  ccExp 0 e (var := var) (fun k => Closed.Prog.EBody (k []))
+
+noncomputable def CcProgFull (E : CPS.ExpClosed) (_hWf : wfE 0 (E Nat)) : Closed.ProgClosed :=
+  fun var => ccProg (var := var) (E Nat)
 
 end Full
 
