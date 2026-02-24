@@ -22,7 +22,7 @@ inductive Comp (sCore : Core.Closures) (sCps : CPS.Closures) : Core.Val → CPS.
           Core.ExpEquiv ((x1, x2) :: (F1, F2) :: G) (fCore F1 x1) (fCpsSrc F2 x2)) →
         (∀ vCore vCps, (vCore, vCps) ∈ G → Comp sCore sCps vCore vCps) →
         Core.lookupClosure? sCore lCore = some fCore →
-        CPS.lookup? sCps lCps = some (cpsFunc fCpsSrc) →
+        CPS.lookupClosure? sCps lCps = some (cpsFunc fCpsSrc) →
         Comp sCore sCps (.VFunc lCore) (.VCont lCps)
 
   | CompUnit :
@@ -75,7 +75,7 @@ def CoreExtends (s s' : Core.Closures) : Prop :=
   ∀ l f, Core.lookupClosure? s l = some f → Core.lookupClosure? s' l = some f
 
 def CpsExtends (s s' : CPS.Closures) : Prop :=
-  ∀ l f, CPS.lookup? s l = some f → CPS.lookup? s' l = some f
+  ∀ l f, CPS.lookupClosure? s l = some f → CPS.lookupClosure? s' l = some f
 
 theorem coreExtends_refl (s : Core.Closures) : CoreExtends s s := by
   intro l f h

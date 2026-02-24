@@ -281,6 +281,1431 @@ mutual
               }
 end
 
+/--
+List-based analogue of Coq `envTuple` from `CCCorrect.v`.
+Build a nested pair carrying exactly the variables selected by usage mask `ue`.
+-/
+def envTuple : CC.Full.Fvs → List Closed.Val → Closed.Val
+  | [], _ => .VUnit
+  | true :: ue, x :: eE => .VPair x (envTuple ue eE)
+  | true :: _, [] => .VUnit
+  | false :: ue, eE => envTuple ue eE
+
+theorem envTuple_nil :
+    ∀ ue : CC.Full.Fvs, envTuple ue [] = Closed.Val.VUnit := by
+  intro ue
+  induction ue with
+  | nil =>
+      simp [envTuple]
+  | cons b ue ih =>
+      cases b with
+      | false =>
+          simpa [envTuple] using ih
+      | true =>
+          simp [envTuple]
+
+/--
+Coq-aligned helper (`supplyEnv_correct`): if `k` evaluates under a selected
+environment list `eE`, then deconstructing `envTuple ue eE` with `supplyEnv`
+and continuing with `k` also evaluates to the same result.
+-/
+theorem supplyEnv_correct :
+    ∀ (s : Closed.Closures) (h : Closed.Heap) (r : Closed.Result)
+      (ue : CC.Full.Fvs) (eE : List Closed.Val) (k : List Closed.Val → Closed.ExpV),
+      eE.length = CC.Full.envProd ue →
+      Closed.Eval s h (k eE) r →
+      Closed.Eval s h (CC.Full.supplyEnv ue (envTuple ue eE) k) r := by
+  intro s h r ue
+  induction ue generalizing h r with
+  | nil =>
+      intro eE k hLen hEval
+      have hNil : eE = [] := by
+        cases eE with
+        | nil => rfl
+        | cons x xs =>
+            simp [CC.Full.envProd] at hLen
+      subst hNil
+      simpa [CC.Full.supplyEnv, envTuple] using hEval
+  | cons b ue ih =>
+      cases b with
+      | false =>
+          intro eE k hLen hEval
+          simpa [CC.Full.supplyEnv, envTuple, CC.Full.envProd] using
+            (ih (h := h) (r := r) eE k hLen hEval)
+      | true =>
+          intro eE k hLen hEval
+          cases eE with
+          | nil =>
+              simp [CC.Full.envProd] at hLen
+          | cons x eE =>
+              have hSucc : Nat.succ eE.length = Nat.succ (CC.Full.envProd ue) := by
+                simpa [CC.Full.envProd, Nat.succ_eq_add_one, Nat.add_assoc, Nat.add_left_comm,
+                  Nat.add_comm] using hLen
+              have hLenTail : eE.length = CC.Full.envProd ue := Nat.succ.inj hSucc
+              have hRec :
+                  Closed.Eval s h
+                    (CC.Full.supplyEnv ue (envTuple ue eE) (fun eE' => k (x :: eE'))) r := by
+                exact ih (h := h) (r := r) eE (fun eE' => k (x :: eE')) hLenTail (by simpa using hEval)
+              have hSnd :
+                  Closed.Eval s h
+                    (Closed.Exp.Bind (Closed.Primop.ESnd (Closed.Val.VPair x (envTuple ue eE)))
+                      (fun p' => CC.Full.supplyEnv ue p' (fun eE' => k (x :: eE')))) r := by
+                exact Closed.Eval.EvalBind
+                  (s := s)
+                  (h1 := h)
+                  (p := Closed.Primop.ESnd (Closed.Val.VPair x (envTuple ue eE)))
+                  (e := fun p' => CC.Full.supplyEnv ue p' (fun eE' => k (x :: eE')))
+                  (h2 := h)
+                  (v1 := envTuple ue eE)
+                  (v2 := r)
+                  (Closed.EvalP.EvalSnd (h := h) x (envTuple ue eE))
+                  hRec
+              exact Closed.Eval.EvalBind
+                (s := s)
+                (h1 := h)
+                (p := Closed.Primop.EFst (Closed.Val.VPair x (envTuple ue eE)))
+                (e := fun x' =>
+                  Closed.Exp.Bind (Closed.Primop.ESnd (Closed.Val.VPair x (envTuple ue eE)))
+                    (fun p' => CC.Full.supplyEnv ue p' (fun eE' => k (x' :: eE'))))
+                (h2 := h)
+                (v1 := x)
+                (v2 := r)
+                (Closed.EvalP.EvalFst (h := h) x (envTuple ue eE))
+                hSnd
+
+/--
+Coq-aligned helper (`makeEnv_correct`): if `k` evaluates when fed the tuple
+`envTuple ue eE`, then building that tuple with `makeEnv` and continuing with
+`k` also evaluates to the same result.
+-/
+theorem makeEnv_correct :
+    ∀ (s : Closed.Closures) (h : Closed.Heap) (r : Closed.Result)
+      (ue : CC.Full.Fvs) (eE : List Closed.Val) (k : Closed.Val → Closed.ExpV),
+      Closed.Eval s h (k (envTuple ue eE)) r →
+      Closed.Eval s h (CC.Full.makeEnv ue eE k) r := by
+  intro s h r ue
+  induction ue generalizing h r with
+  | nil =>
+      intro eE k hEval
+      exact Closed.Eval.EvalBind
+        (s := s)
+        (h1 := h)
+        (p := Closed.Primop.Unit)
+        (e := fun p => k p)
+        (h2 := h)
+        (v1 := Closed.Val.VUnit)
+        (v2 := r)
+        (Closed.EvalP.EvalUnit (h := h))
+        (by simpa [envTuple] using hEval)
+  | cons b ue ih =>
+      cases b with
+      | false =>
+          intro eE k hEval
+          simpa [CC.Full.makeEnv, envTuple] using
+            (ih (h := h) (r := r) eE k hEval)
+      | true =>
+          intro eE k hEval
+          cases eE with
+          | nil =>
+              have hEvalUnit : Closed.Eval s h (k Closed.Val.VUnit) r := by
+                simpa [envTuple] using hEval
+              have hTupleNil : envTuple ue [] = Closed.Val.VUnit := envTuple_nil ue
+              have hEvalNil : Closed.Eval s h (k (envTuple ue [])) r := by
+                simpa [hTupleNil] using hEvalUnit
+              simpa [CC.Full.makeEnv, envTuple] using
+                (ih (h := h) (r := r) [] k hEvalNil)
+          | cons x eE =>
+              have hBind :
+                  Closed.Eval s h
+                    (Closed.Exp.Bind (Closed.Primop.Pair x (envTuple ue eE))
+                      (fun p => k p)) r := by
+                exact Closed.Eval.EvalBind
+                  (s := s)
+                  (h1 := h)
+                  (p := Closed.Primop.Pair x (envTuple ue eE))
+                  (e := fun p => k p)
+                  (h2 := h)
+                  (v1 := Closed.Val.VPair x (envTuple ue eE))
+                  (v2 := r)
+                  (Closed.EvalP.EvalPair (h := h) x (envTuple ue eE))
+                  (by simpa [envTuple] using hEval)
+              simpa [CC.Full.makeEnv, envTuple] using
+                (ih (h := h) (r := r) eE
+                  (fun p' =>
+                    Closed.Exp.Bind (Closed.Primop.Pair x p') (fun p => k p))
+                  hBind)
+
+theorem makeEnv_supplyEnv_correct :
+    ∀ (s : Closed.Closures) (h : Closed.Heap) (r : Closed.Result)
+      (ue : CC.Full.Fvs) (eE : List Closed.Val) (k : List Closed.Val → Closed.ExpV),
+      eE.length = CC.Full.envProd ue →
+      Closed.Eval s h (k eE) r →
+      Closed.Eval s h
+        (CC.Full.makeEnv ue eE (fun veE => CC.Full.supplyEnv ue veE k)) r := by
+  intro s h r ue eE k hLen hEval
+  have hSupply :
+      Closed.Eval s h (CC.Full.supplyEnv ue (envTuple ue eE) k) r :=
+    supplyEnv_correct s h r ue eE k hLen hEval
+  exact makeEnv_correct s h r ue eE
+    (fun veE => CC.Full.supplyEnv ue veE k) hSupply
+
+theorem ccPrimop'_abs_payload_correct
+    (fuel G : Nat)
+    (e : Nat → Nat → CPS.Exp Nat)
+    (sAbs : Closed.Closures)
+    (hWfAbs : CC.Full.wfP G (CPS.Primop.Abs e))
+    (h : Closed.Heap)
+    (eE : List Closed.Val)
+    (k : Closed.Val → Closed.ExpV)
+    (r : Closed.Result) :
+    let er := ccExp' fuel (G + 2) (e (G + 1) G) sAbs hWfAbs
+    let ue := (CC.Full.usedE (G + 2) (e (G + 1) G)).drop 2
+    Closed.Eval
+      ((fun F p =>
+        Closed.Exp.Bind (Closed.Primop.EFst p) (fun veE =>
+          Closed.Exp.Bind (Closed.Primop.ESnd p) (fun arg =>
+            Closed.Exp.Bind (Closed.Primop.Pair veE F) (fun F' =>
+              CC.Full.supplyEnv ue veE (fun eEnv =>
+                let bodyUsed := CC.Full.usedE (G + 2) (e (G + 1) G)
+                let eWithArg := CC.Full.pushEnv arg (CC.Full.headFlag (bodyUsed.drop 1)) eEnv
+                let eWithF := CC.Full.pushEnv F' (CC.Full.headFlag bodyUsed) eWithArg
+                er.payloadE' eWithF))))) :: er.sE)
+      h
+      (k (Closed.Val.VPair (envTuple ue eE) (Closed.Val.VCont er.sE.length)))
+      r →
+    Closed.Eval
+      ((ccPrimop' (fuel + 1) G (CPS.Primop.Abs e) sAbs hWfAbs).sP)
+      h
+      ((ccPrimop' (fuel + 1) G (CPS.Primop.Abs e) sAbs hWfAbs).payloadP' eE k)
+      r := by
+  intro er ue hEvalK
+  have hPair :
+      Closed.Eval
+        ((fun F p =>
+          Closed.Exp.Bind (Closed.Primop.EFst p) (fun veE =>
+            Closed.Exp.Bind (Closed.Primop.ESnd p) (fun arg =>
+              Closed.Exp.Bind (Closed.Primop.Pair veE F) (fun F' =>
+                CC.Full.supplyEnv ue veE (fun eEnv =>
+                  let bodyUsed := CC.Full.usedE (G + 2) (e (G + 1) G)
+                  let eWithArg := CC.Full.pushEnv arg (CC.Full.headFlag (bodyUsed.drop 1)) eEnv
+                  let eWithF := CC.Full.pushEnv F' (CC.Full.headFlag bodyUsed) eWithArg
+                  er.payloadE' eWithF))))) :: er.sE)
+        h
+        (Closed.Exp.Bind
+          (Closed.Primop.Pair (envTuple ue eE) (Closed.Val.VCont er.sE.length))
+          k)
+        r := by
+    exact Closed.Eval.EvalBind
+      (s := (fun F p =>
+        Closed.Exp.Bind (Closed.Primop.EFst p) (fun veE =>
+          Closed.Exp.Bind (Closed.Primop.ESnd p) (fun arg =>
+            Closed.Exp.Bind (Closed.Primop.Pair veE F) (fun F' =>
+              CC.Full.supplyEnv ue veE (fun eEnv =>
+                let bodyUsed := CC.Full.usedE (G + 2) (e (G + 1) G)
+                let eWithArg := CC.Full.pushEnv arg (CC.Full.headFlag (bodyUsed.drop 1)) eEnv
+                let eWithF := CC.Full.pushEnv F' (CC.Full.headFlag bodyUsed) eWithArg
+                er.payloadE' eWithF))))) :: er.sE)
+      (h1 := h)
+      (p := Closed.Primop.Pair (envTuple ue eE) (Closed.Val.VCont er.sE.length))
+      (e := k)
+      (h2 := h)
+      (v1 := Closed.Val.VPair (envTuple ue eE) (Closed.Val.VCont er.sE.length))
+      (v2 := r)
+      (Closed.EvalP.EvalPair (h := h) (envTuple ue eE) (Closed.Val.VCont er.sE.length))
+      hEvalK
+  have hMake :
+      Closed.Eval
+        ((fun F p =>
+          Closed.Exp.Bind (Closed.Primop.EFst p) (fun veE =>
+            Closed.Exp.Bind (Closed.Primop.ESnd p) (fun arg =>
+              Closed.Exp.Bind (Closed.Primop.Pair veE F) (fun F' =>
+                CC.Full.supplyEnv ue veE (fun eEnv =>
+                  let bodyUsed := CC.Full.usedE (G + 2) (e (G + 1) G)
+                  let eWithArg := CC.Full.pushEnv arg (CC.Full.headFlag (bodyUsed.drop 1)) eEnv
+                  let eWithF := CC.Full.pushEnv F' (CC.Full.headFlag bodyUsed) eWithArg
+                  er.payloadE' eWithF))))) :: er.sE)
+        h
+        (CC.Full.makeEnv ue eE (fun veE =>
+          Closed.Exp.Bind
+            (Closed.Primop.Pair veE (Closed.Val.VCont er.sE.length))
+            k))
+        r := by
+    exact makeEnv_correct
+      ((fun F p =>
+        Closed.Exp.Bind (Closed.Primop.EFst p) (fun veE =>
+          Closed.Exp.Bind (Closed.Primop.ESnd p) (fun arg =>
+            Closed.Exp.Bind (Closed.Primop.Pair veE F) (fun F' =>
+              CC.Full.supplyEnv ue veE (fun eEnv =>
+                let bodyUsed := CC.Full.usedE (G + 2) (e (G + 1) G)
+                let eWithArg := CC.Full.pushEnv arg (CC.Full.headFlag (bodyUsed.drop 1)) eEnv
+                let eWithF := CC.Full.pushEnv F' (CC.Full.headFlag bodyUsed) eWithArg
+                er.payloadE' eWithF))))) :: er.sE)
+      h
+      r
+      ue
+      eE
+      (fun veE =>
+        Closed.Exp.Bind
+          (Closed.Primop.Pair veE (Closed.Val.VCont er.sE.length))
+          k)
+      hPair
+  simpa [ccPrimop'] using hMake
+
+theorem withOneE_eval_of_some
+    {s : Closed.Closures} {h : Closed.Heap} {r : Closed.Result}
+    {x : Nat} {ue : CC.Full.Fvs} {eE : List Closed.Val}
+    {k : Closed.Val → Closed.ExpV} {v : Closed.Val} :
+    CC.Full.oneE? x ue eE = some v →
+    Closed.Eval s h (k v) r →
+    Closed.Eval s h (CC.Full.withOneE x ue eE k) r := by
+  intro hLookup hEval
+  simp [CC.Full.withOneE, hLookup, hEval]
+
+theorem withOneE_eval_of_none
+    {s : Closed.Closures} {h : Closed.Heap} {r : Closed.Result}
+    {x : Nat} {ue : CC.Full.Fvs} {eE : List Closed.Val}
+    {k : Closed.Val → Closed.ExpV} :
+    CC.Full.oneE? x ue eE = none →
+    Closed.Eval s h (k Closed.Val.VUnit) r →
+    Closed.Eval s h (CC.Full.withOneE x ue eE k) r := by
+  intro hLookup hEval
+  simpa [CC.Full.withOneE, hLookup] using
+    (Closed.Eval.EvalBind
+      (s := s)
+      (h1 := h)
+      (p := Closed.Primop.Unit)
+      (e := k)
+      (h2 := h)
+      (v1 := Closed.Val.VUnit)
+      (v2 := r)
+      (Closed.EvalP.EvalUnit (h := h))
+      hEval)
+
+theorem withTwoE_eval_of_some
+    {s : Closed.Closures} {h : Closed.Heap} {r : Closed.Result}
+    {x1 x2 : Nat} {ue1 ue2 : CC.Full.Fvs} {eE : List Closed.Val}
+    {k : Closed.Val → Closed.Val → Closed.ExpV}
+    {v1 v2 : Closed.Val} :
+    CC.Full.oneE? x1 ue1 (CC.Full.unmerge1 ue1 ue2 eE) = some v1 →
+    CC.Full.oneE? x2 ue2 (CC.Full.unmerge2 ue1 ue2 eE) = some v2 →
+    Closed.Eval s h (k v1 v2) r →
+    Closed.Eval s h (CC.Full.withTwoE x1 ue1 x2 ue2 eE k) r := by
+  intro h1 h2 hEval
+  unfold CC.Full.withTwoE
+  exact withOneE_eval_of_some h1 (withOneE_eval_of_some h2 hEval)
+
+theorem withOneE_bind_correct_of_some
+    {s : Closed.Closures} {h h' : Closed.Heap} {r : Closed.Result}
+    {x : Nat} {ue : CC.Full.Fvs} {eE : List Closed.Val}
+    {p : Closed.Val → Closed.PrimopV}
+    {k : Closed.Val → Closed.ExpV}
+    {vx vy : Closed.Val} :
+    CC.Full.oneE? x ue eE = some vx →
+    Closed.EvalP h (p vx) h' vy →
+    Closed.Eval s h' (k vy) r →
+    Closed.Eval s h (CC.Full.withOneE x ue eE (fun v => Closed.Exp.Bind (p v) k)) r := by
+  intro hLookup hPrim hCont
+  exact withOneE_eval_of_some hLookup
+    (Closed.Eval.EvalBind
+      (s := s)
+      (h1 := h)
+      (p := p vx)
+      (e := k)
+      (h2 := h')
+      (v1 := vy)
+      (v2 := r)
+      hPrim
+      hCont)
+
+theorem withTwoE_bind_correct_of_some
+    {s : Closed.Closures} {h h' : Closed.Heap} {r : Closed.Result}
+    {x1 x2 : Nat} {ue1 ue2 : CC.Full.Fvs} {eE : List Closed.Val}
+    {p : Closed.Val → Closed.Val → Closed.PrimopV}
+    {k : Closed.Val → Closed.ExpV}
+    {vx1 vx2 vy : Closed.Val} :
+    CC.Full.oneE? x1 ue1 (CC.Full.unmerge1 ue1 ue2 eE) = some vx1 →
+    CC.Full.oneE? x2 ue2 (CC.Full.unmerge2 ue1 ue2 eE) = some vx2 →
+    Closed.EvalP h (p vx1 vx2) h' vy →
+    Closed.Eval s h' (k vy) r →
+    Closed.Eval s h (CC.Full.withTwoE x1 ue1 x2 ue2 eE
+      (fun v1 v2 => Closed.Exp.Bind (p v1 v2) k)) r := by
+  intro h1 h2 hPrim hCont
+  exact withTwoE_eval_of_some h1 h2
+    (Closed.Eval.EvalBind
+      (s := s)
+      (h1 := h)
+      (p := p vx1 vx2)
+      (e := k)
+      (h2 := h')
+      (v1 := vy)
+      (v2 := r)
+      hPrim
+      hCont)
+
+@[simp] theorem oneFvs_length (x G : Nat) :
+    (CC.Full.oneFvs x G).length = G := by
+  induction G with
+  | zero =>
+      simp [CC.Full.oneFvs]
+  | succ G ih =>
+      simpa [CC.Full.oneFvs, ih]
+
+theorem mergeFvs_length_eq :
+    ∀ {ue1 ue2 : CC.Full.Fvs},
+      ue1.length = ue2.length →
+      (CC.Full.mergeFvs ue1 ue2).length = ue1.length := by
+  intro ue1 ue2 hLen
+  induction ue1 generalizing ue2 with
+  | nil =>
+      cases ue2 with
+      | nil =>
+          simp [CC.Full.mergeFvs]
+      | cons b ue2 =>
+          simp at hLen
+  | cons b1 ue1 ih =>
+      cases ue2 with
+      | nil =>
+          simp at hLen
+      | cons b2 ue2 =>
+          have hLenTail : ue1.length = ue2.length := Nat.succ.inj hLen
+          simpa [CC.Full.mergeFvs, ih hLenTail]
+
+@[simp] theorem unmerge1_nil {var : Type} (ue1 ue2 : CC.Full.Fvs) :
+    CC.Full.unmerge1 (var := var) ue1 ue2 [] = [] := by
+  induction ue1 generalizing ue2 with
+  | nil =>
+      simp [CC.Full.unmerge1]
+  | cons b1 ue1 ih =>
+      cases ue2 with
+      | nil =>
+          simp [CC.Full.unmerge1]
+      | cons b2 ue2 =>
+          cases b1 <;> cases b2 <;> simp [CC.Full.unmerge1, ih]
+
+@[simp] theorem unmerge2_nil {var : Type} (ue1 ue2 : CC.Full.Fvs) :
+    CC.Full.unmerge2 (var := var) ue1 ue2 [] = [] := by
+  induction ue1 generalizing ue2 with
+  | nil =>
+      simp [CC.Full.unmerge2]
+  | cons b1 ue1 ih =>
+      cases ue2 with
+      | nil =>
+          simp [CC.Full.unmerge2]
+      | cons b2 ue2 =>
+          cases b1 <;> cases b2 <;> simp [CC.Full.unmerge2, ih]
+
+theorem oneE?_oneFvs_unmerge1_of_merge
+    {x G : Nat} {ue2 : CC.Full.Fvs} {eE : List Closed.Val} {v : Closed.Val} :
+    x < G →
+    ue2.length = G →
+    CC.Full.oneE? x (CC.Full.mergeFvs (CC.Full.oneFvs x G) ue2) eE = some v →
+    CC.Full.oneE? x (CC.Full.oneFvs x G)
+      (CC.Full.unmerge1 (CC.Full.oneFvs x G) ue2 eE) = some v := by
+  intro hLt hLen hLookup
+  induction G generalizing x ue2 eE with
+  | zero =>
+      cases Nat.not_lt_zero x hLt
+  | succ G ih =>
+      cases ue2 with
+      | nil =>
+          simp at hLen
+      | cons b ue2 =>
+          have hLenTail : ue2.length = G := Nat.succ.inj hLen
+          by_cases hEq : x = G
+          · subst hEq
+            have hMergeLen :
+                (CC.Full.mergeFvs (CC.Full.oneFvs x x) ue2).length = x := by
+              have hLenEq : (CC.Full.oneFvs x x).length = ue2.length := by
+                simpa [oneFvs_length] using hLenTail.symm
+              have hLenMerge :
+                  (CC.Full.mergeFvs (CC.Full.oneFvs x x) ue2).length =
+                    (CC.Full.oneFvs x x).length :=
+                mergeFvs_length_eq (ue1 := CC.Full.oneFvs x x) (ue2 := ue2) hLenEq
+              simpa [oneFvs_length] using hLenMerge
+            cases eE with
+            | nil =>
+                simp [CC.Full.oneE?, CC.Full.oneFvs, CC.Full.mergeFvs, hMergeLen] at hLookup
+            | cons y eE =>
+                have hHead : y = v := by
+                  simpa [CC.Full.oneE?, CC.Full.oneFvs, CC.Full.mergeFvs, hMergeLen] using hLookup
+                subst hHead
+                simp [CC.Full.oneE?, CC.Full.oneFvs, CC.Full.unmerge1, oneFvs_length]
+          · have hLtG : x < G := Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hLt) hEq
+            have hMergeLen :
+                (CC.Full.mergeFvs (CC.Full.oneFvs x G) ue2).length = G := by
+              have hLenEq : (CC.Full.oneFvs x G).length = ue2.length := by
+                simpa [oneFvs_length] using hLenTail.symm
+              have hLenMerge :
+                  (CC.Full.mergeFvs (CC.Full.oneFvs x G) ue2).length =
+                    (CC.Full.oneFvs x G).length :=
+                mergeFvs_length_eq (ue1 := CC.Full.oneFvs x G) (ue2 := ue2) hLenEq
+              simpa [oneFvs_length] using hLenMerge
+            have hNeMergeLen :
+                x ≠ (CC.Full.mergeFvs (CC.Full.oneFvs x G) ue2).length := by
+              simpa [hMergeLen] using hEq
+            have hRecLookup :
+                CC.Full.oneE? x (CC.Full.mergeFvs (CC.Full.oneFvs x G) ue2)
+                    (if b then eE.drop 1 else eE) = some v := by
+              simpa [CC.Full.oneE?, CC.Full.oneFvs, CC.Full.mergeFvs, hEq, hNeMergeLen] using hLookup
+            have hRec :
+                CC.Full.oneE? x (CC.Full.oneFvs x G)
+                    (CC.Full.unmerge1 (CC.Full.oneFvs x G) ue2
+                      (if b then eE.drop 1 else eE)) = some v :=
+              ih hLtG hLenTail hRecLookup
+            cases b with
+            | false =>
+                simpa [CC.Full.oneE?, CC.Full.oneFvs, CC.Full.unmerge1, hEq] using hRec
+            | true =>
+                cases eE with
+                | nil =>
+                    simpa [CC.Full.oneE?, CC.Full.oneFvs, CC.Full.unmerge1, hEq, unmerge1_nil] using hRec
+                | cons y eE =>
+                    simpa [CC.Full.oneE?, CC.Full.oneFvs, CC.Full.unmerge1, hEq] using hRec
+
+theorem oneE?_oneFvs_unmerge2_of_merge
+    {x G : Nat} {ue1 : CC.Full.Fvs} {eE : List Closed.Val} {v : Closed.Val} :
+    x < G →
+    ue1.length = G →
+    CC.Full.oneE? x (CC.Full.mergeFvs ue1 (CC.Full.oneFvs x G)) eE = some v →
+    CC.Full.oneE? x (CC.Full.oneFvs x G)
+      (CC.Full.unmerge2 ue1 (CC.Full.oneFvs x G) eE) = some v := by
+  intro hLt hLen hLookup
+  induction G generalizing x ue1 eE with
+  | zero =>
+      cases Nat.not_lt_zero x hLt
+  | succ G ih =>
+      cases ue1 with
+      | nil =>
+          simp at hLen
+      | cons b ue1 =>
+          have hLenTail : ue1.length = G := Nat.succ.inj hLen
+          by_cases hEq : x = G
+          · subst hEq
+            have hMergeLen :
+                (CC.Full.mergeFvs ue1 (CC.Full.oneFvs x x)).length = x := by
+              have hLenEq : ue1.length = (CC.Full.oneFvs x x).length := by
+                simpa [oneFvs_length] using hLenTail
+              have hLenMerge :
+                  (CC.Full.mergeFvs ue1 (CC.Full.oneFvs x x)).length = ue1.length :=
+                mergeFvs_length_eq (ue1 := ue1) (ue2 := CC.Full.oneFvs x x) hLenEq
+              simpa [hLenTail] using hLenMerge
+            cases eE with
+            | nil =>
+                simp [CC.Full.oneE?, CC.Full.oneFvs, CC.Full.mergeFvs, hMergeLen] at hLookup
+            | cons y eE =>
+                have hHead : y = v := by
+                  simpa [CC.Full.oneE?, CC.Full.oneFvs, CC.Full.mergeFvs, hMergeLen] using hLookup
+                subst hHead
+                simp [CC.Full.oneE?, CC.Full.oneFvs, CC.Full.unmerge2, oneFvs_length]
+          · have hLtG : x < G := Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hLt) hEq
+            have hMergeLen :
+                (CC.Full.mergeFvs ue1 (CC.Full.oneFvs x G)).length = G := by
+              have hLenEq : ue1.length = (CC.Full.oneFvs x G).length := by
+                simpa [oneFvs_length] using hLenTail
+              have hLenMerge :
+                  (CC.Full.mergeFvs ue1 (CC.Full.oneFvs x G)).length = ue1.length :=
+                mergeFvs_length_eq (ue1 := ue1) (ue2 := CC.Full.oneFvs x G) hLenEq
+              simpa [hLenTail] using hLenMerge
+            have hNeMergeLen :
+                x ≠ (CC.Full.mergeFvs ue1 (CC.Full.oneFvs x G)).length := by
+              simpa [hMergeLen] using hEq
+            have hRecLookup :
+                CC.Full.oneE? x (CC.Full.mergeFvs ue1 (CC.Full.oneFvs x G))
+                    (if b then eE.drop 1 else eE) = some v := by
+              simpa [CC.Full.oneE?, CC.Full.oneFvs, CC.Full.mergeFvs, hEq, hNeMergeLen] using hLookup
+            have hRec :
+                CC.Full.oneE? x (CC.Full.oneFvs x G)
+                    (CC.Full.unmerge2 ue1 (CC.Full.oneFvs x G)
+                      (if b then eE.drop 1 else eE)) = some v :=
+              ih hLtG hLenTail hRecLookup
+            cases b with
+            | false =>
+                simpa [CC.Full.oneE?, CC.Full.oneFvs, CC.Full.unmerge2, hEq] using hRec
+            | true =>
+                cases eE with
+                | nil =>
+                    simpa [CC.Full.oneE?, CC.Full.oneFvs, CC.Full.unmerge2, hEq, unmerge2_nil] using hRec
+                | cons y eE =>
+                    simpa [CC.Full.oneE?, CC.Full.oneFvs, CC.Full.unmerge2, hEq] using hRec
+
+theorem oneE?_oneFvs_self
+    {x G : Nat} {v : Closed.Val} :
+    x < G →
+    CC.Full.oneE? x (CC.Full.oneFvs x G) [v] = some v := by
+  intro hLt
+  induction G with
+  | zero =>
+      cases Nat.not_lt_zero x hLt
+  | succ G ih =>
+      by_cases hEq : x = G
+      · subst hEq
+        simp [CC.Full.oneE?, CC.Full.oneFvs, oneFvs_length]
+      · have hLtG : x < G := Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hLt) hEq
+        have hRec : CC.Full.oneE? x (CC.Full.oneFvs x G) [v] = some v := ih hLtG
+        have hNeLen : x ≠ (CC.Full.oneFvs x G).length := by
+          simpa [oneFvs_length] using hEq
+        simp [CC.Full.oneE?, CC.Full.oneFvs, hEq, hNeLen, hRec]
+
+theorem oneE?_oneFvs_self_cons
+    {x G : Nat} {v : Closed.Val} {eE : List Closed.Val} :
+    x < G →
+    CC.Full.oneE? x (CC.Full.oneFvs x G) (v :: eE) = some v := by
+  intro hLt
+  induction G with
+  | zero =>
+      cases Nat.not_lt_zero x hLt
+  | succ G ih =>
+      by_cases hEq : x = G
+      · subst hEq
+        simp [CC.Full.oneE?, CC.Full.oneFvs, oneFvs_length]
+      · have hLtG : x < G := Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hLt) hEq
+        have hNeLen : x ≠ (CC.Full.oneFvs x G).length := by
+          simpa [oneFvs_length] using hEq
+        have hRec :
+            CC.Full.oneE? x (CC.Full.oneFvs x G) (v :: eE) = some v :=
+          ih hLtG
+        simp [CC.Full.oneE?, CC.Full.oneFvs, hEq, hNeLen, hRec]
+
+theorem ccPrimop'_unit_payload_correct
+    (fuel G : Nat)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfP G CPS.Primop.Unit)
+    (h : Closed.Heap)
+    (eE : List Closed.Val)
+    (k : Closed.Val → Closed.ExpV)
+    (r : Closed.Result) :
+    Closed.Eval s h (k Closed.Val.VUnit) r →
+    Closed.Eval s h
+      ((ccPrimop' (fuel + 1) G CPS.Primop.Unit s hWf).payloadP' eE k)
+      r := by
+  intro hEval
+  simpa [ccPrimop'] using
+    (Closed.Eval.EvalBind
+      (s := s)
+      (h1 := h)
+      (p := Closed.Primop.Unit)
+      (e := k)
+      (h2 := h)
+      (v1 := Closed.Val.VUnit)
+      (v2 := r)
+      (Closed.EvalP.EvalUnit (h := h))
+      hEval)
+
+theorem ccPrimop'_const_payload_correct
+    (fuel G : Nat)
+    (b : LeanCompiler.Untyped.Base.Base)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfP G (CPS.Primop.Const b))
+    (h : Closed.Heap)
+    (eE : List Closed.Val)
+    (k : Closed.Val → Closed.ExpV)
+    (r : Closed.Result) :
+    Closed.Eval s h (k (Closed.Val.VBase b)) r →
+    Closed.Eval s h
+      ((ccPrimop' (fuel + 1) G (CPS.Primop.Const b) s hWf).payloadP' eE k)
+      r := by
+  intro hEval
+  simpa [ccPrimop'] using
+    (Closed.Eval.EvalBind
+      (s := s)
+      (h1 := h)
+      (p := Closed.Primop.Const b)
+      (e := k)
+      (h2 := h)
+      (v1 := Closed.Val.VBase b)
+      (v2 := r)
+      (Closed.EvalP.EvalConst (h := h) b)
+      hEval)
+
+theorem ccPrimop'_pair_payload_correct
+    (fuel G : Nat)
+    (x1 x2 : Nat)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfP G (CPS.Primop.Pair x1 x2))
+    (h : Closed.Heap)
+    (eE : List Closed.Val)
+    (k : Closed.Val → Closed.ExpV)
+    (r : Closed.Result)
+    (v1 v2 : Closed.Val) :
+    CC.Full.oneE? x1 (CC.Full.oneFvs x1 G)
+      (CC.Full.unmerge1 (CC.Full.oneFvs x1 G) (CC.Full.oneFvs x2 G) eE) = some v1 →
+    CC.Full.oneE? x2 (CC.Full.oneFvs x2 G)
+      (CC.Full.unmerge2 (CC.Full.oneFvs x1 G) (CC.Full.oneFvs x2 G) eE) = some v2 →
+    Closed.Eval s h (k (Closed.Val.VPair v1 v2)) r →
+    Closed.Eval s h
+      ((ccPrimop' (fuel + 1) G (CPS.Primop.Pair x1 x2) s hWf).payloadP' eE k)
+      r := by
+  intro h1 h2 hEval
+  have hBind :
+      Closed.Eval s h (Closed.Exp.Bind (Closed.Primop.Pair v1 v2) k) r := by
+    exact Closed.Eval.EvalBind
+      (s := s)
+      (h1 := h)
+      (p := Closed.Primop.Pair v1 v2)
+      (e := k)
+      (h2 := h)
+      (v1 := Closed.Val.VPair v1 v2)
+      (v2 := r)
+      (Closed.EvalP.EvalPair (h := h) v1 v2)
+      hEval
+  simpa [ccPrimop'] using
+    (withTwoE_eval_of_some (s := s) (h := h) (r := r)
+      (x1 := x1) (ue1 := CC.Full.oneFvs x1 G)
+      (x2 := x2) (ue2 := CC.Full.oneFvs x2 G)
+      (eE := eE)
+      (k := fun v1' v2' => Closed.Exp.Bind (Closed.Primop.Pair v1' v2') k)
+      (v1 := v1) (v2 := v2)
+      h1 h2 hBind)
+
+theorem ccPrimop'_pair_payload_correct_of_merge
+    (fuel G : Nat)
+    (x1 x2 : Nat)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfP G (CPS.Primop.Pair x1 x2))
+    (h : Closed.Heap)
+    (eE : List Closed.Val)
+    (k : Closed.Val → Closed.ExpV)
+    (r : Closed.Result)
+    (v1 v2 : Closed.Val) :
+    x1 < G →
+    x2 < G →
+    CC.Full.oneE? x1 (CC.Full.mergeFvs (CC.Full.oneFvs x1 G) (CC.Full.oneFvs x2 G)) eE = some v1 →
+    CC.Full.oneE? x2 (CC.Full.mergeFvs (CC.Full.oneFvs x1 G) (CC.Full.oneFvs x2 G)) eE = some v2 →
+    Closed.Eval s h (k (Closed.Val.VPair v1 v2)) r →
+    Closed.Eval s h
+      ((ccPrimop' (fuel + 1) G (CPS.Primop.Pair x1 x2) s hWf).payloadP' eE k)
+      r := by
+  intro hLt1 hLt2 hLookup1 hLookup2 hEval
+  have h1 :
+      CC.Full.oneE? x1 (CC.Full.oneFvs x1 G)
+        (CC.Full.unmerge1 (CC.Full.oneFvs x1 G) (CC.Full.oneFvs x2 G) eE) = some v1 :=
+    oneE?_oneFvs_unmerge1_of_merge
+      (x := x1) (G := G) (ue2 := CC.Full.oneFvs x2 G) (eE := eE) (v := v1)
+      hLt1
+      (by simpa [oneFvs_length])
+      hLookup1
+  have h2 :
+      CC.Full.oneE? x2 (CC.Full.oneFvs x2 G)
+        (CC.Full.unmerge2 (CC.Full.oneFvs x1 G) (CC.Full.oneFvs x2 G) eE) = some v2 :=
+    oneE?_oneFvs_unmerge2_of_merge
+      (x := x2) (G := G) (ue1 := CC.Full.oneFvs x1 G) (eE := eE) (v := v2)
+      hLt2
+      (by simpa [oneFvs_length])
+      hLookup2
+  exact ccPrimop'_pair_payload_correct fuel G x1 x2 s hWf h eE k r v1 v2 h1 h2 hEval
+
+theorem ccPrimop'_fst_payload_correct
+    (fuel G : Nat)
+    (x : Nat)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfP G (CPS.Primop.EFst x))
+    (h : Closed.Heap)
+    (eE : List Closed.Val)
+    (k : Closed.Val → Closed.ExpV)
+    (r : Closed.Result)
+    (v1 v2 : Closed.Val) :
+    CC.Full.oneE? x (CC.Full.oneFvs x G) eE = some (Closed.Val.VPair v1 v2) →
+    Closed.Eval s h (k v1) r →
+    Closed.Eval s h
+      ((ccPrimop' (fuel + 1) G (CPS.Primop.EFst x) s hWf).payloadP' eE k)
+      r := by
+  intro hLookup hEval
+  simpa [ccPrimop'] using
+    (withOneE_bind_correct_of_some
+      (s := s) (h := h) (h' := h) (r := r)
+      (x := x) (ue := CC.Full.oneFvs x G) (eE := eE)
+      (p := fun v => Closed.Primop.EFst v)
+      (k := k)
+      (vx := Closed.Val.VPair v1 v2)
+      (vy := v1)
+      hLookup
+      (Closed.EvalP.EvalFst (h := h) v1 v2)
+      hEval)
+
+theorem ccPrimop'_snd_payload_correct
+    (fuel G : Nat)
+    (x : Nat)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfP G (CPS.Primop.ESnd x))
+    (h : Closed.Heap)
+    (eE : List Closed.Val)
+    (k : Closed.Val → Closed.ExpV)
+    (r : Closed.Result)
+    (v1 v2 : Closed.Val) :
+    CC.Full.oneE? x (CC.Full.oneFvs x G) eE = some (Closed.Val.VPair v1 v2) →
+    Closed.Eval s h (k v2) r →
+    Closed.Eval s h
+      ((ccPrimop' (fuel + 1) G (CPS.Primop.ESnd x) s hWf).payloadP' eE k)
+      r := by
+  intro hLookup hEval
+  simpa [ccPrimop'] using
+    (withOneE_bind_correct_of_some
+      (s := s) (h := h) (h' := h) (r := r)
+      (x := x) (ue := CC.Full.oneFvs x G) (eE := eE)
+      (p := fun v => Closed.Primop.ESnd v)
+      (k := k)
+      (vx := Closed.Val.VPair v1 v2)
+      (vy := v2)
+      hLookup
+      (Closed.EvalP.EvalSnd (h := h) v1 v2)
+      hEval)
+
+theorem ccPrimop'_inl_payload_correct
+    (fuel G : Nat)
+    (x : Nat)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfP G (CPS.Primop.EInl x))
+    (h : Closed.Heap)
+    (eE : List Closed.Val)
+    (k : Closed.Val → Closed.ExpV)
+    (r : Closed.Result)
+    (v : Closed.Val) :
+    CC.Full.oneE? x (CC.Full.oneFvs x G) eE = some v →
+    Closed.Eval s h (k (Closed.Val.VInl v)) r →
+    Closed.Eval s h
+      ((ccPrimop' (fuel + 1) G (CPS.Primop.EInl x) s hWf).payloadP' eE k)
+      r := by
+  intro hLookup hEval
+  simpa [ccPrimop'] using
+    (withOneE_bind_correct_of_some
+      (s := s) (h := h) (h' := h) (r := r)
+      (x := x) (ue := CC.Full.oneFvs x G) (eE := eE)
+      (p := fun v' => Closed.Primop.EInl v')
+      (k := k)
+      (vx := v)
+      (vy := Closed.Val.VInl v)
+      hLookup
+      (Closed.EvalP.EvalInl (h := h) v)
+      hEval)
+
+theorem ccPrimop'_inr_payload_correct
+    (fuel G : Nat)
+    (x : Nat)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfP G (CPS.Primop.EInr x))
+    (h : Closed.Heap)
+    (eE : List Closed.Val)
+    (k : Closed.Val → Closed.ExpV)
+    (r : Closed.Result)
+    (v : Closed.Val) :
+    CC.Full.oneE? x (CC.Full.oneFvs x G) eE = some v →
+    Closed.Eval s h (k (Closed.Val.VInr v)) r →
+    Closed.Eval s h
+      ((ccPrimop' (fuel + 1) G (CPS.Primop.EInr x) s hWf).payloadP' eE k)
+      r := by
+  intro hLookup hEval
+  simpa [ccPrimop'] using
+    (withOneE_bind_correct_of_some
+      (s := s) (h := h) (h' := h) (r := r)
+      (x := x) (ue := CC.Full.oneFvs x G) (eE := eE)
+      (p := fun v' => Closed.Primop.EInr v')
+      (k := k)
+      (vx := v)
+      (vy := Closed.Val.VInr v)
+      hLookup
+      (Closed.EvalP.EvalInr (h := h) v)
+      hEval)
+
+theorem ccPrimop'_new_payload_correct
+    (fuel G : Nat)
+    (x : Nat)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfP G (CPS.Primop.New x))
+    (h : Closed.Heap)
+    (eE : List Closed.Val)
+    (k : Closed.Val → Closed.ExpV)
+    (r : Closed.Result)
+    (v : Closed.Val) :
+    CC.Full.oneE? x (CC.Full.oneFvs x G) eE = some v →
+    Closed.Eval s (v :: h) (k (Closed.Val.VRef h.length)) r →
+    Closed.Eval s h
+      ((ccPrimop' (fuel + 1) G (CPS.Primop.New x) s hWf).payloadP' eE k)
+      r := by
+  intro hLookup hEval
+  simpa [ccPrimop'] using
+    (withOneE_bind_correct_of_some
+      (s := s) (h := h) (h' := v :: h) (r := r)
+      (x := x) (ue := CC.Full.oneFvs x G) (eE := eE)
+      (p := fun v' => Closed.Primop.New v')
+      (k := k)
+      (vx := v)
+      (vy := Closed.Val.VRef h.length)
+      hLookup
+      (Closed.EvalP.EvalNew (h := h) v)
+      hEval)
+
+theorem ccPrimop'_read_payload_correct
+    (fuel G : Nat)
+    (x : Nat)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfP G (CPS.Primop.Read x))
+    (h : Closed.Heap)
+    (eE : List Closed.Val)
+    (k : Closed.Val → Closed.ExpV)
+    (r : Closed.Result)
+    (loc : Nat)
+    (v : Closed.Val) :
+    CC.Full.oneE? x (CC.Full.oneFvs x G) eE = some (Closed.Val.VRef loc) →
+    Closed.lookup? h loc = some v →
+    Closed.Eval s h (k v) r →
+    Closed.Eval s h
+      ((ccPrimop' (fuel + 1) G (CPS.Primop.Read x) s hWf).payloadP' eE k)
+      r := by
+  intro hLookup hRead hEval
+  simpa [ccPrimop'] using
+    (withOneE_bind_correct_of_some
+      (s := s) (h := h) (h' := h) (r := r)
+      (x := x) (ue := CC.Full.oneFvs x G) (eE := eE)
+      (p := fun v' => Closed.Primop.Read v')
+      (k := k)
+      (vx := Closed.Val.VRef loc)
+      (vy := v)
+      hLookup
+      (Closed.EvalP.EvalRead (h := h) (r := loc) (v := v) hRead)
+      hEval)
+
+theorem ccPrimop'_write_payload_correct
+    (fuel G : Nat)
+    (x1 x2 : Nat)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfP G (CPS.Primop.Write x1 x2))
+    (h : Closed.Heap)
+    (eE : List Closed.Val)
+    (k : Closed.Val → Closed.ExpV)
+    (r : Closed.Result)
+    (loc : Nat)
+    (v : Closed.Val) :
+    CC.Full.oneE? x1 (CC.Full.oneFvs x1 G)
+      (CC.Full.unmerge1 (CC.Full.oneFvs x1 G) (CC.Full.oneFvs x2 G) eE) = some (Closed.Val.VRef loc) →
+    CC.Full.oneE? x2 (CC.Full.oneFvs x2 G)
+      (CC.Full.unmerge2 (CC.Full.oneFvs x1 G) (CC.Full.oneFvs x2 G) eE) = some v →
+    Closed.Eval s (Closed.updateAt h loc v) (k Closed.Val.VUnit) r →
+    Closed.Eval s h
+      ((ccPrimop' (fuel + 1) G (CPS.Primop.Write x1 x2) s hWf).payloadP' eE k)
+      r := by
+  intro h1 h2 hEval
+  simpa [ccPrimop'] using
+    (withTwoE_bind_correct_of_some
+      (s := s) (h := h) (h' := Closed.updateAt h loc v) (r := r)
+      (x1 := x1) (ue1 := CC.Full.oneFvs x1 G)
+      (x2 := x2) (ue2 := CC.Full.oneFvs x2 G)
+      (eE := eE)
+      (p := fun v1 v2 => Closed.Primop.Write v1 v2)
+      (k := k)
+      (vx1 := Closed.Val.VRef loc) (vx2 := v)
+      (vy := Closed.Val.VUnit)
+      h1 h2
+      (Closed.EvalP.EvalWrite (h := h) (r := loc) (v := v))
+      hEval)
+
+theorem ccPrimop'_write_payload_correct_of_merge
+    (fuel G : Nat)
+    (x1 x2 : Nat)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfP G (CPS.Primop.Write x1 x2))
+    (h : Closed.Heap)
+    (eE : List Closed.Val)
+    (k : Closed.Val → Closed.ExpV)
+    (r : Closed.Result)
+    (loc : Nat)
+    (v : Closed.Val) :
+    x1 < G →
+    x2 < G →
+    CC.Full.oneE? x1 (CC.Full.mergeFvs (CC.Full.oneFvs x1 G) (CC.Full.oneFvs x2 G)) eE =
+      some (Closed.Val.VRef loc) →
+    CC.Full.oneE? x2 (CC.Full.mergeFvs (CC.Full.oneFvs x1 G) (CC.Full.oneFvs x2 G)) eE =
+      some v →
+    Closed.Eval s (Closed.updateAt h loc v) (k Closed.Val.VUnit) r →
+    Closed.Eval s h
+      ((ccPrimop' (fuel + 1) G (CPS.Primop.Write x1 x2) s hWf).payloadP' eE k)
+      r := by
+  intro hLt1 hLt2 hLookup1 hLookup2 hEval
+  have h1 :
+      CC.Full.oneE? x1 (CC.Full.oneFvs x1 G)
+        (CC.Full.unmerge1 (CC.Full.oneFvs x1 G) (CC.Full.oneFvs x2 G) eE) =
+          some (Closed.Val.VRef loc) :=
+    oneE?_oneFvs_unmerge1_of_merge
+      (x := x1) (G := G) (ue2 := CC.Full.oneFvs x2 G)
+      (eE := eE) (v := Closed.Val.VRef loc)
+      hLt1
+      (by simpa [oneFvs_length])
+      hLookup1
+  have h2 :
+      CC.Full.oneE? x2 (CC.Full.oneFvs x2 G)
+        (CC.Full.unmerge2 (CC.Full.oneFvs x1 G) (CC.Full.oneFvs x2 G) eE) = some v :=
+    oneE?_oneFvs_unmerge2_of_merge
+      (x := x2) (G := G) (ue1 := CC.Full.oneFvs x1 G)
+      (eE := eE) (v := v)
+      hLt2
+      (by simpa [oneFvs_length])
+      hLookup2
+  exact ccPrimop'_write_payload_correct fuel G x1 x2 s hWf h eE k r loc v h1 h2 hEval
+
+theorem ccPrimop'_eq_payload_correct
+    (fuel G : Nat)
+    (x1 x2 : Nat)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfP G (CPS.Primop.Eq x1 x2))
+    (h : Closed.Heap)
+    (eE : List Closed.Val)
+    (k : Closed.Val → Closed.ExpV)
+    (r : Closed.Result)
+    (v1 v2 vy : Closed.Val) :
+    CC.Full.oneE? x1 (CC.Full.oneFvs x1 G)
+      (CC.Full.unmerge1 (CC.Full.oneFvs x1 G) (CC.Full.oneFvs x2 G) eE) = some v1 →
+    CC.Full.oneE? x2 (CC.Full.oneFvs x2 G)
+      (CC.Full.unmerge2 (CC.Full.oneFvs x1 G) (CC.Full.oneFvs x2 G) eE) = some v2 →
+    Closed.EvalP h (Closed.Primop.Eq v1 v2) h vy →
+    Closed.Eval s h (k vy) r →
+    Closed.Eval s h
+      ((ccPrimop' (fuel + 1) G (CPS.Primop.Eq x1 x2) s hWf).payloadP' eE k)
+      r := by
+  intro h1 h2 hPrim hCont
+  simpa [ccPrimop'] using
+    (withTwoE_bind_correct_of_some
+      (s := s) (h := h) (h' := h) (r := r)
+      (x1 := x1) (ue1 := CC.Full.oneFvs x1 G)
+      (x2 := x2) (ue2 := CC.Full.oneFvs x2 G)
+      (eE := eE)
+      (p := fun v1' v2' => Closed.Primop.Eq v1' v2')
+      (k := k)
+      (vx1 := v1) (vx2 := v2) (vy := vy)
+      h1 h2 hPrim hCont)
+
+theorem ccPrimop'_eq_payload_correct_of_merge
+    (fuel G : Nat)
+    (x1 x2 : Nat)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfP G (CPS.Primop.Eq x1 x2))
+    (h : Closed.Heap)
+    (eE : List Closed.Val)
+    (k : Closed.Val → Closed.ExpV)
+    (r : Closed.Result)
+    (v1 v2 vy : Closed.Val) :
+    x1 < G →
+    x2 < G →
+    CC.Full.oneE? x1 (CC.Full.mergeFvs (CC.Full.oneFvs x1 G) (CC.Full.oneFvs x2 G)) eE = some v1 →
+    CC.Full.oneE? x2 (CC.Full.mergeFvs (CC.Full.oneFvs x1 G) (CC.Full.oneFvs x2 G)) eE = some v2 →
+    Closed.EvalP h (Closed.Primop.Eq v1 v2) h vy →
+    Closed.Eval s h (k vy) r →
+    Closed.Eval s h
+      ((ccPrimop' (fuel + 1) G (CPS.Primop.Eq x1 x2) s hWf).payloadP' eE k)
+      r := by
+  intro hLt1 hLt2 hLookup1 hLookup2 hPrim hCont
+  have h1 :
+      CC.Full.oneE? x1 (CC.Full.oneFvs x1 G)
+        (CC.Full.unmerge1 (CC.Full.oneFvs x1 G) (CC.Full.oneFvs x2 G) eE) = some v1 :=
+    oneE?_oneFvs_unmerge1_of_merge
+      (x := x1) (G := G) (ue2 := CC.Full.oneFvs x2 G) (eE := eE) (v := v1)
+      hLt1
+      (by simpa [oneFvs_length])
+      hLookup1
+  have h2 :
+      CC.Full.oneE? x2 (CC.Full.oneFvs x2 G)
+        (CC.Full.unmerge2 (CC.Full.oneFvs x1 G) (CC.Full.oneFvs x2 G) eE) = some v2 :=
+    oneE?_oneFvs_unmerge2_of_merge
+      (x := x2) (G := G) (ue1 := CC.Full.oneFvs x1 G) (eE := eE) (v := v2)
+      hLt2
+      (by simpa [oneFvs_length])
+      hLookup2
+  exact ccPrimop'_eq_payload_correct fuel G x1 x2 s hWf h eE k r v1 v2 vy h1 h2 hPrim hCont
+
+theorem ccExp'_call_payload_correct_of_merge
+    (fuel G : Nat)
+    (f x : Nat)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfE G (CPS.Exp.Call f x))
+    (h : Closed.Heap)
+    (eE : List Closed.Val)
+    (r : Closed.Result)
+    (env xv : Closed.Val)
+    (l : Nat) :
+    f < G →
+    x < G →
+    CC.Full.oneE? f (CC.Full.mergeFvs (CC.Full.oneFvs f G) (CC.Full.oneFvs x G)) eE =
+      some (Closed.Val.VPair env (Closed.Val.VCont l)) →
+    CC.Full.oneE? x (CC.Full.mergeFvs (CC.Full.oneFvs f G) (CC.Full.oneFvs x G)) eE = some xv →
+    Closed.Eval s h (Closed.Exp.Call (Closed.Val.VCont l) (Closed.Val.VPair env xv)) r →
+    Closed.Eval s h ((ccExp' (fuel + 1) G (CPS.Exp.Call f x) s hWf).payloadE' eE) r := by
+  intro hLtF hLtX hLookupF hLookupX hCall
+  have hF :
+      CC.Full.oneE? f (CC.Full.oneFvs f G)
+        (CC.Full.unmerge1 (CC.Full.oneFvs f G) (CC.Full.oneFvs x G) eE) =
+          some (Closed.Val.VPair env (Closed.Val.VCont l)) :=
+    oneE?_oneFvs_unmerge1_of_merge
+      (x := f) (G := G) (ue2 := CC.Full.oneFvs x G)
+      (eE := eE) (v := Closed.Val.VPair env (Closed.Val.VCont l))
+      hLtF
+      (by simpa [oneFvs_length])
+      hLookupF
+  have hX :
+      CC.Full.oneE? x (CC.Full.oneFvs x G)
+        (CC.Full.unmerge2 (CC.Full.oneFvs f G) (CC.Full.oneFvs x G) eE) = some xv :=
+    oneE?_oneFvs_unmerge2_of_merge
+      (x := x) (G := G) (ue1 := CC.Full.oneFvs f G)
+      (eE := eE) (v := xv)
+      hLtX
+      (by simpa [oneFvs_length])
+      hLookupX
+  have hPair :
+      Closed.Eval s h
+        (Closed.Exp.Bind (Closed.Primop.Pair env xv) (fun p =>
+          Closed.Exp.Call (Closed.Val.VCont l) p))
+        r := by
+    exact Closed.Eval.EvalBind
+      (s := s)
+      (h1 := h)
+      (p := Closed.Primop.Pair env xv)
+      (e := fun p => Closed.Exp.Call (Closed.Val.VCont l) p)
+      (h2 := h)
+      (v1 := Closed.Val.VPair env xv)
+      (v2 := r)
+      (Closed.EvalP.EvalPair (h := h) env xv)
+      hCall
+  have hSnd :
+      Closed.Eval s h
+        (Closed.Exp.Bind (Closed.Primop.ESnd (Closed.Val.VPair env (Closed.Val.VCont l))) (fun f' =>
+          Closed.Exp.Bind (Closed.Primop.Pair env xv) (fun p =>
+            Closed.Exp.Call f' p)))
+        r := by
+    exact Closed.Eval.EvalBind
+      (s := s)
+      (h1 := h)
+      (p := Closed.Primop.ESnd (Closed.Val.VPair env (Closed.Val.VCont l)))
+      (e := fun f' =>
+        Closed.Exp.Bind (Closed.Primop.Pair env xv) (fun p =>
+          Closed.Exp.Call f' p))
+      (h2 := h)
+      (v1 := Closed.Val.VCont l)
+      (v2 := r)
+      (Closed.EvalP.EvalSnd (h := h) env (Closed.Val.VCont l))
+      (by simpa using hPair)
+  have hBody :
+      Closed.Eval s h
+        (Closed.Exp.Bind (Closed.Primop.EFst (Closed.Val.VPair env (Closed.Val.VCont l))) (fun env' =>
+          Closed.Exp.Bind (Closed.Primop.ESnd (Closed.Val.VPair env (Closed.Val.VCont l))) (fun f' =>
+            Closed.Exp.Bind (Closed.Primop.Pair env' xv) (fun p =>
+              Closed.Exp.Call f' p))))
+        r := by
+    exact Closed.Eval.EvalBind
+      (s := s)
+      (h1 := h)
+      (p := Closed.Primop.EFst (Closed.Val.VPair env (Closed.Val.VCont l)))
+      (e := fun env' =>
+        Closed.Exp.Bind (Closed.Primop.ESnd (Closed.Val.VPair env (Closed.Val.VCont l))) (fun f' =>
+          Closed.Exp.Bind (Closed.Primop.Pair env' xv) (fun p =>
+            Closed.Exp.Call f' p)))
+      (h2 := h)
+      (v1 := env)
+      (v2 := r)
+      (Closed.EvalP.EvalFst (h := h) env (Closed.Val.VCont l))
+      (by simpa using hSnd)
+  have hWithX :
+      Closed.Eval s h
+        (CC.Full.withOneE x (CC.Full.oneFvs x G)
+          (CC.Full.unmerge2 (CC.Full.oneFvs f G) (CC.Full.oneFvs x G) eE)
+          (fun xv' =>
+            Closed.Exp.Bind (Closed.Primop.EFst (Closed.Val.VPair env (Closed.Val.VCont l))) (fun env' =>
+              Closed.Exp.Bind (Closed.Primop.ESnd (Closed.Val.VPair env (Closed.Val.VCont l))) (fun f' =>
+                Closed.Exp.Bind (Closed.Primop.Pair env' xv') (fun p =>
+                  Closed.Exp.Call f' p)))))
+        r :=
+    withOneE_eval_of_some (s := s) (h := h) (r := r)
+      (x := x) (ue := CC.Full.oneFvs x G) (eE := CC.Full.unmerge2 (CC.Full.oneFvs f G) (CC.Full.oneFvs x G) eE)
+      (k := fun xv' =>
+        Closed.Exp.Bind (Closed.Primop.EFst (Closed.Val.VPair env (Closed.Val.VCont l))) (fun env' =>
+          Closed.Exp.Bind (Closed.Primop.ESnd (Closed.Val.VPair env (Closed.Val.VCont l))) (fun f' =>
+            Closed.Exp.Bind (Closed.Primop.Pair env' xv') (fun p =>
+              Closed.Exp.Call f' p))))
+      (v := xv)
+      hX
+      hBody
+  have hWithF :
+      Closed.Eval s h
+        (CC.Full.withOneE f (CC.Full.oneFvs f G)
+          (CC.Full.unmerge1 (CC.Full.oneFvs f G) (CC.Full.oneFvs x G) eE)
+          (fun fv =>
+            CC.Full.withOneE x (CC.Full.oneFvs x G)
+              (CC.Full.unmerge2 (CC.Full.oneFvs f G) (CC.Full.oneFvs x G) eE)
+              (fun xv' =>
+                Closed.Exp.Bind (Closed.Primop.EFst fv) (fun env' =>
+                  Closed.Exp.Bind (Closed.Primop.ESnd fv) (fun f' =>
+                    Closed.Exp.Bind (Closed.Primop.Pair env' xv') (fun p =>
+                      Closed.Exp.Call f' p))))))
+        r :=
+    withOneE_eval_of_some (s := s) (h := h) (r := r)
+      (x := f) (ue := CC.Full.oneFvs f G) (eE := CC.Full.unmerge1 (CC.Full.oneFvs f G) (CC.Full.oneFvs x G) eE)
+      (k := fun fv =>
+        CC.Full.withOneE x (CC.Full.oneFvs x G)
+          (CC.Full.unmerge2 (CC.Full.oneFvs f G) (CC.Full.oneFvs x G) eE)
+          (fun xv' =>
+            Closed.Exp.Bind (Closed.Primop.EFst fv) (fun env' =>
+              Closed.Exp.Bind (Closed.Primop.ESnd fv) (fun f' =>
+                Closed.Exp.Bind (Closed.Primop.Pair env' xv') (fun p =>
+                  Closed.Exp.Call f' p)))))
+      (v := Closed.Val.VPair env (Closed.Val.VCont l))
+      hF
+      hWithX
+  simpa [ccExp'] using hWithF
+
+theorem ccExp'_call_payload_correct
+    (fuel G : Nat)
+    (f x : Nat)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfE G (CPS.Exp.Call f x))
+    (h : Closed.Heap)
+    (eE : List Closed.Val)
+    (r : Closed.Result)
+    (env xv : Closed.Val)
+    (l : Nat) :
+    CC.Full.oneE? f (CC.Full.mergeFvs (CC.Full.oneFvs f G) (CC.Full.oneFvs x G)) eE =
+      some (Closed.Val.VPair env (Closed.Val.VCont l)) →
+    CC.Full.oneE? x (CC.Full.mergeFvs (CC.Full.oneFvs f G) (CC.Full.oneFvs x G)) eE = some xv →
+    Closed.Eval s h (Closed.Exp.Call (Closed.Val.VCont l) (Closed.Val.VPair env xv)) r →
+    Closed.Eval s h ((ccExp' (fuel + 1) G (CPS.Exp.Call f x) s hWf).payloadE' eE) r := by
+  intro hLookupF hLookupX hCall
+  exact ccExp'_call_payload_correct_of_merge fuel G f x s hWf h eE r env xv l
+    hWf.1 hWf.2 hLookupF hLookupX hCall
+
+/--
+Closure-store extension relation for Closed semantics:
+every label valid in `s1` keeps pointing to the same closure in `s2`.
+-/
+def Extends (s1 s2 : Closed.Closures) : Prop :=
+  ∀ l f, Closed.lookupRev? s1 l = some f → Closed.lookupRev? s2 l = some f
+
+theorem extends_refl (s : Closed.Closures) : Extends s s := by
+  intro l f hLookup
+  exact hLookup
+
+theorem extends_trans {s1 s2 s3 : Closed.Closures} :
+    Extends s1 s2 → Extends s2 s3 → Extends s1 s3 := by
+  intro h12 h23 l f hLookup
+  exact h23 l f (h12 l f hLookup)
+
+theorem extends_cons (f : Closed.Closure) (s : Closed.Closures) :
+    Extends s (f :: s) := by
+  intro l g hLookup
+  have hLt : l < s.length := Closed.lookupRev?_some_lt hLookup
+  have hNe : l ≠ s.length := Nat.ne_of_lt hLt
+  simpa [Closed.lookupRev?, hNe] using hLookup
+
+theorem extends_length_le {s1 s2 : Closed.Closures} :
+    Extends s1 s2 →
+    s1.length ≤ s2.length := by
+  intro hExt
+  cases s1 with
+  | nil =>
+      simp
+  | cons f s =>
+      have hLookup : Closed.lookupRev? (f :: s) s.length = some f := by
+        simp [Closed.lookupRev?]
+      have hLookup' : Closed.lookupRev? s2 s.length = some f := hExt s.length f hLookup
+      have hLt : s.length < s2.length := Closed.lookupRev?_some_lt hLookup'
+      simpa using Nat.succ_le_of_lt hLt
+
+theorem eval_monotone :
+    ∀ {s1 s2 : Closed.Closures} {h : Closed.Heap} {e : Closed.ExpV} {r : Closed.Result},
+      Extends s1 s2 →
+      Closed.Eval s1 h e r →
+      Closed.Eval s2 h e r := by
+  intro s1 s2 h e r hExt hEval
+  induction hEval generalizing s2 with
+  | EvalHalt h v =>
+      exact Closed.Eval.EvalHalt (s := s2) (h := h) (v := v)
+  | EvalApp h1 l v f r hLookup hBody ih =>
+      have hLookup' : Closed.lookupRev? s2 l = some f := hExt l f hLookup
+      exact Closed.Eval.EvalApp
+        (s := s2)
+        (h1 := h1)
+        (l := l)
+        (v := v)
+        (f := f)
+        (r := r)
+        hLookup'
+        (ih hExt)
+  | EvalBind h1 p e h2 v1 v2 hPrim hCont ih =>
+      exact Closed.Eval.EvalBind
+        (s := s2)
+        (h1 := h1)
+        (p := p)
+        (e := e)
+        (h2 := h2)
+        (v1 := v1)
+        (v2 := v2)
+        hPrim
+        (ih hExt)
+  | EvalCaseL h1 v e1 e2 r hCase ih =>
+      exact Closed.Eval.EvalCaseL
+        (s := s2)
+        (h1 := h1)
+        (v := v)
+        (e1 := e1)
+        (e2 := e2)
+        (r := r)
+        (ih hExt)
+  | EvalCaseR h1 v e1 e2 r hCase ih =>
+      exact Closed.Eval.EvalCaseR
+        (s := s2)
+        (h1 := h1)
+        (v := v)
+        (e1 := e1)
+        (e2 := e2)
+        (r := r)
+        (ih hExt)
+  | EvalUncaught h v =>
+      exact Closed.Eval.EvalUncaught (s := s2) (h := h) (v := v)
+
+theorem extends_cons_of_eqLen
+    {s1 s2 : Closed.Closures}
+    {f : Closed.Closure} :
+    Extends s1 s2 →
+    s1.length = s2.length →
+    Extends (f :: s1) (f :: s2) := by
+  intro hExt hLen l g hLookup
+  by_cases hTop : l = s1.length
+  · subst hTop
+    have hg : f = g := by
+      simpa [Closed.lookupRev?] using hLookup
+    subst hg
+    simpa [Closed.lookupRev?, hLen]
+  · have hLookupOld : Closed.lookupRev? s1 l = some g := by
+      simpa [Closed.lookupRev?, hTop] using hLookup
+    have hLookupOld' : Closed.lookupRev? s2 l = some g := hExt l g hLookupOld
+    have hTop' : l ≠ s2.length := by
+      intro hEq
+      exact hTop (hEq.trans hLen.symm)
+    simpa [Closed.lookupRev?, hTop'] using hLookupOld'
+
+theorem evalPr_monotone :
+    ∀ {s1 s2 : Closed.Closures} {pr : Closed.ProgV} {r : Closed.Result},
+      Extends s1 s2 →
+      s1.length = s2.length →
+      Closed.EvalPr s1 pr r →
+      Closed.EvalPr s2 pr r := by
+  intro s1 s2 pr r hExt hLen hEval
+  induction hEval generalizing s2 with
+  | EvalBody s e r hEval =>
+      exact Closed.EvalPr.EvalBody
+        (s := s2)
+        (e := e)
+        (r := r)
+        (eval_monotone (s1 := s) (s2 := s2) (h := []) (e := e) (r := r) hExt hEval)
+  | EvalAbs s f pr r hEval ih =>
+      have hExt' : Extends (f :: s) (f :: s2) :=
+        extends_cons_of_eqLen (s1 := s) (s2 := s2) (f := f) hExt hLen
+      have hLen' : (f :: s).length = (f :: s2).length := by
+        simpa [hLen]
+      have hRec :
+          Closed.EvalPr (f :: s2) (pr (Closed.Val.VCont s2.length)) r := by
+        simpa [hLen] using ih (s2 := f :: s2) hExt' hLen'
+      exact Closed.EvalPr.EvalAbs
+        (s := s2)
+        (f := f)
+        (pr := pr)
+        (r := r)
+        hRec
+
+mutual
+  theorem ccPrimop'_monotone :
+      ∀ (fuel : Nat) (G : Nat) (p : CPS.Primop Nat) (s : Closed.Closures)
+        (hWf : CC.Full.wfP G p),
+        Extends s (ccPrimop' fuel G p s hWf).sP := by
+    intro fuel G p s hWf
+    cases fuel with
+    | zero =>
+        simp [ccPrimop', extends_refl]
+    | succ fuel =>
+        cases p with
+        | Abs e =>
+            simpa [ccPrimop'] using
+              extends_trans
+                (ccExp'_monotone fuel (G + 2) (e (G + 1) G) s hWf)
+                (extends_cons
+                  (f := (fun F p =>
+                    Closed.Exp.Bind (Closed.Primop.EFst p) (fun veE =>
+                      Closed.Exp.Bind (Closed.Primop.ESnd p) (fun arg =>
+                        Closed.Exp.Bind (Closed.Primop.Pair veE F) (fun F' =>
+                          CC.Full.supplyEnv ((CC.Full.usedE (G + 2) (e (G + 1) G)).drop 2) veE (fun eEnv =>
+                            let bodyUsed := CC.Full.usedE (G + 2) (e (G + 1) G)
+                            let eWithArg := CC.Full.pushEnv arg (CC.Full.headFlag (bodyUsed.drop 1)) eEnv
+                            let eWithF := CC.Full.pushEnv F' (CC.Full.headFlag bodyUsed) eWithArg
+                            (ccExp' fuel (G + 2) (e (G + 1) G) s hWf).payloadE' eWithF))))))
+                  (s := (ccExp' fuel (G + 2) (e (G + 1) G) s hWf).sE))
+        | Unit =>
+            simp [ccPrimop', extends_refl]
+        | Pair x1 x2 =>
+            simp [ccPrimop', extends_refl]
+        | EFst x =>
+            simp [ccPrimop', extends_refl]
+        | ESnd x =>
+            simp [ccPrimop', extends_refl]
+        | EInl x =>
+            simp [ccPrimop', extends_refl]
+        | EInr x =>
+            simp [ccPrimop', extends_refl]
+        | New x =>
+            simp [ccPrimop', extends_refl]
+        | Read x =>
+            simp [ccPrimop', extends_refl]
+        | Write x1 x2 =>
+            simp [ccPrimop', extends_refl]
+        | Const b =>
+            simp [ccPrimop', extends_refl]
+        | Eq x1 x2 =>
+            simp [ccPrimop', extends_refl]
+
+  theorem ccExp'_monotone :
+      ∀ (fuel : Nat) (G : Nat) (e : CPS.Exp Nat) (s : Closed.Closures)
+        (hWf : CC.Full.wfE G e),
+        Extends s (ccExp' fuel G e s hWf).sE := by
+    intro fuel G e s hWf
+    cases fuel with
+    | zero =>
+        simp [ccExp', extends_refl]
+    | succ fuel =>
+        cases e with
+        | EHalt x =>
+            simp [ccExp', extends_refl]
+        | EUncaught x =>
+            simp [ccExp', extends_refl]
+        | Call f x =>
+            simp [ccExp', extends_refl]
+        | Bind p e' =>
+            have hP : Extends s (ccPrimop' fuel G p s hWf.1).sP :=
+              ccPrimop'_monotone fuel G p s hWf.1
+            have hE :
+                Extends (ccPrimop' fuel G p s hWf.1).sP
+                  (ccExp' fuel (G + 1) (e' G) (ccPrimop' fuel G p s hWf.1).sP hWf.2).sE :=
+              ccExp'_monotone fuel (G + 1) (e' G) (ccPrimop' fuel G p s hWf.1).sP hWf.2
+            exact extends_trans hP hE
+        | ECase x e1 e2 =>
+            have h1 :
+                Extends s (ccExp' fuel (G + 1) (e1 G) s hWf.2.1).sE :=
+              ccExp'_monotone fuel (G + 1) (e1 G) s hWf.2.1
+            have h2 :
+                Extends (ccExp' fuel (G + 1) (e1 G) s hWf.2.1).sE
+                  (ccExp' fuel (G + 1) (e2 G) (ccExp' fuel (G + 1) (e1 G) s hWf.2.1).sE hWf.2.2).sE :=
+              ccExp'_monotone fuel (G + 1) (e2 G) (ccExp' fuel (G + 1) (e1 G) s hWf.2.1).sE hWf.2.2
+            exact extends_trans h1 h2
+end
+
+theorem ccExp'_monotone_trans
+    (fuel : Nat) (G : Nat) (e : CPS.Exp Nat)
+    (s1 s2 : Closed.Closures) (hWf : CC.Full.wfE G e) :
+    Extends (ccExp' fuel G e s1 hWf).sE s2 →
+    Extends s1 s2 := by
+  intro hExt
+  exact extends_trans (ccExp'_monotone fuel G e s1 hWf) hExt
+
+theorem ccPrimop'_monotone_trans
+    (fuel : Nat) (G : Nat) (p : CPS.Primop Nat)
+    (s1 s2 : Closed.Closures) (hWf : CC.Full.wfP G p) :
+    Extends (ccPrimop' fuel G p s1 hWf).sP s2 →
+    Extends s1 s2 := by
+  intro hExt
+  exact extends_trans (ccPrimop'_monotone fuel G p s1 hWf) hExt
+
 inductive NoAbsPrimop {var : Type} : CPS.Primop var → Prop where
   | unit : NoAbsPrimop .Unit
   | pair : ∀ x y, NoAbsPrimop (.Pair x y)
@@ -410,6 +1835,34 @@ inductive CompRLoose : CPS.Result → Closed.Result → Prop where
   | CompEx : ∀ v w,
       CompLoose v w →
       CompRLoose (.Ex v) (.Ex w)
+
+theorem compLoose_toClosedVal :
+    ∀ v : CPS.Val, CompLoose v (toClosedVal v) := by
+  intro v
+  induction v with
+  | VCont l =>
+      simpa [toClosedVal] using (CompLoose.CompCont l (Closed.Val.VCont l))
+  | VUnit =>
+      simpa [toClosedVal] using CompLoose.CompUnit
+  | VPair v1 v2 ih1 ih2 =>
+      simpa [toClosedVal] using CompLoose.CompPair v1 v2 (toClosedVal v1) (toClosedVal v2) ih1 ih2
+  | VInl v ih =>
+      simpa [toClosedVal] using CompLoose.CompInl v (toClosedVal v) ih
+  | VInr v ih =>
+      simpa [toClosedVal] using CompLoose.CompInr v (toClosedVal v) ih
+  | VRef l =>
+      simpa [toClosedVal] using (CompLoose.CompRef l (Closed.Val.VRef l))
+  | VBase b =>
+      simpa [toClosedVal] using (CompLoose.CompBase b)
+
+theorem compRLoose_toClosedResult :
+    ∀ r : CPS.Result, CompRLoose r (toClosedResult r) := by
+  intro r
+  cases r with
+  | Ans v =>
+      exact CompRLoose.CompAns v (toClosedVal v) (compLoose_toClosedVal v)
+  | Ex v =>
+      exact CompRLoose.CompEx v (toClosedVal v) (compLoose_toClosedVal v)
 
 theorem compLoose_of_comp :
     ∀ {v : CPS.Val} {w : Closed.Val},
@@ -653,6 +2106,78 @@ theorem ccCounterexampleEclFuel_compRLoose :
     CompRLoose (CPS.Result.Ans (CPS.Val.VCont 0))
       (Closed.Result.Ans (Closed.Val.VPair Closed.Val.VUnit (Closed.Val.VCont 0))) := by
   exact CompRLoose.CompAns _ _ (CompLoose.CompCont 0 _)
+
+theorem ccCounterexampleEvalCcProgFull :
+    Closed.EvalPr []
+      (CC.Full.CcProgFull ccCounterexampleExp ccCounterexampleWfFull Closed.Val)
+      (Closed.Result.Ans (Closed.Val.VPair Closed.Val.VUnit (Closed.Val.VCont 0))) := by
+  have hEvalBody :
+      Closed.EvalPr
+        [fun F p =>
+          Closed.Exp.Bind (Closed.Primop.EFst p) (fun veE =>
+            Closed.Exp.Bind (Closed.Primop.ESnd p) (fun arg =>
+              Closed.Exp.Bind (Closed.Primop.Pair veE F) (fun F' => Closed.Exp.EHalt arg)))]
+        (Closed.Prog.EBody
+          (Closed.Exp.Bind Closed.Primop.Unit (fun veE =>
+            Closed.Exp.Bind (Closed.Primop.Pair veE (Closed.Val.VCont 0)) (fun v =>
+              Closed.Exp.EHalt v))))
+        (Closed.Result.Ans (Closed.Val.VPair Closed.Val.VUnit (Closed.Val.VCont 0))) := by
+    exact Closed.EvalPr.EvalBody
+      (s := [fun F p =>
+        Closed.Exp.Bind (Closed.Primop.EFst p) (fun veE =>
+          Closed.Exp.Bind (Closed.Primop.ESnd p) (fun arg =>
+            Closed.Exp.Bind (Closed.Primop.Pair veE F) (fun F' => Closed.Exp.EHalt arg)))])
+      (e := Closed.Exp.Bind Closed.Primop.Unit (fun veE =>
+        Closed.Exp.Bind (Closed.Primop.Pair veE (Closed.Val.VCont 0)) (fun v => Closed.Exp.EHalt v)))
+      (r := Closed.Result.Ans (Closed.Val.VPair Closed.Val.VUnit (Closed.Val.VCont 0)))
+      ccCounterexampleEclFuel_eval
+  have hEvalPr :
+      Closed.EvalPr []
+        (Closed.Prog.Abs
+          (fun F p =>
+            Closed.Exp.Bind (Closed.Primop.EFst p) (fun veE =>
+              Closed.Exp.Bind (Closed.Primop.ESnd p) (fun arg =>
+                Closed.Exp.Bind (Closed.Primop.Pair veE F) (fun F' => Closed.Exp.EHalt arg))))
+          (fun f =>
+            Closed.Prog.EBody
+              (Closed.Exp.Bind Closed.Primop.Unit (fun veE =>
+                Closed.Exp.Bind (Closed.Primop.Pair veE f) (fun x =>
+                  Closed.Exp.EHalt x)))))
+        (Closed.Result.Ans (Closed.Val.VPair Closed.Val.VUnit (Closed.Val.VCont 0))) := by
+    exact Closed.EvalPr.EvalAbs
+      (s := [])
+      (f := fun F p =>
+        Closed.Exp.Bind (Closed.Primop.EFst p) (fun veE =>
+          Closed.Exp.Bind (Closed.Primop.ESnd p) (fun arg =>
+            Closed.Exp.Bind (Closed.Primop.Pair veE F) (fun F' => Closed.Exp.EHalt arg))))
+      (pr := fun f =>
+        Closed.Prog.EBody
+          (Closed.Exp.Bind Closed.Primop.Unit (fun veE =>
+            Closed.Exp.Bind (Closed.Primop.Pair veE f) (fun x =>
+              Closed.Exp.EHalt x))))
+      (r := Closed.Result.Ans (Closed.Val.VPair Closed.Val.VUnit (Closed.Val.VCont 0)))
+      (by
+        simpa using hEvalBody)
+  simpa [CC.Full.CcProgFull, CC.Full.ccProg, ccCounterexampleExp,
+    CC.Full.ccExp, CC.Full.ccPrimop,
+    CC.Full.withOneE, CC.Full.oneE?, CC.Full.oneFvs,
+    CC.Full.unmerge1, CC.Full.unmerge2,
+    CC.Full.usedE, CC.Full.usedP, CC.Full.noneFvs, CC.Full.mergeFvs,
+    CC.Full.makeEnv, CC.Full.supplyEnv, CC.Full.pushEnv, CC.Full.headFlag] using hEvalPr
+
+theorem ccProgFull_correct_nil_not_universal :
+    ¬ CcProgFullCorrectNilSpec := by
+  intro hCc
+  rcases hCc ccCounterexampleExp ccCounterexampleWfFull
+    (CPS.Result.Ans (CPS.Val.VCont 0)) ccCounterexampleEvalCps with
+    ⟨rClosed, hEvalClosed, hCompR⟩
+  have hEq : rClosed = Closed.Result.Ans (Closed.Val.VPair Closed.Val.VUnit (Closed.Val.VCont 0)) :=
+    Closed.evalPr_det hEvalClosed ccCounterexampleEvalCcProgFull
+  have hBad :
+      CompR (CPS.Result.Ans (CPS.Val.VCont 0))
+        (Closed.Result.Ans (Closed.Val.VPair Closed.Val.VUnit (Closed.Val.VCont 0))) := by
+    simpa [hEq] using hCompR
+  exact ccCounterexampleEclFuel_noCompR hBad
 
 /--
 Bridging post-condition needed to combine `CPSifyCorrect.CompRW` with

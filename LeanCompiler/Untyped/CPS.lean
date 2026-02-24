@@ -59,6 +59,18 @@ abbrev Heap : Type := List Val
 @[simp] def lookup? {α : Type} (xs : List α) (n : Nat) : Option α :=
   xs[n]?
 
+/--
+Closure lookup indexed from the end of the list (matching LambdaTamer `grab`).
+This keeps continuation labels stable when new closures are pushed at the head.
+-/
+@[simp] def lookupClosure? : Closures → Nat → Option Closure
+  | [], _ => none
+  | f :: s, l =>
+      if l = s.length then
+        some f
+      else
+        lookupClosure? s l
+
 inductive Result : Type where
   | Ans : Val → Result
   | Ex : Val → Result
@@ -103,7 +115,7 @@ inductive Eval : Closures → Heap → ExpV → Result → Prop where
   | EvalHalt : ∀ s h v,
       Eval s h (.EHalt v) (.Ans v)
   | EvalApp : ∀ s1 h1 l v1 (f : Closure) v2,
-      lookup? s1 l = some f →
+      lookupClosure? s1 l = some f →
       Eval s1 h1 (f (.VCont l) v1) v2 →
       Eval s1 h1 (.Call (.VCont l) v1) v2
 

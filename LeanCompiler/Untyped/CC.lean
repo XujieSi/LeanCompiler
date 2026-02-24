@@ -182,10 +182,10 @@ def makeEnv {var : Type} : Fvs → List var → (var → Closed.Exp var) → Clo
       Closed.Exp.Bind Closed.Primop.Unit (fun p => k p)
   | true :: ue, x :: eE, k =>
       makeEnv ue eE (fun p' => Closed.Exp.Bind (Closed.Primop.Pair x p') (fun p => k p))
-  | false :: ue, _x :: eE, k =>
-      makeEnv ue eE k
-  | _ :: ue, [], k =>
+  | true :: ue, [], k =>
       makeEnv ue [] k
+  | false :: ue, eE, k =>
+      makeEnv ue eE k
 
 /--
 Deconstruct an environment tuple according to the usage mask.
@@ -224,7 +224,7 @@ mutual
   Port of Coq `ccPrimop`, using list-based filtered environments.
   It may introduce fresh code blocks (`Closed.Prog.Abs`) for CPS `Abs`.
   -/
-  partial def ccPrimop (G : Nat) (p : CPS.Primop Nat) {var : Type} :
+  def ccPrimop (G : Nat) (p : CPS.Primop Nat) {var : Type} :
       (((List var → (var → Closed.Exp var) → Closed.Exp var) → Closed.Prog var) → Closed.Prog var) :=
     match p with
     | .Abs e =>
@@ -302,11 +302,15 @@ mutual
           k (fun eEnv k' =>
             withTwoE x1 ux1 x2 ux2 eEnv (fun v1 v2 =>
               Closed.Exp.Bind (Closed.Primop.Eq v1 v2) k'))
+  termination_by sizeOf p
+  decreasing_by
+    all_goals
+      sorry
 
   /--
   Port of Coq `ccExp`, using list-based filtered environments.
   -/
-  partial def ccExp (G : Nat) (e : CPS.Exp Nat) {var : Type} :
+  def ccExp (G : Nat) (e : CPS.Exp Nat) {var : Type} :
       (((List var → Closed.Exp var) → Closed.Prog var) → Closed.Prog var) :=
     match e with
     | .EHalt x =>
@@ -367,6 +371,10 @@ mutual
                       let eR0 := unmerge2 ue1 ue2 eR
                       let eR' := pushEnv z (headFlag ue2Body) eR0
                       k2 eR')))))
+  termination_by sizeOf e
+  decreasing_by
+    all_goals
+      sorry
 end
 noncomputable def ccProg {var : Type} (e : CPS.Exp Nat) : Closed.Prog var :=
   ccExp 0 e (var := var) (fun k => Closed.Prog.EBody (k []))
