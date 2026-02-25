@@ -1194,7 +1194,7 @@ theorem Compile_correct_loose_of_regAlloc_assumptions_of_ported_nil_and_codegen_
     codegen_correct_rel_of_ported_placeholder
     nRegs e sCore hCore rCore hEval
 
-theorem Compile_correct
+theorem Compile_correct_strict
     (cpsCc_correct :
       ∀ (e : Core.ExpClosed) (s : Core.Closures) (h1 : Core.Heap) (r1 : Core.Result),
         Core.Eval [] [] (e Core.Val) s h1 r1 →
@@ -1258,6 +1258,44 @@ theorem Compile_correct_loose
     flatten_correct
     regAlloc_correct_any
     codegen_correct_rel
+    nRegs e s h1 rCore hEval
+
+theorem Compile_correct
+    (cpsCc_correct :
+      ∀ (e : Core.ExpClosed) (s : Core.Closures) (h1 : Core.Heap) (rCore : Core.Result),
+        Core.Eval [] [] (e Core.Val) s h1 rCore →
+          ∃ (rCps : CPS.Result) (rClosed : Closed.Result),
+            CPSifyCorrect.CompRW rCore rCps ∧
+            Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) rClosed ∧
+            CCCorrect.CompRLoose rCps rClosed)
+    (ccCps_wf :
+      ∀ (e : Core.ExpClosed),
+        Closed.ProgWf (CcProg (CpsExp e)))
+    (flatten_correct :
+      ∀ (P : Closed.ProgClosed) (r : Closed.Result),
+        Closed.EvalPr [] (P Closed.Val) r →
+          Flat.evalPr (FlattenProg P) (toFlatResult r))
+    (regAlloc_correct :
+      ∀ (e : Core.ExpClosed) (r : Flat.Result),
+        Flat.evalPr (compileFlat e) r →
+          Flat.evalPr (allocProg (compileFlat e)) r)
+    (codegen_correct :
+      ∀ (nRegs : Nat) (pr : Flat.Prog) (rFlat : Flat.Result),
+        Flat.evalPr pr rFlat →
+          ∃ (h2 : Asm.Heap nRegs) (rAsm : Asm.Result),
+            Asm.evalPr (genProg nRegs pr) = (h2, rAsm) ∧
+            CodegenCorrect.CompR h2 rFlat rAsm)
+    (nRegs : Nat) (e : Core.ExpClosed) (s : Core.Closures) (h1 : Core.Heap) (rCore : Core.Result) :
+      Core.Eval [] [] (e Core.Val) s h1 rCore →
+        ∃ (h2 : Asm.Heap nRegs) (rAsm : Asm.Result),
+          Asm.evalPr (Compile nRegs e) = (h2, rAsm) ∧ CompR h2 rCore rAsm := by
+  intro hEval
+  exact Compile_correct_loose
+    cpsCc_correct
+    ccCps_wf
+    flatten_correct
+    regAlloc_correct
+    codegen_correct
     nRegs e s h1 rCore hEval
 
 theorem Compile_correct_loose_of_cpsify_nil_spec
@@ -1373,7 +1411,7 @@ theorem Compile_correct_of_cpsify_spec
         ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
           Asm.evalPr (Compile nRegs e) = (h2, r2) ∧ CompR h2 rCore r2 := by
   intro hEval
-  exact Compile_correct
+  exact Compile_correct_strict
     (cpsCc_correct_of_cpsify_spec hCpsify hCpsToClosed)
     ccCps_wf flatten_correct regAlloc_correct codegen_correct
     nRegs e sCore hCore rCore hEval
@@ -1402,7 +1440,7 @@ theorem Compile_correct_of_cpsify_nil_spec
         ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
           Asm.evalPr (Compile nRegs e) = (h2, r2) ∧ CompR h2 rCore r2 := by
   intro hEval
-  exact Compile_correct
+  exact Compile_correct_strict
     (cpsCc_correct_of_nil_specs hCpsify hCpsToClosed)
     ccCps_wf flatten_correct regAlloc_correct codegen_correct
     nRegs e sCore hCore rCore hEval
@@ -1431,7 +1469,7 @@ theorem Compile_correct_of_cps_cc_specs
         ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
           Asm.evalPr (Compile nRegs e) = (h2, r2) ∧ CompR h2 rCore r2 := by
   intro hEval
-  exact Compile_correct
+  exact Compile_correct_strict
     (cpsCc_correct_of_nil_specs_via_cc hCpsify hCc)
     ccCps_wf flatten_correct regAlloc_correct codegen_correct
     nRegs e sCore hCore rCore hEval
@@ -1458,12 +1496,12 @@ theorem Compile_correct_of_ported_nil_placeholders
         ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
           Asm.evalPr (Compile nRegs e) = (h2, r2) ∧ CompR h2 rCore r2 := by
   intro hEval
-  exact Compile_correct
+  exact Compile_correct_strict
     cpsCc_correct_of_ported_nil_placeholders
     ccCps_wf flatten_correct regAlloc_correct codegen_correct
     nRegs e sCore hCore rCore hEval
 
-theorem CompileSource_correct
+theorem CompileSource_correct_strict
     (cpsCc_correct :
       ∀ (e : Core.ExpClosed) (s : Core.Closures) (h1 : Core.Heap) (r1 : Core.Result),
         Core.Eval [] [] (e Core.Val) s h1 r1 →
@@ -1491,7 +1529,7 @@ theorem CompileSource_correct
           Asm.evalPr (CompileSource nRegs e) = (h2, r2) ∧ CompRS h2 r1 r2 := by
   intro hEval hSource
   rcases Phoasify_correct e hOut r1 hEval hSource with ⟨s, hCore, rCore, hCoreEval, hCompSrcCore⟩
-  rcases (Compile_correct cpsCc_correct ccCps_wf flatten_correct regAlloc_correct codegen_correct
+  rcases (Compile_correct_strict cpsCc_correct ccCps_wf flatten_correct regAlloc_correct codegen_correct
       nRegs (Phoasify e) s hCore rCore hCoreEval) with ⟨h2, r2, hAsm, hCompCoreAsm⟩
   refine ⟨h2, r2, ?_, ?_⟩
   · simpa [CompileSource] using hAsm
@@ -1535,6 +1573,45 @@ theorem CompileSource_correct_loose
   · simpa [CompileSource] using hAsm
   · exact compR_trans (h := h2) hCompSrcCore hCompCoreAsm
 
+theorem CompileSource_correct
+    (cpsCc_correct :
+      ∀ (e : Core.ExpClosed) (s : Core.Closures) (h1 : Core.Heap) (rCore : Core.Result),
+        Core.Eval [] [] (e Core.Val) s h1 rCore →
+          ∃ (rCps : CPS.Result) (rClosed : Closed.Result),
+            CPSifyCorrect.CompRW rCore rCps ∧
+            Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) rClosed ∧
+            CCCorrect.CompRLoose rCps rClosed)
+    (ccCps_wf :
+      ∀ (e : Core.ExpClosed),
+        Closed.ProgWf (CcProg (CpsExp e)))
+    (flatten_correct :
+      ∀ (P : Closed.ProgClosed) (r : Closed.Result),
+        Closed.EvalPr [] (P Closed.Val) r →
+          Flat.evalPr (FlattenProg P) (toFlatResult r))
+    (regAlloc_correct :
+      ∀ (e : Core.ExpClosed) (r : Flat.Result),
+        Flat.evalPr (compileFlat e) r →
+          Flat.evalPr (allocProg (compileFlat e)) r)
+    (codegen_correct :
+      ∀ (nRegs : Nat) (pr : Flat.Prog) (rFlat : Flat.Result),
+        Flat.evalPr pr rFlat →
+          ∃ (h2 : Asm.Heap nRegs) (rAsm : Asm.Result),
+            Asm.evalPr (genProg nRegs pr) = (h2, rAsm) ∧
+            CodegenCorrect.CompR h2 rFlat rAsm)
+    (nRegs : Nat) (e : Source.ExpClosed) (hOut : Source.Heap) (r1 : Source.Result) :
+      Source.Eval [] e hOut r1 →
+      Source.isSource e →
+        ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
+          Asm.evalPr (CompileSource nRegs e) = (h2, r2) ∧ CompRS h2 r1 r2 := by
+  intro hEval hSource
+  exact CompileSource_correct_loose
+    cpsCc_correct
+    ccCps_wf
+    flatten_correct
+    regAlloc_correct
+    codegen_correct
+    nRegs e hOut r1 hEval hSource
+
 theorem CompileSource_correct_of_cpsify_spec
     (hCpsify : CPSifyCorrect.CpsExpCorrectSpec)
     (hCpsToClosed : CCCorrect.CpsToClosedBridgeSpec coreToClosedResult)
@@ -1560,7 +1637,7 @@ theorem CompileSource_correct_of_cpsify_spec
         ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
           Asm.evalPr (CompileSource nRegs e) = (h2, r2) ∧ CompRS h2 r1 r2 := by
   intro hEval hSource
-  exact CompileSource_correct
+  exact CompileSource_correct_strict
     (cpsCc_correct_of_cpsify_spec hCpsify hCpsToClosed)
     ccCps_wf flatten_correct regAlloc_correct codegen_correct
     nRegs e hOut r1 hEval hSource
@@ -1590,7 +1667,7 @@ theorem CompileSource_correct_of_cpsify_nil_spec
         ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
           Asm.evalPr (CompileSource nRegs e) = (h2, r2) ∧ CompRS h2 r1 r2 := by
   intro hEval hSource
-  exact CompileSource_correct
+  exact CompileSource_correct_strict
     (cpsCc_correct_of_nil_specs hCpsify hCpsToClosed)
     ccCps_wf flatten_correct regAlloc_correct codegen_correct
     nRegs e hOut r1 hEval hSource
@@ -1620,7 +1697,7 @@ theorem CompileSource_correct_of_cps_cc_specs
         ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
           Asm.evalPr (CompileSource nRegs e) = (h2, r2) ∧ CompRS h2 r1 r2 := by
   intro hEval hSource
-  exact CompileSource_correct
+  exact CompileSource_correct_strict
     (cpsCc_correct_of_nil_specs_via_cc hCpsify hCc)
     ccCps_wf flatten_correct regAlloc_correct codegen_correct
     nRegs e hOut r1 hEval hSource
@@ -1648,7 +1725,7 @@ theorem CompileSource_correct_of_ported_nil_placeholders
         ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
           Asm.evalPr (CompileSource nRegs e) = (h2, r2) ∧ CompRS h2 r1 r2 := by
   intro hEval hSource
-  exact CompileSource_correct
+  exact CompileSource_correct_strict
     cpsCc_correct_of_ported_nil_placeholders
     ccCps_wf flatten_correct regAlloc_correct codegen_correct
     nRegs e hOut r1 hEval hSource
