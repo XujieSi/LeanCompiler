@@ -2352,33 +2352,35 @@ theorem CompileSource_correct_of_regAlloc_noFuncs_assumptions_of_ported_nil_and_
 
 theorem Compile_correct_of_all_ported_placeholders
     [Core.ExpParametricity]
-    (compileFlat_regAlloc_assumptions :
-      ∀ (e : Core.ExpClosed),
-        (compileFlat e).nslots ≤ 1 ∧
-        noEraseExp (compileFlat e).body = true)
+    (regAlloc_correct :
+      ∀ (e : Core.ExpClosed) (r : Core.Result),
+        Flat.evalPr (compileFlat e) (coreToFlatResult r) →
+          Flat.evalPr (allocProg (compileFlat e)) (coreToFlatResult r))
     (nRegs : Nat) (e : Core.ExpClosed) (s : Core.Closures) (h1 : Core.Heap) (r1 : Core.Result) :
       Core.Eval [] [] (e Core.Val) s h1 r1 →
         ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
           Asm.evalPr (Compile nRegs e) = (h2, r2) ∧ CompR h2 r1 r2 := by
   intro hEval
-  exact Compile_correct_of_regAlloc_noFuncs_assumptions_of_ported_nil_and_codegen_placeholders
-    compileFlat_regAlloc_assumptions
+  exact Compile_correct_of_core_parametricity_of_ported_nil_placeholders
+    regAlloc_correct
+    codegen_correct_of_ported_placeholder
     nRegs e s h1 r1 hEval
 
 theorem CompileSource_correct_of_all_ported_placeholders
     [Core.ExpParametricity]
-    (compileFlat_regAlloc_assumptions :
-      ∀ (e : Core.ExpClosed),
-        (compileFlat e).nslots ≤ 1 ∧
-        noEraseExp (compileFlat e).body = true)
+    (regAlloc_correct :
+      ∀ (e : Core.ExpClosed) (r : Core.Result),
+        Flat.evalPr (compileFlat e) (coreToFlatResult r) →
+          Flat.evalPr (allocProg (compileFlat e)) (coreToFlatResult r))
     (nRegs : Nat) (e : Source.ExpClosed) (hOut : Source.Heap) (r1 : Source.Result) :
       Source.Eval [] e hOut r1 →
       Source.isSource e →
         ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
           Asm.evalPr (CompileSource nRegs e) = (h2, r2) ∧ CompRS h2 r1 r2 := by
   intro hEval hSource
-  exact CompileSource_correct_of_regAlloc_noFuncs_assumptions_of_ported_nil_and_codegen_placeholders
-    compileFlat_regAlloc_assumptions
+  exact CompileSource_correct_of_core_parametricity_of_ported_nil_placeholders
+    regAlloc_correct
+    codegen_correct_of_ported_placeholder
     nRegs e hOut r1 hEval hSource
 
 theorem Compile_correct_loose_of_regAlloc_noFuncs_assumptions_of_ported_nil_and_codegen_placeholders
@@ -2440,19 +2442,21 @@ theorem Compile_correct_loose_of_all_ported_placeholders
       ∀ (P : Closed.ProgClosed) (r : Closed.Result),
         Closed.EvalPr [] (P Closed.Val) r →
           Flat.evalPr (FlattenProg P) (toFlatResult r))
-    (compileFlat_regAlloc_assumptions :
-      ∀ (e : Core.ExpClosed),
-        (compileFlat e).nslots ≤ 1 ∧
-        noEraseExp (compileFlat e).body = true)
+    (regAlloc_correct_any :
+      ∀ (e : Core.ExpClosed) (r : Flat.Result),
+        Flat.evalPr (compileFlat e) r →
+          Flat.evalPr (allocProg (compileFlat e)) r)
     (nRegs : Nat) (e : Core.ExpClosed) (s : Core.Closures) (h1 : Core.Heap) (r1 : Core.Result) :
       Core.Eval [] [] (e Core.Val) s h1 r1 →
         ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
           Asm.evalPr (Compile nRegs e) = (h2, r2) ∧ CompR h2 r1 r2 := by
   intro hEval
-  exact Compile_correct_loose_of_regAlloc_noFuncs_assumptions_of_ported_nil_and_codegen_placeholders
+  exact Compile_correct_loose
+    cpsCc_loose_of_ported_nil_placeholders
     ccCps_wf
     flatten_correct
-    compileFlat_regAlloc_assumptions
+    regAlloc_correct_any
+    codegen_correct_rel_of_ported_placeholder
     nRegs e s h1 r1 hEval
 
 theorem CompileSource_correct_loose_of_all_ported_placeholders
@@ -2463,20 +2467,22 @@ theorem CompileSource_correct_loose_of_all_ported_placeholders
       ∀ (P : Closed.ProgClosed) (r : Closed.Result),
         Closed.EvalPr [] (P Closed.Val) r →
           Flat.evalPr (FlattenProg P) (toFlatResult r))
-    (compileFlat_regAlloc_assumptions :
-      ∀ (e : Core.ExpClosed),
-        (compileFlat e).nslots ≤ 1 ∧
-        noEraseExp (compileFlat e).body = true)
+    (regAlloc_correct_any :
+      ∀ (e : Core.ExpClosed) (r : Flat.Result),
+        Flat.evalPr (compileFlat e) r →
+          Flat.evalPr (allocProg (compileFlat e)) r)
     (nRegs : Nat) (e : Source.ExpClosed) (hOut : Source.Heap) (r1 : Source.Result) :
       Source.Eval [] e hOut r1 →
       Source.isSource e →
         ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
           Asm.evalPr (CompileSource nRegs e) = (h2, r2) ∧ CompRS h2 r1 r2 := by
   intro hEval hSource
-  exact CompileSource_correct_loose_of_regAlloc_noFuncs_assumptions_of_ported_nil_and_codegen_placeholders
+  exact CompileSource_correct_loose
+    cpsCc_loose_of_ported_nil_placeholders
     ccCps_wf
     flatten_correct
-    compileFlat_regAlloc_assumptions
+    regAlloc_correct_any
+    codegen_correct_rel_of_ported_placeholder
     nRegs e hOut r1 hEval hSource
 
 end Correctness
