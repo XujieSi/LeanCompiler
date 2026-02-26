@@ -175,6 +175,17 @@ theorem coreExtends_cons
     exact (Nat.ne_of_lt (core_lookupClosure_some_lt hLookup)) hEq
   simpa [Core.lookupClosure?, hNe] using hLookup
 
+theorem coreEval_extends
+    {s1 : Core.Closures} {h1 : Core.Heap} {e : Core.ExpV}
+    {s2 : Core.Closures} {h2 : Core.Heap} {r : Core.Result} :
+    Core.Eval s1 h1 e s2 h2 r →
+      CoreExtends s1 s2 := by
+  intro hEval
+  induction hEval <;>
+    try (first | exact coreExtends_refl _ | simpa using (coreExtends_cons _ _))
+  all_goals
+    repeat' (first | assumption | apply coreExtends_trans)
+
 theorem cpsExtends_cons
     (s : CPS.Closures) (f : CPS.Closure) :
     CpsExtends s (f :: s) := by
@@ -1081,6 +1092,224 @@ theorem cpsExp_correct_case_app_ex2
       exact hAnswerFun r hRunFunCont
     simpa [cpsExp, kFun] using hRunFun
   · exact CompR.CompEx vArgCore vArgCps hCompArg
+
+theorem cpsExp_correct_case_app_ans
+    {sCoreFun : Core.Closures} {hCoreFun : Core.Heap}
+    {sCoreArg : Core.Closures} {hCoreArg : Core.Heap}
+    {sCore' : Core.Closures} {hCore' : Core.Heap}
+    {sCps : CPS.Closures} {hCps : CPS.Heap}
+    {eFun eArg : Core.Exp CPS.Val}
+    {lCore : Nat} {vArgCore : Core.Val} {rCore : Core.Result}
+    (hFun :
+      ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+        ∃ (sCpsFun : CPS.Closures) (hCpsFun : CPS.Heap) (rFun : CPS.Result),
+          (∀ r,
+            answer rFun
+              (fun w =>
+                CPS.Eval sCpsFun hCpsFun (k w) r →
+                CPS.Eval sCps hCps (cpsExp eFun k ke) r)
+              (fun w =>
+                CPS.Eval sCpsFun hCpsFun (ke w) r →
+                CPS.Eval sCps hCps (cpsExp eFun k ke) r)) ∧
+          CompR sCoreFun sCpsFun (.Ans (.VFunc lCore)) rFun ∧
+          CpsExtends sCps sCpsFun ∧
+          CompH sCoreFun sCpsFun hCoreFun hCpsFun)
+    (hArg :
+      ∀ (sCpsFun : CPS.Closures) (hCpsFun : CPS.Heap),
+        CompH sCoreFun sCpsFun hCoreFun hCpsFun →
+        ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+          ∃ (sCpsArg : CPS.Closures) (hCpsArg : CPS.Heap) (rArg : CPS.Result),
+            (∀ r,
+              answer rArg
+                (fun w =>
+                  CPS.Eval sCpsArg hCpsArg (k w) r →
+                  CPS.Eval sCpsFun hCpsFun (cpsExp eArg k ke) r)
+                (fun w =>
+                  CPS.Eval sCpsArg hCpsArg (ke w) r →
+                  CPS.Eval sCpsFun hCpsFun (cpsExp eArg k ke) r)) ∧
+            CompR sCoreArg sCpsArg (.Ans vArgCore) rArg ∧
+            CpsExtends sCpsFun sCpsArg ∧
+            CompH sCoreArg sCpsArg hCoreArg hCpsArg)
+    (hCoreExt : CoreExtends sCoreFun sCoreArg)
+    (hBody :
+      ∀ (lCps : Nat)
+        (G : List (Core.Val × CPS.Val))
+        (fCore : Core.Closure)
+        (fCpsSrc : CPS.Val → CPS.Val → Core.Exp CPS.Val)
+        (vArgCps : CPS.Val)
+        (sCpsArg : CPS.Closures) (hCpsArg : CPS.Heap),
+        Comp sCoreArg sCpsArg vArgCore vArgCps →
+        CompH sCoreArg sCpsArg hCoreArg hCpsArg →
+        (∀ F1 F2 x1 x2,
+          Core.ExpEquiv
+            ((x1, x2) :: (F1, F2) :: G)
+            (fCore F1 x1) (fCpsSrc F2 x2)) →
+        (∀ uCore uCps, (uCore, uCps) ∈ G → Comp sCoreArg sCpsArg uCore uCps) →
+        Core.lookupClosure? sCoreArg lCore = some fCore →
+        CPS.lookupClosure? sCpsArg lCps = some (cpsFunc fCpsSrc) →
+        ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+          ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+            (∀ r,
+              answer rCps
+                (fun w =>
+                  CPS.Eval sCps' hCps' (.Call (.VCont sCpsArg.length) w) r →
+                  CPS.Eval
+                    ((fun _ y => ke y) :: (fun _ y => k y) :: sCpsArg)
+                    hCpsArg
+                    (cpsExp (fCpsSrc (.VCont lCps) vArgCps)
+                      (fun y => .Call (.VCont sCpsArg.length) y)
+                      (fun y => .Call (.VCont (Nat.succ sCpsArg.length)) y))
+                    r)
+                (fun w =>
+                  CPS.Eval sCps' hCps' (.Call (.VCont (Nat.succ sCpsArg.length)) w) r →
+                  CPS.Eval
+                    ((fun _ y => ke y) :: (fun _ y => k y) :: sCpsArg)
+                    hCpsArg
+                    (cpsExp (fCpsSrc (.VCont lCps) vArgCps)
+                      (fun y => .Call (.VCont sCpsArg.length) y)
+                      (fun y => .Call (.VCont (Nat.succ sCpsArg.length)) y))
+                    r)) ∧
+            CompR sCore' sCps' rCore rCps ∧
+            CpsExtends ((fun _ y => ke y) :: (fun _ y => k y) :: sCpsArg) sCps' ∧
+            CompH sCore' sCps' hCore' hCps') :
+    ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+      ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+        (∀ r,
+          answer rCps
+            (fun w =>
+              CPS.Eval sCps' hCps' (k w) r →
+              CPS.Eval sCps hCps (cpsExp (.App eFun eArg) k ke) r)
+            (fun w =>
+              CPS.Eval sCps' hCps' (ke w) r →
+              CPS.Eval sCps hCps (cpsExp (.App eFun eArg) k ke) r)) ∧
+        CompR sCore' sCps' rCore rCps ∧
+        CpsExtends sCps sCps' ∧
+        CompH sCore' sCps' hCore' hCps' := by
+  intro k ke
+  let kFun : CPS.Val → CPS.Exp CPS.Val :=
+    fun f =>
+      cpsExp eArg
+        (fun x =>
+          CPS.Exp.Bind (CPS.Primop.Abs (fun _ r => k r)) (fun k' =>
+            CPS.Exp.Bind (CPS.Primop.Abs (fun _ r => ke r)) (fun ke' =>
+              CPS.Exp.Bind (CPS.Primop.Pair k' ke') (fun p' =>
+                CPS.Exp.Bind (CPS.Primop.Pair x p') (fun p =>
+                  CPS.Exp.Call f p)))))
+        ke
+  rcases hFun kFun ke with
+    ⟨sCpsFun, hCpsFun, rFun, hAnswerFun, hCompRFun, hExtFun, hCompHFun⟩
+  rcases compR_ans_func_inv hCompRFun with
+    ⟨lCps, G, fCore, fCpsSrc, hEqFun, hEqBody, hCompGFun, hLookupCoreFun, hLookupCpsFun⟩
+  cases hEqFun
+  let kArg : CPS.Val → CPS.Exp CPS.Val :=
+    fun x =>
+      CPS.Exp.Bind (CPS.Primop.Abs (fun _ r => k r)) (fun k' =>
+        CPS.Exp.Bind (CPS.Primop.Abs (fun _ r => ke r)) (fun ke' =>
+          CPS.Exp.Bind (CPS.Primop.Pair k' ke') (fun p' =>
+            CPS.Exp.Bind (CPS.Primop.Pair x p') (fun p =>
+              CPS.Exp.Call (.VCont lCps) p))))
+  rcases hArg sCpsFun hCpsFun hCompHFun kArg ke with
+    ⟨sCpsArg, hCpsArg, rArg, hAnswerArg, hCompRArg, hExtArg, hCompHArg⟩
+  rcases compR_ans_inv hCompRArg with
+    ⟨vArgCps, hEqArg, hCompArg⟩
+  cases hEqArg
+  have hCompGArg :
+      ∀ uCore uCps, (uCore, uCps) ∈ G → Comp sCoreArg sCpsArg uCore uCps := by
+    intro uCore uCps hIn
+    exact comp_extend (hCompGFun uCore uCps hIn) hCoreExt hExtArg
+  have hLookupCoreArg : Core.lookupClosure? sCoreArg lCore = some fCore := by
+    exact hCoreExt lCore fCore hLookupCoreFun
+  have hLookupCpsArg : CPS.lookupClosure? sCpsArg lCps = some (cpsFunc fCpsSrc) := by
+    exact hExtArg lCps (cpsFunc fCpsSrc) hLookupCpsFun
+  rcases hBody lCps G fCore fCpsSrc vArgCps sCpsArg hCpsArg
+      hCompArg hCompHArg hEqBody hCompGArg hLookupCoreArg hLookupCpsArg k ke with
+    ⟨sCpsBody, hCpsBody, rBody, hAnswerBody, hCompRBody, hExtBody, hCompHBody⟩
+  have hExtPush :
+      CpsExtends sCpsArg ((fun _ y => ke y) :: (fun _ y => k y) :: sCpsArg) := by
+    exact cpsExtends_trans
+      (cpsExtends_cons sCpsArg (fun _ y => k y))
+      (cpsExtends_cons ((fun _ y => k y) :: sCpsArg) (fun _ y => ke y))
+  cases rBody with
+  | Ans vAns =>
+      refine ⟨sCpsBody, hCpsBody, .Ans vAns, ?_, hCompRBody, ?_, hCompHBody⟩
+      · intro r
+        refine answer_ans ?_
+        intro hK
+        have hLookupKBody :
+            CPS.lookupClosure? sCpsBody sCpsArg.length = some (fun _ y => k y) := by
+          exact hExtBody sCpsArg.length (fun _ y => k y) (cps_lookupClosure_push_k sCpsArg k ke)
+        have hCallK : CPS.Eval sCpsBody hCpsBody (.Call (.VCont sCpsArg.length) vAns) r := by
+          exact CPS.Eval.EvalApp
+            (s1 := sCpsBody) (h1 := hCpsBody)
+            (l := sCpsArg.length) (v1 := vAns)
+            (f := (fun _ y => k y)) (v2 := r)
+            hLookupKBody hK
+        have hRunBody : CPS.Eval
+            ((fun _ y => ke y) :: (fun _ y => k y) :: sCpsArg)
+            hCpsArg
+            (cpsExp (fCpsSrc (.VCont lCps) vArgCps)
+              (fun y => .Call (.VCont sCpsArg.length) y)
+              (fun y => .Call (.VCont (Nat.succ sCpsArg.length)) y))
+            r := by
+          exact hAnswerBody r hCallK
+        have hRunArgCont : CPS.Eval sCpsArg hCpsArg (kArg vArgCps) r := by
+          simpa [kArg] using cpsEval_app_setup_of_body
+            (s := sCpsArg) (h := hCpsArg)
+            (k := k) (ke := ke)
+            (l := lCps) (x := vArgCps)
+            (fCpsSrc := fCpsSrc)
+            (r := r)
+            hLookupCpsArg hRunBody
+        have hRunArg : CPS.Eval sCpsFun hCpsFun (cpsExp eArg kArg ke) r := by
+          exact hAnswerArg r hRunArgCont
+        have hRunFunCont : CPS.Eval sCpsFun hCpsFun (kFun (.VCont lCps)) r := by
+          simpa [kFun, kArg] using hRunArg
+        have hRunFun : CPS.Eval sCps hCps (cpsExp eFun kFun ke) r := by
+          exact hAnswerFun r hRunFunCont
+        simpa [cpsExp, kFun] using hRunFun
+      · exact cpsExtends_trans hExtFun
+          (cpsExtends_trans hExtArg
+            (cpsExtends_trans hExtPush hExtBody))
+  | Ex vEx =>
+      refine ⟨sCpsBody, hCpsBody, .Ex vEx, ?_, hCompRBody, ?_, hCompHBody⟩
+      · intro r
+        refine answer_ex ?_
+        intro hKe
+        have hLookupKeBody :
+            CPS.lookupClosure? sCpsBody (Nat.succ sCpsArg.length) = some (fun _ y => ke y) := by
+          exact hExtBody (Nat.succ sCpsArg.length) (fun _ y => ke y) (cps_lookupClosure_push_ke sCpsArg k ke)
+        have hCallKe : CPS.Eval sCpsBody hCpsBody (.Call (.VCont (Nat.succ sCpsArg.length)) vEx) r := by
+          exact CPS.Eval.EvalApp
+            (s1 := sCpsBody) (h1 := hCpsBody)
+            (l := Nat.succ sCpsArg.length) (v1 := vEx)
+            (f := (fun _ y => ke y)) (v2 := r)
+            hLookupKeBody hKe
+        have hRunBody : CPS.Eval
+            ((fun _ y => ke y) :: (fun _ y => k y) :: sCpsArg)
+            hCpsArg
+            (cpsExp (fCpsSrc (.VCont lCps) vArgCps)
+              (fun y => .Call (.VCont sCpsArg.length) y)
+              (fun y => .Call (.VCont (Nat.succ sCpsArg.length)) y))
+            r := by
+          exact hAnswerBody r hCallKe
+        have hRunArgCont : CPS.Eval sCpsArg hCpsArg (kArg vArgCps) r := by
+          simpa [kArg] using cpsEval_app_setup_of_body
+            (s := sCpsArg) (h := hCpsArg)
+            (k := k) (ke := ke)
+            (l := lCps) (x := vArgCps)
+            (fCpsSrc := fCpsSrc)
+            (r := r)
+            hLookupCpsArg hRunBody
+        have hRunArg : CPS.Eval sCpsFun hCpsFun (cpsExp eArg kArg ke) r := by
+          exact hAnswerArg r hRunArgCont
+        have hRunFunCont : CPS.Eval sCpsFun hCpsFun (kFun (.VCont lCps)) r := by
+          simpa [kFun, kArg] using hRunArg
+        have hRunFun : CPS.Eval sCps hCps (cpsExp eFun kFun ke) r := by
+          exact hAnswerFun r hRunFunCont
+        simpa [cpsExp, kFun] using hRunFun
+      · exact cpsExtends_trans hExtFun
+          (cpsExtends_trans hExtArg
+            (cpsExtends_trans hExtPush hExtBody))
 
 theorem cpsExp_correct_case_let_ex1
     {sCore : Core.Closures} {hCore : Core.Heap}
