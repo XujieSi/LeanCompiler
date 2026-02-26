@@ -445,7 +445,7 @@ theorem cpsCc_correct_strict_of_nil_specs
 
 theorem cpsCc_correct_strict_of_nil_specs_via_cc
     (hCpsify : CPSifyCorrect.CpsExpCorrectNilSpec)
-    (hCc : CCCorrect.CcProgCorrectNilSpec) :
+    (hCc : CCCorrect.CcProgCorrectNilStrictSpec) :
     ∀ (e : Core.ExpClosed) (sCore : Core.Closures) (hCore : Core.Heap) (rCore : Core.Result),
       Core.Eval [] [] (e Core.Val) sCore hCore rCore →
         Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) (coreToClosedResult rCore) := by
@@ -454,7 +454,7 @@ theorem cpsCc_correct_strict_of_nil_specs_via_cc
 
 theorem cpsCc_full_correct_of_nil_specs_via_cc
     (hCpsify : CPSifyCorrect.CpsExpCorrectNilSpec)
-    (hCcFull : CCCorrect.CcProgFullCorrectNilSpec)
+    (hCcFull : CCCorrect.CcProgFullCorrectNilStrictSpec)
     (hWf : ∀ (e : Core.ExpClosed), CC.Full.wfE 0 (CpsExp e Nat)) :
     ∀ (e : Core.ExpClosed) (sCore : Core.Closures) (hCore : Core.Heap) (rCore : Core.Result),
       Core.Eval [] [] (e Core.Val) sCore hCore rCore →
@@ -502,7 +502,7 @@ theorem cpsCc_correct_strict_of_ported_nil_placeholders :
         Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) (coreToClosedResult rCore) := by
   exact cpsCc_correct_strict_of_nil_specs_via_cc
     CPSifyCorrect.CpsExp_correct_nil
-    CCCorrect.CcProg_correct_nil
+    CCCorrect.CcProg_correct_nil_strict
 
 theorem cpsCc_full_correct_of_ported_nil_placeholders
     (hWf : ∀ (e : Core.ExpClosed), CC.Full.wfE 0 (CpsExp e Nat)) :
@@ -511,7 +511,7 @@ theorem cpsCc_full_correct_of_ported_nil_placeholders
         Closed.EvalPr [] (CC.Full.CcProgFull (CpsExp e) (hWf e) Closed.Val) (coreToClosedResult rCore) := by
   exact cpsCc_full_correct_of_nil_specs_via_cc
     CPSifyCorrect.CpsExp_correct_nil
-    CCCorrect.CcProgFull_correct_nil
+    CCCorrect.CcProgFull_correct_nil_strict
     hWf
 
 theorem cpsCc_loose_of_ported_nil_placeholders :
@@ -1481,7 +1481,7 @@ theorem Compile_correct_of_cpsify_nil_spec
 
 theorem Compile_correct_of_cps_cc_specs
     (hCpsify : CPSifyCorrect.CpsExpCorrectNilSpec)
-    (hCc : CCCorrect.CcProgCorrectNilSpec)
+    (hCc : CCCorrect.CcProgCorrectNilStrictSpec)
     (ccCps_wf :
       ∀ (e : Core.ExpClosed),
         Closed.ProgWf (CcProg (CpsExp e)))
@@ -1708,7 +1708,7 @@ theorem CompileSource_correct_of_cpsify_nil_spec
 
 theorem CompileSource_correct_of_cps_cc_specs
     (hCpsify : CPSifyCorrect.CpsExpCorrectNilSpec)
-    (hCc : CCCorrect.CcProgCorrectNilSpec)
+    (hCc : CCCorrect.CcProgCorrectNilStrictSpec)
     (ccCps_wf :
       ∀ (e : Core.ExpClosed),
         Closed.ProgWf (CcProg (CpsExp e)))
