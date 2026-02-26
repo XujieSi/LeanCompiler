@@ -923,6 +923,96 @@ theorem cpsExp_correct_case_app_ex1
     simpa [cpsExp, kFun] using hRunSub
   · exact CompR.CompEx vCoreEx vCps hCompEx
 
+theorem cpsExp_correct_case_app_ex2
+    {sCoreMid : Core.Closures} {hCoreMid : Core.Heap}
+    {sCore' : Core.Closures} {hCore' : Core.Heap}
+    {sCps : CPS.Closures} {hCps : CPS.Heap}
+    {eFun eArg : Core.Exp CPS.Val}
+    {vFunCore vArgCore : Core.Val}
+    (hFun :
+      ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+        ∃ (sCpsFun : CPS.Closures) (hCpsFun : CPS.Heap) (rFun : CPS.Result),
+          (∀ r,
+            answer rFun
+              (fun w =>
+                CPS.Eval sCpsFun hCpsFun (k w) r →
+                CPS.Eval sCps hCps (cpsExp eFun k ke) r)
+              (fun w =>
+                CPS.Eval sCpsFun hCpsFun (ke w) r →
+                CPS.Eval sCps hCps (cpsExp eFun k ke) r)) ∧
+          CompR sCoreMid sCpsFun (.Ans vFunCore) rFun ∧
+          CpsExtends sCps sCpsFun ∧
+          CompH sCoreMid sCpsFun hCoreMid hCpsFun)
+    (hArg :
+      ∀ (sCpsFun : CPS.Closures) (hCpsFun : CPS.Heap),
+        CompH sCoreMid sCpsFun hCoreMid hCpsFun →
+        ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+          ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+            (∀ r,
+              answer rCps
+                (fun w =>
+                  CPS.Eval sCps' hCps' (k w) r →
+                  CPS.Eval sCpsFun hCpsFun (cpsExp eArg k ke) r)
+                (fun w =>
+                  CPS.Eval sCps' hCps' (ke w) r →
+                  CPS.Eval sCpsFun hCpsFun (cpsExp eArg k ke) r)) ∧
+            CompR sCore' sCps' (.Ex vArgCore) rCps ∧
+            CpsExtends sCpsFun sCps' ∧
+            CompH sCore' sCps' hCore' hCps') :
+    ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+      ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+        (∀ r,
+          answer rCps
+            (fun w =>
+              CPS.Eval sCps' hCps' (k w) r →
+              CPS.Eval sCps hCps (cpsExp (.App eFun eArg) k ke) r)
+            (fun w =>
+              CPS.Eval sCps' hCps' (ke w) r →
+              CPS.Eval sCps hCps (cpsExp (.App eFun eArg) k ke) r)) ∧
+        CompR sCore' sCps' (.Ex vArgCore) rCps ∧
+        CpsExtends sCps sCps' ∧
+        CompH sCore' sCps' hCore' hCps' := by
+  intro k ke
+  let kFun : CPS.Val → CPS.Exp CPS.Val :=
+    fun f =>
+      cpsExp eArg
+        (fun x =>
+          CPS.Exp.Bind (CPS.Primop.Abs (fun _ r => k r)) (fun k' =>
+            CPS.Exp.Bind (CPS.Primop.Abs (fun _ r => ke r)) (fun ke' =>
+              CPS.Exp.Bind (CPS.Primop.Pair k' ke') (fun p' =>
+                CPS.Exp.Bind (CPS.Primop.Pair x p') (fun p =>
+                  CPS.Exp.Call f p)))))
+        ke
+  rcases hFun kFun ke with
+    ⟨sCpsFun, hCpsFun, rFun, hAnswerFun, hCompRFun, hExtFun, hCompHFun⟩
+  rcases compR_ans_inv hCompRFun with
+    ⟨fCps, hEqFun, _hCompFun⟩
+  cases hEqFun
+  let kArg : CPS.Val → CPS.Exp CPS.Val :=
+    fun x =>
+      CPS.Exp.Bind (CPS.Primop.Abs (fun _ r => k r)) (fun k' =>
+        CPS.Exp.Bind (CPS.Primop.Abs (fun _ r => ke r)) (fun ke' =>
+          CPS.Exp.Bind (CPS.Primop.Pair k' ke') (fun p' =>
+            CPS.Exp.Bind (CPS.Primop.Pair x p') (fun p =>
+              CPS.Exp.Call fCps p))))
+  rcases hArg sCpsFun hCpsFun hCompHFun kArg ke with
+    ⟨sCps', hCps', rArg, hAnswerArg, hCompRArg, hExtArg, hCompHArg⟩
+  rcases compR_ex_inv hCompRArg with
+    ⟨vArgCps, hEqArg, hCompArg⟩
+  cases hEqArg
+  refine ⟨sCps', hCps', .Ex vArgCps, ?_, ?_, cpsExtends_trans hExtFun hExtArg, hCompHArg⟩
+  · intro r
+    refine answer_ex ?_
+    intro hKe
+    have hRunArg : CPS.Eval sCpsFun hCpsFun (cpsExp eArg kArg ke) r := by
+      exact hAnswerArg r hKe
+    have hRunFunCont : CPS.Eval sCpsFun hCpsFun (kFun fCps) r := by
+      simpa [kFun, kArg] using hRunArg
+    have hRunFun : CPS.Eval sCps hCps (cpsExp eFun kFun ke) r := by
+      exact hAnswerFun r hRunFunCont
+    simpa [cpsExp, kFun] using hRunFun
+  · exact CompR.CompEx vArgCore vArgCps hCompArg
+
 theorem cpsExp_correct_case_read
     {sCore : Core.Closures} {hCore : Core.Heap}
     {sCps : CPS.Closures} {hCps : CPS.Heap}
