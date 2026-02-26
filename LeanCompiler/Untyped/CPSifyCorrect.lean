@@ -811,6 +811,70 @@ theorem cpsExp_correct_case_read
     simpa [cpsExp, kRead] using hRunSub
   · exact CompR.CompAns vCore vReadCps hCompRead
 
+theorem cpsExp_correct_case_write_after_val
+    {sCore : Core.Closures} {hCore : Core.Heap}
+    {sCps : CPS.Closures} {hCps : CPS.Heap}
+    {eVal : Core.Exp CPS.Val}
+    {l : Nat} {vRefCps : CPS.Val} {vCore : Core.Val}
+    (hCompRef : Comp sCore sCps (.VRef l) vRefCps)
+    (hSub :
+      ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+        ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+          (∀ r,
+            answer rCps
+              (fun w =>
+                CPS.Eval sCps' hCps' (k w) r →
+                CPS.Eval sCps hCps (cpsExp eVal k ke) r)
+              (fun w =>
+                CPS.Eval sCps' hCps' (ke w) r →
+                CPS.Eval sCps hCps (cpsExp eVal k ke) r)) ∧
+          CompR sCore sCps' (.Ans vCore) rCps ∧
+          CpsExtends sCps sCps' ∧
+          CompH sCore sCps' hCore hCps') :
+    ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+      ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+        (∀ r,
+          answer rCps
+            (fun w =>
+              CPS.Eval sCps' hCps' (k w) r →
+              CPS.Eval sCps hCps (cpsExp (.Write (.Var vRefCps) eVal) k ke) r)
+            (fun w =>
+              CPS.Eval sCps' hCps' (ke w) r →
+              CPS.Eval sCps hCps (cpsExp (.Write (.Var vRefCps) eVal) k ke) r)) ∧
+        CompR sCore sCps' (.Ans .VUnit) rCps ∧
+        CpsExtends sCps sCps' ∧
+        CompH sCore sCps' (Core.updateAt hCore l vCore) hCps' := by
+  intro k ke
+  let kWrite : CPS.Val → CPS.Exp CPS.Val :=
+    fun x =>
+      CPS.Exp.Bind (.Write vRefCps x) (fun u => k u)
+  rcases hSub kWrite ke with
+    ⟨sCps1, hCps1, rSub, hAnswerSub, hCompRSub, hExt, hCompHSub⟩
+  rcases compR_ans_inv hCompRSub with
+    ⟨vCps, hEqSub, hCompVal⟩
+  cases hEqSub
+  have hCompRef' : Comp sCore sCps1 (.VRef l) vRefCps := by
+    exact comp_extend hCompRef (coreExtends_refl sCore) hExt
+  rcases compH_write_step hCompHSub hCompRef' hCompVal with
+    ⟨hCps2, hEvalWrite, hCompH2⟩
+  refine ⟨sCps1, hCps2, .Ans .VUnit, ?_, ?_, hExt, ?_⟩
+  · intro r
+    refine answer_ans ?_
+    intro hK
+    have hRunWriteCont : CPS.Eval sCps1 hCps1 (kWrite vCps) r := by
+      exact CPS.Eval.EvalBind
+        (s1 := sCps1) (h1 := hCps1)
+        (p := .Write vRefCps vCps) (e := fun u => k u)
+        (s2 := sCps1) (h2 := hCps2)
+        (v1 := .VUnit) (v2 := r)
+        hEvalWrite
+        hK
+    have hRunSub : CPS.Eval sCps hCps (cpsExp eVal kWrite ke) r := by
+      exact hAnswerSub r hRunWriteCont
+    simpa [cpsExp, kWrite] using hRunSub
+  · exact CompR.CompAns .VUnit .VUnit Comp.CompUnit
+  · exact hCompH2
+
 theorem cpsExpCorrectWf_of_general
     (hGeneral : CpsExpCorrectGeneralSpec) :
     ∀ (e : Core.ExpClosed) (sCore : Core.Closures) (hCore : Core.Heap) (rCore : Core.Result),
