@@ -485,6 +485,75 @@ theorem evalCall_push_ke
     (cps_lookupClosure_push_ke s k ke)
     hEval
 
+theorem cpsEval_app_setup_of_body
+    {s : CPS.Closures} {h : CPS.Heap}
+    {k ke : CPS.Val → CPS.Exp CPS.Val}
+    {l : Nat} {x : CPS.Val}
+    {fCpsSrc : CPS.Val → CPS.Val → Core.Exp CPS.Val}
+    {r : CPS.Result} :
+    CPS.lookupClosure? s l = some (cpsFunc fCpsSrc) →
+    CPS.Eval
+      ((fun _ y => ke y) :: (fun _ y => k y) :: s)
+      h
+      (cpsExp (fCpsSrc (.VCont l) x)
+        (fun y => .Call (.VCont s.length) y)
+        (fun y => .Call (.VCont (Nat.succ s.length)) y))
+      r →
+    CPS.Eval s h
+      (CPS.Exp.Bind (CPS.Primop.Abs (fun _ y => k y)) (fun k' =>
+        CPS.Exp.Bind (CPS.Primop.Abs (fun _ y => ke y)) (fun ke' =>
+          CPS.Exp.Bind (CPS.Primop.Pair k' ke') (fun p' =>
+            CPS.Exp.Bind (CPS.Primop.Pair x p') (fun p =>
+              CPS.Exp.Call (.VCont l) p)))))
+      r := by
+  intro hLookup hEvalBody
+  let sK : CPS.Closures := (fun _ y => k y) :: s
+  let sKE : CPS.Closures := (fun _ y => ke y) :: sK
+  let kVal : CPS.Val := .VCont s.length
+  let keVal : CPS.Val := .VCont (Nat.succ s.length)
+  let pCont : CPS.Val := .VPair kVal keVal
+  let pArg : CPS.Val := .VPair x pCont
+  have hLookupPush : CPS.lookupClosure? sKE l = some (cpsFunc fCpsSrc) := by
+    have hExtPush :
+        CpsExtends s sKE := by
+      exact cpsExtends_trans
+        (cpsExtends_cons s (fun _ y => k y))
+        (cpsExtends_cons ((fun _ y => k y) :: s) (fun _ y => ke y))
+    exact hExtPush l (cpsFunc fCpsSrc) hLookup
+  have hEvalCallBody : CPS.Eval sKE h ((cpsFunc fCpsSrc) (.VCont l) pArg) r := by
+    dsimp [cpsFunc, cpsFunc', sKE, pArg, pCont, kVal, keVal]
+    apply CPS.Eval.EvalBind
+    · exact CPS.EvalP.EvalFst (s := sKE) (h := h) (v1 := x) (v2 := pCont)
+    · apply CPS.Eval.EvalBind
+      · exact CPS.EvalP.EvalSnd (s := sKE) (h := h) (v1 := x) (v2 := pCont)
+      · apply CPS.Eval.EvalBind
+        · exact CPS.EvalP.EvalFst (s := sKE) (h := h) (v1 := kVal) (v2 := keVal)
+        · apply CPS.Eval.EvalBind
+          · exact CPS.EvalP.EvalSnd (s := sKE) (h := h) (v1 := kVal) (v2 := keVal)
+          · simpa [sKE] using hEvalBody
+  have hEvalCall : CPS.Eval sKE h (.Call (.VCont l) pArg) r := by
+    exact CPS.Eval.EvalApp
+      (s1 := sKE) (h1 := h)
+      (l := l) (v1 := pArg)
+      (f := cpsFunc fCpsSrc) (v2 := r)
+      hLookupPush hEvalCallBody
+  apply CPS.Eval.EvalBind
+  · exact CPS.EvalP.EvalAbs (s := s) (h := h) (e1 := fun _ y => k y)
+  · apply CPS.Eval.EvalBind
+    · exact CPS.EvalP.EvalAbs (s := (fun _ y => k y) :: s) (h := h) (e1 := fun _ y => ke y)
+    · apply CPS.Eval.EvalBind
+      · exact CPS.EvalP.EvalPair
+          (s := (fun _ y => ke y) :: (fun _ y => k y) :: s)
+          (h := h)
+          (v1 := .VCont s.length) (v2 := .VCont (Nat.succ s.length))
+      · apply CPS.Eval.EvalBind
+        · exact CPS.EvalP.EvalPair
+            (s := (fun _ y => ke y) :: (fun _ y => k y) :: s)
+            (h := h)
+            (v1 := x)
+            (v2 := .VPair (.VCont s.length) (.VCont (Nat.succ s.length)))
+        · simpa using hEvalCall
+
 theorem compRef_of_compH
     {sCore : Core.Closures} {sCps : CPS.Closures}
     {hCore : Core.Heap} {hCps : CPS.Heap} :
