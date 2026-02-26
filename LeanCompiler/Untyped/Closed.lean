@@ -32,11 +32,9 @@ abbrev PrimopClosed : Type 1 := (var : Type) → Primop var
 abbrev ExpClosed : Type 1 := (var : Type) → Exp var
 abbrev ProgClosed : Type 1 := (var : Type) → Prog var
 
-axiom arbitrary {α : Sort u} : α
-
-noncomputable instance {var : Type} : Inhabited (Exp var) := ⟨.EHalt arbitrary⟩
+instance {var : Type} : Inhabited (Exp var) := ⟨.Bind .Unit (fun x => .EHalt x)⟩
 instance {var : Type} : Inhabited (Primop var) := ⟨.Unit⟩
-noncomputable instance {var : Type} : Inhabited (Prog var) := ⟨.EBody arbitrary⟩
+instance {var : Type} : Inhabited (Prog var) := ⟨.EBody default⟩
 
 inductive Val : Type where
   | VCont : Nat → Val

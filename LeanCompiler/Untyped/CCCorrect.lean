@@ -2244,7 +2244,7 @@ Loose bridge obligation between CPSify and closure conversion in the `nil/nil` s
 -/
 def CpsToClosedNilBridgeLooseSpec : Prop :=
   ∀ (e : Core.ExpClosed) (rCore : Core.Result) (rCps : CPS.Result),
-    CPSifyCorrect.CompRW rCore rCps →
+    CPSifyCorrect.CompRLoose rCore rCps →
     CPS.Eval [] [] (CpsExp e CPS.Val) rCps →
       ∃ (rClosed : Closed.Result),
         Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) rClosed ∧
@@ -2256,7 +2256,7 @@ Loose full-CC bridge obligation for `CC.Full.CcProgFull` in the `nil/nil` settin
 def CpsToClosedFullNilBridgeLooseSpec : Prop :=
   ∀ (e : Core.ExpClosed) (hWf : CC.Full.wfE 0 (CpsExp e Nat))
     (rCore : Core.Result) (rCps : CPS.Result),
-    CPSifyCorrect.CompRW rCore rCps →
+    CPSifyCorrect.CompRLoose rCore rCps →
     CPS.Eval [] [] (CpsExp e CPS.Val) rCps →
       ∃ (rClosed : Closed.Result),
         Closed.EvalPr [] (CC.Full.CcProgFull (CpsExp e) hWf Closed.Val) rClosed ∧

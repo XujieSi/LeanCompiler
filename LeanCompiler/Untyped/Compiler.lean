@@ -374,6 +374,95 @@ theorem compRW_ccRLoose_flattenRLoose_codegenR_to_compR
                     (compW_ccLoose_flattenLoose_codegen_to_comp
                       (h := h) hCompWCps hCompCcV hCompFlatV hCompCodegenV)
 
+theorem compLoose_ccLoose_flattenLoose_codegen_to_comp
+    (h : Asm.Heap nRegs) :
+    ∀ {vCore : Core.Val} {vCps : CPS.Val} {vClosed : Closed.Val} {vFlat : Flat.Val} {w : Nat},
+      CPSifyCorrect.CompLoose vCore vCps →
+      CCCorrect.CompLoose vCps vClosed →
+      Flatten.CompLoose vClosed vFlat →
+      CodegenCorrect.Comp h vFlat w →
+      Comp h vCore w := by
+  intro vCore vCps vClosed vFlat w hCompCoreCps hCompCc hCompFlat hCompCodegen
+  induction hCompCoreCps generalizing vClosed vFlat w with
+  | CompFunc l _ =>
+      exact Comp.CompFunc l w
+  | CompUnit =>
+      cases hCompCc with
+      | CompUnit =>
+          cases hCompFlat with
+          | CompUnit =>
+              cases hCompCodegen with
+              | CompUnit =>
+                  exact Comp.CompUnit w
+  | CompPair xCore yCore xCps yCps hX hY ihX ihY =>
+      cases hCompCc with
+      | CompPair _ _ _ _ hCcX hCcY =>
+          cases hCompFlat with
+          | CompPair _ _ _ _ hFlX hFlY =>
+              cases hCompCodegen with
+              | CompPair _ _ _ hCgX hCgY =>
+                  exact Comp.CompPair xCore yCore w
+                    (ihX hCcX hFlX hCgX)
+                    (ihY hCcY hFlY hCgY)
+  | CompInl vCore vCps hSub ih =>
+      cases hCompCc with
+      | CompInl _ _ hCcSub =>
+          cases hCompFlat with
+          | CompInl _ _ hFlSub =>
+              cases hCompCodegen with
+              | CompInl _ _ hTag hCgSub =>
+                  exact Comp.CompInl vCore w hTag (ih hCcSub hFlSub hCgSub)
+  | CompInr vCore vCps hSub ih =>
+      cases hCompCc with
+      | CompInr _ _ hCcSub =>
+          cases hCompFlat with
+          | CompInr _ _ hFlSub =>
+              cases hCompCodegen with
+              | CompInr _ _ hTag hCgSub =>
+                  exact Comp.CompInr vCore w hTag (ih hCcSub hFlSub hCgSub)
+  | CompRef l _ =>
+      exact Comp.CompRef l w
+  | CompBase b =>
+      cases hCompCc with
+      | CompBase =>
+          cases hCompFlat with
+          | CompBase =>
+              cases hCompCodegen with
+              | CompBase =>
+                  exact Comp.CompBase b
+
+theorem compRLoose_ccRLoose_flattenRLoose_codegenR_to_compR
+    (h : Asm.Heap nRegs) :
+    ∀ {rCore : Core.Result} {rCps : CPS.Result} {rClosed : Closed.Result}
+      {rFlat : Flat.Result} {rAsm : Asm.Result},
+      CPSifyCorrect.CompRLoose rCore rCps →
+      CCCorrect.CompRLoose rCps rClosed →
+      Flatten.CompRLoose rClosed rFlat →
+      CodegenCorrect.CompR h rFlat rAsm →
+      CompR h rCore rAsm := by
+  intro rCore rCps rClosed rFlat rAsm hCompCoreCps hCompCc hCompFlat hCompCodegen
+  cases hCompCoreCps with
+  | CompAns vCore vCps hCompCoreCpsV =>
+      cases hCompCc with
+      | CompAns _ vClosed hCompCcV =>
+          cases hCompFlat with
+          | CompAns _ vFlat hCompFlatV =>
+              cases hCompCodegen with
+              | CompAns _ w hCompCodegenV =>
+                  exact CompR.CompAns vCore w
+                    (compLoose_ccLoose_flattenLoose_codegen_to_comp
+                      (h := h) hCompCoreCpsV hCompCcV hCompFlatV hCompCodegenV)
+  | CompEx vCore vCps hCompCoreCpsV =>
+      cases hCompCc with
+      | CompEx _ vClosed hCompCcV =>
+          cases hCompFlat with
+          | CompEx _ vFlat hCompFlatV =>
+              cases hCompCodegen with
+              | CompEx _ w hCompCodegenV =>
+                  exact CompR.CompEx vCore w
+                    (compLoose_ccLoose_flattenLoose_codegen_to_comp
+                      (h := h) hCompCoreCpsV hCompCcV hCompFlatV hCompCodegenV)
+
 theorem compW_comp_to_coreToClosedVal
     {vCore : Core.Val} {vCps : CPS.Val} {vClosed : Closed.Val} :
     CPSifyCorrect.CompW vCore vCps →
@@ -434,7 +523,7 @@ theorem cpsCc_correct_strict_of_cpsify_spec
   exact hCpsToClosed e sCore hCore rCore sCps hCps rCps hCompR hCompH hEvalCps
 
 theorem cpsCc_correct_strict_of_nil_specs
-    (hCpsify : CPSifyCorrect.CpsExpCorrectNilSpec)
+    (hCpsify : CPSifyCorrect.CpsExpCorrectNilStrictSpec)
     (hCpsToClosed : CCCorrect.CpsToClosedNilBridgeSpec coreToClosedResult) :
     ∀ (e : Core.ExpClosed) (sCore : Core.Closures) (hCore : Core.Heap) (rCore : Core.Result),
       Core.Eval [] [] (e Core.Val) sCore hCore rCore →
@@ -444,7 +533,7 @@ theorem cpsCc_correct_strict_of_nil_specs
   exact hCpsToClosed e rCore rCps hCompR hEvalCps
 
 theorem cpsCc_correct_strict_of_nil_specs_via_cc
-    (hCpsify : CPSifyCorrect.CpsExpCorrectNilSpec)
+    (hCpsify : CPSifyCorrect.CpsExpCorrectNilStrictSpec)
     (hCc : CCCorrect.CcProgCorrectNilStrictSpec) :
     ∀ (e : Core.ExpClosed) (sCore : Core.Closures) (hCore : Core.Heap) (rCore : Core.Result),
       Core.Eval [] [] (e Core.Val) sCore hCore rCore →
@@ -453,7 +542,7 @@ theorem cpsCc_correct_strict_of_nil_specs_via_cc
     (CCCorrect.cpsToClosedNilBridge_of_specs coreToClosedResult hCc coreToClosed_match)
 
 theorem cpsCc_full_correct_of_nil_specs_via_cc
-    (hCpsify : CPSifyCorrect.CpsExpCorrectNilSpec)
+    (hCpsify : CPSifyCorrect.CpsExpCorrectNilStrictSpec)
     (hCcFull : CCCorrect.CcProgFullCorrectNilStrictSpec)
     (hWf : ∀ (e : Core.ExpClosed), CC.Full.wfE 0 (CpsExp e Nat)) :
     ∀ (e : Core.ExpClosed) (sCore : Core.Closures) (hCore : Core.Heap) (rCore : Core.Result),
@@ -471,14 +560,14 @@ theorem cpsCc_loose_of_nil_specs
     ∀ (e : Core.ExpClosed) (sCore : Core.Closures) (hCore : Core.Heap) (rCore : Core.Result),
       Core.Eval [] [] (e Core.Val) sCore hCore rCore →
         ∃ (rCps : CPS.Result) (rClosed : Closed.Result),
-          CPSifyCorrect.CompRW rCore rCps ∧
+          CPSifyCorrect.CompRLoose rCore rCps ∧
           Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) rClosed ∧
           CCCorrect.CompRLoose rCps rClosed := by
   intro e sCore hCore rCore hEval
-  rcases hCpsify e sCore hCore rCore hEval with ⟨rCps, hEvalCps, hCompRW⟩
-  rcases hCpsToClosedLoose e rCore rCps hCompRW hEvalCps with
+  rcases hCpsify e sCore hCore rCore hEval with ⟨rCps, hEvalCps, hCompR⟩
+  rcases hCpsToClosedLoose e rCore rCps hCompR hEvalCps with
     ⟨rClosed, hEvalClosed, hCompCc⟩
-  exact ⟨rCps, rClosed, hCompRW, hEvalClosed, hCompCc⟩
+  exact ⟨rCps, rClosed, hCompR, hEvalClosed, hCompCc⟩
 
 theorem cpsCc_full_loose_of_nil_specs
     (hCpsify : CPSifyCorrect.CpsExpCorrectNilSpec)
@@ -487,21 +576,21 @@ theorem cpsCc_full_loose_of_nil_specs
     ∀ (e : Core.ExpClosed) (sCore : Core.Closures) (hCore : Core.Heap) (rCore : Core.Result),
       Core.Eval [] [] (e Core.Val) sCore hCore rCore →
         ∃ (rCps : CPS.Result) (rClosed : Closed.Result),
-          CPSifyCorrect.CompRW rCore rCps ∧
+          CPSifyCorrect.CompRLoose rCore rCps ∧
           Closed.EvalPr [] (CC.Full.CcProgFull (CpsExp e) (hWf e) Closed.Val) rClosed ∧
           CCCorrect.CompRLoose rCps rClosed := by
   intro e sCore hCore rCore hEval
-  rcases hCpsify e sCore hCore rCore hEval with ⟨rCps, hEvalCps, hCompRW⟩
-  rcases hCpsToClosedFullLoose e (hWf e) rCore rCps hCompRW hEvalCps with
+  rcases hCpsify e sCore hCore rCore hEval with ⟨rCps, hEvalCps, hCompR⟩
+  rcases hCpsToClosedFullLoose e (hWf e) rCore rCps hCompR hEvalCps with
     ⟨rClosed, hEvalClosed, hCompCc⟩
-  exact ⟨rCps, rClosed, hCompRW, hEvalClosed, hCompCc⟩
+  exact ⟨rCps, rClosed, hCompR, hEvalClosed, hCompCc⟩
 
 theorem cpsCc_correct_strict_of_ported_nil_placeholders :
     ∀ (e : Core.ExpClosed) (sCore : Core.Closures) (hCore : Core.Heap) (rCore : Core.Result),
       Core.Eval [] [] (e Core.Val) sCore hCore rCore →
         Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) (coreToClosedResult rCore) := by
   exact cpsCc_correct_strict_of_nil_specs_via_cc
-    CPSifyCorrect.CpsExp_correct_nil
+    CPSifyCorrect.CpsExp_correct_nil_strict
     CCCorrect.CcProg_correct_nil_strict
 
 theorem cpsCc_full_correct_of_ported_nil_placeholders
@@ -510,7 +599,7 @@ theorem cpsCc_full_correct_of_ported_nil_placeholders
       Core.Eval [] [] (e Core.Val) sCore hCore rCore →
         Closed.EvalPr [] (CC.Full.CcProgFull (CpsExp e) (hWf e) Closed.Val) (coreToClosedResult rCore) := by
   exact cpsCc_full_correct_of_nil_specs_via_cc
-    CPSifyCorrect.CpsExp_correct_nil
+    CPSifyCorrect.CpsExp_correct_nil_strict
     CCCorrect.CcProgFull_correct_nil_strict
     hWf
 
@@ -518,7 +607,7 @@ theorem cpsCc_loose_of_ported_nil_placeholders :
     ∀ (e : Core.ExpClosed) (sCore : Core.Closures) (hCore : Core.Heap) (rCore : Core.Result),
       Core.Eval [] [] (e Core.Val) sCore hCore rCore →
         ∃ (rCps : CPS.Result) (rClosed : Closed.Result),
-          CPSifyCorrect.CompRW rCore rCps ∧
+          CPSifyCorrect.CompRLoose rCore rCps ∧
           Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) rClosed ∧
           CCCorrect.CompRLoose rCps rClosed := by
   exact cpsCc_loose_of_nil_specs
@@ -531,7 +620,7 @@ theorem cpsCc_correct_of_nil_specs
     ∀ (e : Core.ExpClosed) (sCore : Core.Closures) (hCore : Core.Heap) (rCore : Core.Result),
       Core.Eval [] [] (e Core.Val) sCore hCore rCore →
         ∃ (rCps : CPS.Result) (rClosed : Closed.Result),
-          CPSifyCorrect.CompRW rCore rCps ∧
+          CPSifyCorrect.CompRLoose rCore rCps ∧
           Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) rClosed ∧
           CCCorrect.CompRLoose rCps rClosed := by
   exact cpsCc_loose_of_nil_specs hCpsify hCpsToClosedLoose
@@ -542,7 +631,7 @@ theorem cpsCc_correct_of_nil_specs_via_cc
     ∀ (e : Core.ExpClosed) (sCore : Core.Closures) (hCore : Core.Heap) (rCore : Core.Result),
       Core.Eval [] [] (e Core.Val) sCore hCore rCore →
         ∃ (rCps : CPS.Result) (rClosed : Closed.Result),
-          CPSifyCorrect.CompRW rCore rCps ∧
+          CPSifyCorrect.CompRLoose rCore rCps ∧
           Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) rClosed ∧
           CCCorrect.CompRLoose rCps rClosed := by
   exact cpsCc_correct_of_nil_specs hCpsify
@@ -552,7 +641,7 @@ theorem cpsCc_correct_of_ported_nil_placeholders :
     ∀ (e : Core.ExpClosed) (sCore : Core.Closures) (hCore : Core.Heap) (rCore : Core.Result),
       Core.Eval [] [] (e Core.Val) sCore hCore rCore →
         ∃ (rCps : CPS.Result) (rClosed : Closed.Result),
-          CPSifyCorrect.CompRW rCore rCps ∧
+          CPSifyCorrect.CompRLoose rCore rCps ∧
           Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) rClosed ∧
           CCCorrect.CompRLoose rCps rClosed := by
   exact cpsCc_correct_of_nil_specs_via_cc
@@ -564,7 +653,7 @@ theorem cpsCc_full_loose_of_ported_nil_placeholders
     ∀ (e : Core.ExpClosed) (sCore : Core.Closures) (hCore : Core.Heap) (rCore : Core.Result),
       Core.Eval [] [] (e Core.Val) sCore hCore rCore →
         ∃ (rCps : CPS.Result) (rClosed : Closed.Result),
-          CPSifyCorrect.CompRW rCore rCps ∧
+          CPSifyCorrect.CompRLoose rCore rCps ∧
           Closed.EvalPr [] (CC.Full.CcProgFull (CpsExp e) (hWf e) Closed.Val) rClosed ∧
           CCCorrect.CompRLoose rCps rClosed := by
   exact cpsCc_full_loose_of_nil_specs
@@ -634,7 +723,7 @@ theorem compileFull_correct_aux_loose
       ∀ (e : Core.ExpClosed) (s : Core.Closures) (h1 : Core.Heap) (rCore : Core.Result),
         Core.Eval [] [] (e Core.Val) s h1 rCore →
           ∃ (rCps : CPS.Result) (rClosed : Closed.Result),
-            CPSifyCorrect.CompRW rCore rCps ∧
+            CPSifyCorrect.CompRLoose rCore rCps ∧
             Closed.EvalPr [] (CC.Full.CcProgFull (CpsExp e) (hWf e) Closed.Val) rClosed ∧
             CCCorrect.CompRLoose rCps rClosed)
     (ccFull_wf :
@@ -659,7 +748,7 @@ theorem compileFull_correct_aux_loose
       ∃ (h2 : Asm.Heap nRegs) (rAsm : Asm.Result),
         Asm.evalPr (CompileFull nRegs e (hWf e)) = (h2, rAsm) ∧ CompR h2 rCore rAsm := by
   intro hEval
-  rcases cpsCc_full_loose e s h1 rCore hEval with ⟨rCps, rClosed, hCompRW, hCc, hCompCc⟩
+  rcases cpsCc_full_loose e s h1 rCore hEval with ⟨rCps, rClosed, hCompRLoose, hCc, hCompCc⟩
   have hCse :
       Closed.EvalPr [] (CseProg (CC.Full.CcProgFull (CpsExp e) (hWf e)) Closed.Val) rClosed := by
     exact CseProg_correct
@@ -679,8 +768,8 @@ theorem compileFull_correct_aux_loose
   have hCompFlat : Flatten.CompRLoose rClosed (toFlatResult rClosed) :=
     Flatten.compRLoose_toFlatResult rClosed
   have hCompCoreAsm : CompR h2 rCore rAsm :=
-    compRW_ccRLoose_flattenRLoose_codegenR_to_compR
-      (h := h2) hCompRW hCompCc hCompFlat hCompCodegen
+    compRLoose_ccRLoose_flattenRLoose_codegenR_to_compR
+      (h := h2) hCompRLoose hCompCc hCompFlat hCompCodegen
   exact ⟨h2, rAsm, by simpa [CompileFull] using hAsm, hCompCoreAsm⟩
 
 theorem CompileFull_correct_loose_of_ported_nil_placeholders
@@ -874,7 +963,7 @@ theorem compile_correct_aux_loose
       ∀ (e : Core.ExpClosed) (s : Core.Closures) (h1 : Core.Heap) (rCore : Core.Result),
         Core.Eval [] [] (e Core.Val) s h1 rCore →
           ∃ (rCps : CPS.Result) (rClosed : Closed.Result),
-            CPSifyCorrect.CompRW rCore rCps ∧
+            CPSifyCorrect.CompRLoose rCore rCps ∧
             Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) rClosed ∧
             CCCorrect.CompRLoose rCps rClosed)
     (ccCps_wf :
@@ -899,7 +988,7 @@ theorem compile_correct_aux_loose
       ∃ (h2 : Asm.Heap nRegs) (rAsm : Asm.Result),
         Asm.evalPr (Compile nRegs e) = (h2, rAsm) ∧ CompR h2 rCore rAsm := by
   intro hEval
-  rcases cpsCc_loose e s h1 rCore hEval with ⟨rCps, rClosed, hCompRW, hCc, hCompCc⟩
+  rcases cpsCc_loose e s h1 rCore hEval with ⟨rCps, rClosed, hCompRLoose, hCc, hCompCc⟩
   have hCse :
       Closed.EvalPr [] (CseProg (CcProg (CpsExp e)) Closed.Val) rClosed := by
     exact CseProg_correct (Pr := CcProg (CpsExp e)) (r := rClosed) (ccCps_wf e) hCc
@@ -914,8 +1003,8 @@ theorem compile_correct_aux_loose
   have hCompFlat : Flatten.CompRLoose rClosed (toFlatResult rClosed) :=
     Flatten.compRLoose_toFlatResult rClosed
   have hCompCoreAsm : CompR h2 rCore rAsm :=
-    compRW_ccRLoose_flattenRLoose_codegenR_to_compR
-      (h := h2) hCompRW hCompCc hCompFlat hCompCodegen
+    compRLoose_ccRLoose_flattenRLoose_codegenR_to_compR
+      (h := h2) hCompRLoose hCompCc hCompFlat hCompCodegen
   exact ⟨h2, rAsm, by simpa [Compile] using hAsm, hCompCoreAsm⟩
 
 theorem compile_correct_aux_of_flatten_wf
@@ -1168,7 +1257,7 @@ theorem Compile_correct_loose_of_regAlloc_assumptions
       ∀ (e : Core.ExpClosed) (s : Core.Closures) (h1 : Core.Heap) (rCore : Core.Result),
         Core.Eval [] [] (e Core.Val) s h1 rCore →
           ∃ (rCps : CPS.Result) (rClosed : Closed.Result),
-            CPSifyCorrect.CompRW rCore rCps ∧
+            CPSifyCorrect.CompRLoose rCore rCps ∧
             Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) rClosed ∧
             CCCorrect.CompRLoose rCps rClosed)
     (ccCps_wf :
@@ -1261,7 +1350,7 @@ theorem Compile_correct_loose
       ∀ (e : Core.ExpClosed) (s : Core.Closures) (h1 : Core.Heap) (rCore : Core.Result),
         Core.Eval [] [] (e Core.Val) s h1 rCore →
           ∃ (rCps : CPS.Result) (rClosed : Closed.Result),
-            CPSifyCorrect.CompRW rCore rCps ∧
+            CPSifyCorrect.CompRLoose rCore rCps ∧
             Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) rClosed ∧
             CCCorrect.CompRLoose rCps rClosed)
     (ccCps_wf :
@@ -1299,7 +1388,7 @@ theorem Compile_correct
       ∀ (e : Core.ExpClosed) (s : Core.Closures) (h1 : Core.Heap) (rCore : Core.Result),
         Core.Eval [] [] (e Core.Val) s h1 rCore →
           ∃ (rCps : CPS.Result) (rClosed : Closed.Result),
-            CPSifyCorrect.CompRW rCore rCps ∧
+            CPSifyCorrect.CompRLoose rCore rCps ∧
             Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) rClosed ∧
             CCCorrect.CompRLoose rCps rClosed)
     (ccCps_wf :
@@ -1451,7 +1540,7 @@ theorem Compile_correct_of_cpsify_spec
     nRegs e sCore hCore rCore hEval
 
 theorem Compile_correct_of_cpsify_nil_spec
-    (hCpsify : CPSifyCorrect.CpsExpCorrectNilSpec)
+    (hCpsify : CPSifyCorrect.CpsExpCorrectNilStrictSpec)
     (hCpsToClosed : CCCorrect.CpsToClosedNilBridgeSpec coreToClosedResult)
     (ccCps_wf :
       ∀ (e : Core.ExpClosed),
@@ -1480,7 +1569,7 @@ theorem Compile_correct_of_cpsify_nil_spec
     nRegs e sCore hCore rCore hEval
 
 theorem Compile_correct_of_cps_cc_specs
-    (hCpsify : CPSifyCorrect.CpsExpCorrectNilSpec)
+    (hCpsify : CPSifyCorrect.CpsExpCorrectNilStrictSpec)
     (hCc : CCCorrect.CcProgCorrectNilStrictSpec)
     (ccCps_wf :
       ∀ (e : Core.ExpClosed),
@@ -1574,7 +1663,7 @@ theorem CompileSource_correct_loose
       ∀ (e : Core.ExpClosed) (s : Core.Closures) (h1 : Core.Heap) (rCore : Core.Result),
         Core.Eval [] [] (e Core.Val) s h1 rCore →
           ∃ (rCps : CPS.Result) (rClosed : Closed.Result),
-            CPSifyCorrect.CompRW rCore rCps ∧
+            CPSifyCorrect.CompRLoose rCore rCps ∧
             Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) rClosed ∧
             CCCorrect.CompRLoose rCps rClosed)
     (ccCps_wf :
@@ -1612,7 +1701,7 @@ theorem CompileSource_correct
       ∀ (e : Core.ExpClosed) (s : Core.Closures) (h1 : Core.Heap) (rCore : Core.Result),
         Core.Eval [] [] (e Core.Val) s h1 rCore →
           ∃ (rCps : CPS.Result) (rClosed : Closed.Result),
-            CPSifyCorrect.CompRW rCore rCps ∧
+            CPSifyCorrect.CompRLoose rCore rCps ∧
             Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) rClosed ∧
             CCCorrect.CompRLoose rCps rClosed)
     (ccCps_wf :
@@ -1677,7 +1766,7 @@ theorem CompileSource_correct_of_cpsify_spec
     nRegs e hOut r1 hEval hSource
 
 theorem CompileSource_correct_of_cpsify_nil_spec
-    (hCpsify : CPSifyCorrect.CpsExpCorrectNilSpec)
+    (hCpsify : CPSifyCorrect.CpsExpCorrectNilStrictSpec)
     (hCpsToClosed : CCCorrect.CpsToClosedNilBridgeSpec coreToClosedResult)
     (ccCps_wf :
       ∀ (e : Core.ExpClosed),
@@ -1707,7 +1796,7 @@ theorem CompileSource_correct_of_cpsify_nil_spec
     nRegs e hOut r1 hEval hSource
 
 theorem CompileSource_correct_of_cps_cc_specs
-    (hCpsify : CPSifyCorrect.CpsExpCorrectNilSpec)
+    (hCpsify : CPSifyCorrect.CpsExpCorrectNilStrictSpec)
     (hCc : CCCorrect.CcProgCorrectNilStrictSpec)
     (ccCps_wf :
       ∀ (e : Core.ExpClosed),
