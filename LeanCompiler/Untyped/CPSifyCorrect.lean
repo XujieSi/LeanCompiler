@@ -1013,6 +1013,365 @@ theorem cpsExp_correct_case_app_ex2
     simpa [cpsExp, kFun] using hRunFun
   · exact CompR.CompEx vArgCore vArgCps hCompArg
 
+theorem cpsExp_correct_case_let_ex1
+    {sCore : Core.Closures} {hCore : Core.Heap}
+    {sCps : CPS.Closures} {hCps : CPS.Heap}
+    {e1 : Core.Exp CPS.Val} {e2 : CPS.Val → Core.Exp CPS.Val}
+    {vCoreEx : Core.Val}
+    (h1 :
+      ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+        ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+          (∀ r,
+            answer rCps
+              (fun w =>
+                CPS.Eval sCps' hCps' (k w) r →
+                CPS.Eval sCps hCps (cpsExp e1 k ke) r)
+              (fun w =>
+                CPS.Eval sCps' hCps' (ke w) r →
+                CPS.Eval sCps hCps (cpsExp e1 k ke) r)) ∧
+          CompR sCore sCps' (.Ex vCoreEx) rCps ∧
+          CpsExtends sCps sCps' ∧
+          CompH sCore sCps' hCore hCps') :
+    ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+      ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+        (∀ r,
+          answer rCps
+            (fun w =>
+              CPS.Eval sCps' hCps' (k w) r →
+              CPS.Eval sCps hCps (cpsExp (.ELet e1 e2) k ke) r)
+            (fun w =>
+              CPS.Eval sCps' hCps' (ke w) r →
+              CPS.Eval sCps hCps (cpsExp (.ELet e1 e2) k ke) r)) ∧
+        CompR sCore sCps' (.Ex vCoreEx) rCps ∧
+        CpsExtends sCps sCps' ∧
+        CompH sCore sCps' hCore hCps' := by
+  intro k ke
+  let kLet : CPS.Val → CPS.Exp CPS.Val :=
+    fun x => cpsExp (e2 x) k ke
+  rcases h1 kLet ke with
+    ⟨sCps', hCps', rSub, hAnswerSub, hCompRSub, hExt, hCompHSub⟩
+  rcases compR_ex_inv hCompRSub with
+    ⟨vCps, hEqSub, hCompEx⟩
+  cases hEqSub
+  refine ⟨sCps', hCps', .Ex vCps, ?_, ?_, hExt, hCompHSub⟩
+  · intro r
+    refine answer_ex ?_
+    intro hKe
+    have hRunSub : CPS.Eval sCps hCps (cpsExp e1 kLet ke) r := by
+      exact hAnswerSub r hKe
+    simpa [cpsExp, kLet] using hRunSub
+  · exact CompR.CompEx vCoreEx vCps hCompEx
+
+theorem cpsExp_correct_case_let_seq
+    {sCoreMid : Core.Closures} {hCoreMid : Core.Heap}
+    {sCore' : Core.Closures} {hCore' : Core.Heap}
+    {sCps : CPS.Closures} {hCps : CPS.Heap}
+    {e1 : Core.Exp CPS.Val} {e2 : CPS.Val → Core.Exp CPS.Val}
+    {vBindCore : Core.Val} {rCore : Core.Result}
+    (h1 :
+      ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+        ∃ (sCps1 : CPS.Closures) (hCps1 : CPS.Heap) (r1 : CPS.Result),
+          (∀ r,
+            answer r1
+              (fun w =>
+                CPS.Eval sCps1 hCps1 (k w) r →
+                CPS.Eval sCps hCps (cpsExp e1 k ke) r)
+              (fun w =>
+                CPS.Eval sCps1 hCps1 (ke w) r →
+                CPS.Eval sCps hCps (cpsExp e1 k ke) r)) ∧
+          CompR sCoreMid sCps1 (.Ans vBindCore) r1 ∧
+          CpsExtends sCps sCps1 ∧
+          CompH sCoreMid sCps1 hCoreMid hCps1)
+    (h2 :
+      ∀ (vBindCps : CPS.Val) (sCps1 : CPS.Closures) (hCps1 : CPS.Heap),
+        Comp sCoreMid sCps1 vBindCore vBindCps →
+        CompH sCoreMid sCps1 hCoreMid hCps1 →
+        ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+          ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+            (∀ r,
+              answer rCps
+                (fun w =>
+                  CPS.Eval sCps' hCps' (k w) r →
+                  CPS.Eval sCps1 hCps1 (cpsExp (e2 vBindCps) k ke) r)
+                (fun w =>
+                  CPS.Eval sCps' hCps' (ke w) r →
+                  CPS.Eval sCps1 hCps1 (cpsExp (e2 vBindCps) k ke) r)) ∧
+            CompR sCore' sCps' rCore rCps ∧
+            CpsExtends sCps1 sCps' ∧
+            CompH sCore' sCps' hCore' hCps') :
+    ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+      ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+        (∀ r,
+          answer rCps
+            (fun w =>
+              CPS.Eval sCps' hCps' (k w) r →
+              CPS.Eval sCps hCps (cpsExp (.ELet e1 e2) k ke) r)
+            (fun w =>
+              CPS.Eval sCps' hCps' (ke w) r →
+              CPS.Eval sCps hCps (cpsExp (.ELet e1 e2) k ke) r)) ∧
+        CompR sCore' sCps' rCore rCps ∧
+        CpsExtends sCps sCps' ∧
+        CompH sCore' sCps' hCore' hCps' := by
+  intro k ke
+  let kLet : CPS.Val → CPS.Exp CPS.Val :=
+    fun x => cpsExp (e2 x) k ke
+  rcases h1 kLet ke with
+    ⟨sCps1, hCps1, r1, hAnswer1, hCompR1, hExt1, hCompH1⟩
+  rcases compR_ans_inv hCompR1 with
+    ⟨vBindCps, hEq1, hCompBind⟩
+  cases hEq1
+  rcases h2 vBindCps sCps1 hCps1 hCompBind hCompH1 k ke with
+    ⟨sCps', hCps', r2, hAnswer2, hCompR2, hExt2, hCompH2⟩
+  cases r2 with
+  | Ans vAns =>
+      refine ⟨sCps', hCps', .Ans vAns, ?_, hCompR2, cpsExtends_trans hExt1 hExt2, hCompH2⟩
+      intro r
+      refine answer_ans ?_
+      intro hK
+      have hRun2 : CPS.Eval sCps1 hCps1 (cpsExp (e2 vBindCps) k ke) r := by
+        exact hAnswer2 r hK
+      have hRun1Cont : CPS.Eval sCps1 hCps1 (kLet vBindCps) r := by
+        simpa [kLet] using hRun2
+      have hRun1 : CPS.Eval sCps hCps (cpsExp e1 kLet ke) r := by
+        exact hAnswer1 r hRun1Cont
+      simpa [cpsExp, kLet] using hRun1
+  | Ex vEx =>
+      refine ⟨sCps', hCps', .Ex vEx, ?_, hCompR2, cpsExtends_trans hExt1 hExt2, hCompH2⟩
+      intro r
+      refine answer_ex ?_
+      intro hKe
+      have hRun2 : CPS.Eval sCps1 hCps1 (cpsExp (e2 vBindCps) k ke) r := by
+        exact hAnswer2 r hKe
+      have hRun1Cont : CPS.Eval sCps1 hCps1 (kLet vBindCps) r := by
+        simpa [kLet] using hRun2
+      have hRun1 : CPS.Eval sCps hCps (cpsExp e1 kLet ke) r := by
+        exact hAnswer1 r hRun1Cont
+      simpa [cpsExp, kLet] using hRun1
+
+theorem cpsExp_correct_case_pair_ans
+    {sCoreMid : Core.Closures} {hCoreMid : Core.Heap}
+    {sCore' : Core.Closures} {hCore' : Core.Heap}
+    {sCps : CPS.Closures} {hCps : CPS.Heap}
+    {e1 e2 : Core.Exp CPS.Val}
+    {v1Core v2Core : Core.Val}
+    (h1 :
+      ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+        ∃ (sCps1 : CPS.Closures) (hCps1 : CPS.Heap) (r1 : CPS.Result),
+          (∀ r,
+            answer r1
+              (fun w =>
+                CPS.Eval sCps1 hCps1 (k w) r →
+                CPS.Eval sCps hCps (cpsExp e1 k ke) r)
+              (fun w =>
+                CPS.Eval sCps1 hCps1 (ke w) r →
+                CPS.Eval sCps hCps (cpsExp e1 k ke) r)) ∧
+          CompR sCoreMid sCps1 (.Ans v1Core) r1 ∧
+          CpsExtends sCps sCps1 ∧
+          CompH sCoreMid sCps1 hCoreMid hCps1)
+    (h2 :
+      ∀ (v1Cps : CPS.Val) (sCps1 : CPS.Closures) (hCps1 : CPS.Heap),
+        Comp sCoreMid sCps1 v1Core v1Cps →
+        CompH sCoreMid sCps1 hCoreMid hCps1 →
+        ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+          ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+            (∀ r,
+              answer rCps
+                (fun w =>
+                  CPS.Eval sCps' hCps' (k w) r →
+                  CPS.Eval sCps1 hCps1 (cpsExp e2 k ke) r)
+                (fun w =>
+                  CPS.Eval sCps' hCps' (ke w) r →
+                  CPS.Eval sCps1 hCps1 (cpsExp e2 k ke) r)) ∧
+            CompR sCore' sCps' (.Ans v2Core) rCps ∧
+            CpsExtends sCps1 sCps' ∧
+            CompH sCore' sCps' hCore' hCps')
+    (hCoreExt : CoreExtends sCoreMid sCore') :
+    ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+      ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+        (∀ r,
+          answer rCps
+            (fun w =>
+              CPS.Eval sCps' hCps' (k w) r →
+              CPS.Eval sCps hCps (cpsExp (.Pair e1 e2) k ke) r)
+            (fun w =>
+              CPS.Eval sCps' hCps' (ke w) r →
+              CPS.Eval sCps hCps (cpsExp (.Pair e1 e2) k ke) r)) ∧
+        CompR sCore' sCps' (.Ans (.VPair v1Core v2Core)) rCps ∧
+        CpsExtends sCps sCps' ∧
+        CompH sCore' sCps' hCore' hCps' := by
+  intro k ke
+  let kPairR : CPS.Val → CPS.Val → CPS.Exp CPS.Val :=
+    fun x y =>
+      CPS.Exp.Bind (.Pair x y) (fun p => k p)
+  let k1 : CPS.Val → CPS.Exp CPS.Val :=
+    fun x => cpsExp e2 (fun y => kPairR x y) ke
+  rcases h1 k1 ke with
+    ⟨sCps1, hCps1, r1, hAnswer1, hCompR1, hExt1, hCompH1⟩
+  rcases compR_ans_inv hCompR1 with
+    ⟨v1Cps, hEq1, hComp1⟩
+  cases hEq1
+  rcases h2 v1Cps sCps1 hCps1 hComp1 hCompH1 (fun y => kPairR v1Cps y) ke with
+    ⟨sCps', hCps', r2, hAnswer2, hCompR2, hExt2, hCompH2⟩
+  rcases compR_ans_inv hCompR2 with
+    ⟨v2Cps, hEq2, hComp2⟩
+  cases hEq2
+  refine ⟨sCps', hCps', .Ans (.VPair v1Cps v2Cps), ?_, ?_, cpsExtends_trans hExt1 hExt2, hCompH2⟩
+  · intro r
+    refine answer_ans ?_
+    intro hK
+    have hPairCont : CPS.Eval sCps' hCps' ((fun y => kPairR v1Cps y) v2Cps) r := by
+      exact CPS.Eval.EvalBind
+        (s1 := sCps') (h1 := hCps')
+        (p := .Pair v1Cps v2Cps) (e := fun p => k p)
+        (s2 := sCps') (h2 := hCps')
+        (v1 := .VPair v1Cps v2Cps) (v2 := r)
+        (CPS.EvalP.EvalPair (s := sCps') (h := hCps') (v1 := v1Cps) (v2 := v2Cps))
+        hK
+    have hRun2 : CPS.Eval sCps1 hCps1 (cpsExp e2 (fun y => kPairR v1Cps y) ke) r := by
+      exact hAnswer2 r hPairCont
+    have hRun1Cont : CPS.Eval sCps1 hCps1 (k1 v1Cps) r := by
+      simpa [k1, kPairR] using hRun2
+    have hRun1 : CPS.Eval sCps hCps (cpsExp e1 k1 ke) r := by
+      exact hAnswer1 r hRun1Cont
+    simpa [cpsExp, k1] using hRun1
+  ·
+    have hComp1' : Comp sCore' sCps' v1Core v1Cps := by
+      exact comp_extend hComp1 hCoreExt hExt2
+    exact CompR.CompAns (.VPair v1Core v2Core) (.VPair v1Cps v2Cps)
+      (Comp.CompPair v1Core v2Core v1Cps v2Cps hComp1' hComp2)
+
+theorem cpsExp_correct_case_pair_ex1
+    {sCore : Core.Closures} {hCore : Core.Heap}
+    {sCps : CPS.Closures} {hCps : CPS.Heap}
+    {e1 e2 : Core.Exp CPS.Val}
+    {vCoreEx : Core.Val}
+    (h1 :
+      ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+        ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+          (∀ r,
+            answer rCps
+              (fun w =>
+                CPS.Eval sCps' hCps' (k w) r →
+                CPS.Eval sCps hCps (cpsExp e1 k ke) r)
+              (fun w =>
+                CPS.Eval sCps' hCps' (ke w) r →
+                CPS.Eval sCps hCps (cpsExp e1 k ke) r)) ∧
+          CompR sCore sCps' (.Ex vCoreEx) rCps ∧
+          CpsExtends sCps sCps' ∧
+          CompH sCore sCps' hCore hCps') :
+    ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+      ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+        (∀ r,
+          answer rCps
+            (fun w =>
+              CPS.Eval sCps' hCps' (k w) r →
+              CPS.Eval sCps hCps (cpsExp (.Pair e1 e2) k ke) r)
+            (fun w =>
+              CPS.Eval sCps' hCps' (ke w) r →
+              CPS.Eval sCps hCps (cpsExp (.Pair e1 e2) k ke) r)) ∧
+        CompR sCore sCps' (.Ex vCoreEx) rCps ∧
+        CpsExtends sCps sCps' ∧
+        CompH sCore sCps' hCore hCps' := by
+  intro k ke
+  let kPairL : CPS.Val → CPS.Exp CPS.Val :=
+    fun x =>
+      cpsExp e2
+        (fun y =>
+          CPS.Exp.Bind (.Pair x y) (fun p => k p))
+        ke
+  rcases h1 kPairL ke with
+    ⟨sCps', hCps', rSub, hAnswerSub, hCompRSub, hExt, hCompHSub⟩
+  rcases compR_ex_inv hCompRSub with
+    ⟨vCps, hEqSub, hCompEx⟩
+  cases hEqSub
+  refine ⟨sCps', hCps', .Ex vCps, ?_, ?_, hExt, hCompHSub⟩
+  · intro r
+    refine answer_ex ?_
+    intro hKe
+    have hRunSub : CPS.Eval sCps hCps (cpsExp e1 kPairL ke) r := by
+      exact hAnswerSub r hKe
+    simpa [cpsExp, kPairL] using hRunSub
+  · exact CompR.CompEx vCoreEx vCps hCompEx
+
+theorem cpsExp_correct_case_pair_ex2
+    {sCoreMid : Core.Closures} {hCoreMid : Core.Heap}
+    {sCore' : Core.Closures} {hCore' : Core.Heap}
+    {sCps : CPS.Closures} {hCps : CPS.Heap}
+    {e1 e2 : Core.Exp CPS.Val}
+    {v1Core vCoreEx : Core.Val}
+    (h1 :
+      ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+        ∃ (sCps1 : CPS.Closures) (hCps1 : CPS.Heap) (r1 : CPS.Result),
+          (∀ r,
+            answer r1
+              (fun w =>
+                CPS.Eval sCps1 hCps1 (k w) r →
+                CPS.Eval sCps hCps (cpsExp e1 k ke) r)
+              (fun w =>
+                CPS.Eval sCps1 hCps1 (ke w) r →
+                CPS.Eval sCps hCps (cpsExp e1 k ke) r)) ∧
+          CompR sCoreMid sCps1 (.Ans v1Core) r1 ∧
+          CpsExtends sCps sCps1 ∧
+          CompH sCoreMid sCps1 hCoreMid hCps1)
+    (h2 :
+      ∀ (v1Cps : CPS.Val) (sCps1 : CPS.Closures) (hCps1 : CPS.Heap),
+        Comp sCoreMid sCps1 v1Core v1Cps →
+        CompH sCoreMid sCps1 hCoreMid hCps1 →
+        ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+          ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+            (∀ r,
+              answer rCps
+                (fun w =>
+                  CPS.Eval sCps' hCps' (k w) r →
+                  CPS.Eval sCps1 hCps1 (cpsExp e2 k ke) r)
+                (fun w =>
+                  CPS.Eval sCps' hCps' (ke w) r →
+                  CPS.Eval sCps1 hCps1 (cpsExp e2 k ke) r)) ∧
+            CompR sCore' sCps' (.Ex vCoreEx) rCps ∧
+            CpsExtends sCps1 sCps' ∧
+            CompH sCore' sCps' hCore' hCps') :
+    ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+      ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+        (∀ r,
+          answer rCps
+            (fun w =>
+              CPS.Eval sCps' hCps' (k w) r →
+              CPS.Eval sCps hCps (cpsExp (.Pair e1 e2) k ke) r)
+            (fun w =>
+              CPS.Eval sCps' hCps' (ke w) r →
+              CPS.Eval sCps hCps (cpsExp (.Pair e1 e2) k ke) r)) ∧
+        CompR sCore' sCps' (.Ex vCoreEx) rCps ∧
+        CpsExtends sCps sCps' ∧
+        CompH sCore' sCps' hCore' hCps' := by
+  intro k ke
+  let kPairR : CPS.Val → CPS.Val → CPS.Exp CPS.Val :=
+    fun x y =>
+      CPS.Exp.Bind (.Pair x y) (fun p => k p)
+  let k1 : CPS.Val → CPS.Exp CPS.Val :=
+    fun x => cpsExp e2 (fun y => kPairR x y) ke
+  rcases h1 k1 ke with
+    ⟨sCps1, hCps1, r1, hAnswer1, hCompR1, hExt1, hCompH1⟩
+  rcases compR_ans_inv hCompR1 with
+    ⟨v1Cps, hEq1, hComp1⟩
+  cases hEq1
+  rcases h2 v1Cps sCps1 hCps1 hComp1 hCompH1 (fun y => kPairR v1Cps y) ke with
+    ⟨sCps', hCps', r2, hAnswer2, hCompR2, hExt2, hCompH2⟩
+  rcases compR_ex_inv hCompR2 with
+    ⟨vExCps, hEq2, hCompEx⟩
+  cases hEq2
+  refine ⟨sCps', hCps', .Ex vExCps, ?_, ?_, cpsExtends_trans hExt1 hExt2, hCompH2⟩
+  · intro r
+    refine answer_ex ?_
+    intro hKe
+    have hRun2 : CPS.Eval sCps1 hCps1 (cpsExp e2 (fun y => kPairR v1Cps y) ke) r := by
+      exact hAnswer2 r hKe
+    have hRun1Cont : CPS.Eval sCps1 hCps1 (k1 v1Cps) r := by
+      simpa [k1, kPairR] using hRun2
+    have hRun1 : CPS.Eval sCps hCps (cpsExp e1 k1 ke) r := by
+      exact hAnswer1 r hRun1Cont
+    simpa [cpsExp, k1] using hRun1
+  · exact CompR.CompEx vCoreEx vExCps hCompEx
+
 theorem cpsExp_correct_case_read
     {sCore : Core.Closures} {hCore : Core.Heap}
     {sCps : CPS.Closures} {hCps : CPS.Heap}
@@ -1073,6 +1432,56 @@ theorem cpsExp_correct_case_read
       exact hAnswerSub r hReadBind
     simpa [cpsExp, kRead] using hRunSub
   · exact CompR.CompAns vCore vReadCps hCompRead
+
+theorem cpsExp_correct_case_read_ex
+    {sCore : Core.Closures} {hCore : Core.Heap}
+    {sCps : CPS.Closures} {hCps : CPS.Heap}
+    {eCps : Core.Exp CPS.Val}
+    {vCore : Core.Val}
+    (hSub :
+      ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+        ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+          (∀ r,
+            answer rCps
+              (fun w =>
+                CPS.Eval sCps' hCps' (k w) r →
+                CPS.Eval sCps hCps (cpsExp eCps k ke) r)
+              (fun w =>
+                CPS.Eval sCps' hCps' (ke w) r →
+                CPS.Eval sCps hCps (cpsExp eCps k ke) r)) ∧
+          CompR sCore sCps' (.Ex vCore) rCps ∧
+          CpsExtends sCps sCps' ∧
+          CompH sCore sCps' hCore hCps') :
+    ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+      ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+        (∀ r,
+          answer rCps
+            (fun w =>
+              CPS.Eval sCps' hCps' (k w) r →
+              CPS.Eval sCps hCps (cpsExp (.Read eCps) k ke) r)
+            (fun w =>
+              CPS.Eval sCps' hCps' (ke w) r →
+              CPS.Eval sCps hCps (cpsExp (.Read eCps) k ke) r)) ∧
+        CompR sCore sCps' (.Ex vCore) rCps ∧
+        CpsExtends sCps sCps' ∧
+        CompH sCore sCps' hCore hCps' := by
+  intro k ke
+  let kRead : CPS.Val → CPS.Exp CPS.Val :=
+    fun x =>
+      CPS.Exp.Bind (.Read x) (fun y => k y)
+  rcases hSub kRead ke with
+    ⟨sCps', hCps', rSub, hAnswerSub, hCompRSub, hExt, hCompHSub⟩
+  rcases compR_ex_inv hCompRSub with
+    ⟨vCps, hEqSub, hCompEx⟩
+  cases hEqSub
+  refine ⟨sCps', hCps', .Ex vCps, ?_, ?_, hExt, hCompHSub⟩
+  · intro r
+    refine answer_ex ?_
+    intro hKe
+    have hRunSub : CPS.Eval sCps hCps (cpsExp eCps kRead ke) r := by
+      exact hAnswerSub r hKe
+    simpa [cpsExp, kRead] using hRunSub
+  · exact CompR.CompEx vCore vCps hCompEx
 
 theorem cpsExp_correct_case_write_after_val
     {sCore : Core.Closures} {hCore : Core.Heap}
@@ -1138,6 +1547,274 @@ theorem cpsExp_correct_case_write_after_val
   · exact CompR.CompAns .VUnit .VUnit Comp.CompUnit
   · exact hCompH2
 
+theorem cpsExp_correct_case_write_ex1
+    {sCore : Core.Closures} {hCore : Core.Heap}
+    {sCps : CPS.Closures} {hCps : CPS.Heap}
+    {eRef eVal : Core.Exp CPS.Val}
+    {vCoreEx : Core.Val}
+    (hRef :
+      ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+        ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+          (∀ r,
+            answer rCps
+              (fun w =>
+                CPS.Eval sCps' hCps' (k w) r →
+                CPS.Eval sCps hCps (cpsExp eRef k ke) r)
+              (fun w =>
+                CPS.Eval sCps' hCps' (ke w) r →
+                CPS.Eval sCps hCps (cpsExp eRef k ke) r)) ∧
+          CompR sCore sCps' (.Ex vCoreEx) rCps ∧
+          CpsExtends sCps sCps' ∧
+          CompH sCore sCps' hCore hCps') :
+    ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+      ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+        (∀ r,
+          answer rCps
+            (fun w =>
+              CPS.Eval sCps' hCps' (k w) r →
+              CPS.Eval sCps hCps (cpsExp (.Write eRef eVal) k ke) r)
+            (fun w =>
+              CPS.Eval sCps' hCps' (ke w) r →
+              CPS.Eval sCps hCps (cpsExp (.Write eRef eVal) k ke) r)) ∧
+        CompR sCore sCps' (.Ex vCoreEx) rCps ∧
+        CpsExtends sCps sCps' ∧
+        CompH sCore sCps' hCore hCps' := by
+  intro k ke
+  let kRef : CPS.Val → CPS.Exp CPS.Val :=
+    fun r =>
+      cpsExp eVal
+        (fun x =>
+          CPS.Exp.Bind (.Write r x) (fun u => k u))
+        ke
+  rcases hRef kRef ke with
+    ⟨sCps', hCps', rRef, hAnswerRef, hCompRRef, hExt, hCompHRef⟩
+  rcases compR_ex_inv hCompRRef with
+    ⟨vExCps, hEqRef, hCompEx⟩
+  cases hEqRef
+  refine ⟨sCps', hCps', .Ex vExCps, ?_, ?_, hExt, hCompHRef⟩
+  · intro r
+    refine answer_ex ?_
+    intro hKe
+    have hRunRef : CPS.Eval sCps hCps (cpsExp eRef kRef ke) r := by
+      exact hAnswerRef r hKe
+    simpa [cpsExp, kRef] using hRunRef
+  · exact CompR.CompEx vCoreEx vExCps hCompEx
+
+theorem cpsExp_correct_case_write_ex2
+    {sCoreMid : Core.Closures} {hCoreMid : Core.Heap}
+    {sCore' : Core.Closures} {hCore' : Core.Heap}
+    {sCps : CPS.Closures} {hCps : CPS.Heap}
+    {eRef eVal : Core.Exp CPS.Val}
+    {lCore : Nat} {vCoreEx : Core.Val}
+    (hRef :
+      ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+        ∃ (sCpsRef : CPS.Closures) (hCpsRef : CPS.Heap) (rRef : CPS.Result),
+          (∀ r,
+            answer rRef
+              (fun w =>
+                CPS.Eval sCpsRef hCpsRef (k w) r →
+                CPS.Eval sCps hCps (cpsExp eRef k ke) r)
+              (fun w =>
+                CPS.Eval sCpsRef hCpsRef (ke w) r →
+                CPS.Eval sCps hCps (cpsExp eRef k ke) r)) ∧
+          CompR sCoreMid sCpsRef (.Ans (.VRef lCore)) rRef ∧
+          CpsExtends sCps sCpsRef ∧
+          CompH sCoreMid sCpsRef hCoreMid hCpsRef)
+    (hVal :
+      ∀ (vRefCps : CPS.Val) (sCpsRef : CPS.Closures) (hCpsRef : CPS.Heap),
+        Comp sCoreMid sCpsRef (.VRef lCore) vRefCps →
+        CompH sCoreMid sCpsRef hCoreMid hCpsRef →
+        ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+          ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+            (∀ r,
+              answer rCps
+                (fun w =>
+                  CPS.Eval sCps' hCps' (k w) r →
+                  CPS.Eval sCpsRef hCpsRef (cpsExp eVal k ke) r)
+                (fun w =>
+                  CPS.Eval sCps' hCps' (ke w) r →
+                  CPS.Eval sCpsRef hCpsRef (cpsExp eVal k ke) r)) ∧
+            CompR sCore' sCps' (.Ex vCoreEx) rCps ∧
+            CpsExtends sCpsRef sCps' ∧
+            CompH sCore' sCps' hCore' hCps') :
+    ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+      ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+        (∀ r,
+          answer rCps
+            (fun w =>
+              CPS.Eval sCps' hCps' (k w) r →
+              CPS.Eval sCps hCps (cpsExp (.Write eRef eVal) k ke) r)
+            (fun w =>
+              CPS.Eval sCps' hCps' (ke w) r →
+              CPS.Eval sCps hCps (cpsExp (.Write eRef eVal) k ke) r)) ∧
+        CompR sCore' sCps' (.Ex vCoreEx) rCps ∧
+        CpsExtends sCps sCps' ∧
+        CompH sCore' sCps' hCore' hCps' := by
+  intro k ke
+  let kRef : CPS.Val → CPS.Exp CPS.Val :=
+    fun r =>
+      cpsExp eVal
+        (fun x =>
+          CPS.Exp.Bind (.Write r x) (fun u => k u))
+        ke
+  rcases hRef kRef ke with
+    ⟨sCpsRef, hCpsRef, rRef, hAnswerRef, hCompRRef, hExtRef, hCompHRef⟩
+  rcases compR_ans_inv hCompRRef with
+    ⟨vRefCps, hEqRef, hCompRef⟩
+  cases hEqRef
+  let kVal : CPS.Val → CPS.Exp CPS.Val :=
+    fun x =>
+      CPS.Exp.Bind (.Write vRefCps x) (fun u => k u)
+  rcases hVal vRefCps sCpsRef hCpsRef hCompRef hCompHRef kVal ke with
+    ⟨sCps', hCps', rVal, hAnswerVal, hCompRVal, hExtVal, hCompHVal⟩
+  rcases compR_ex_inv hCompRVal with
+    ⟨vExCps, hEqVal, hCompEx⟩
+  cases hEqVal
+  refine ⟨sCps', hCps', .Ex vExCps, ?_, ?_, cpsExtends_trans hExtRef hExtVal, hCompHVal⟩
+  · intro r
+    refine answer_ex ?_
+    intro hKe
+    have hRunVal : CPS.Eval sCpsRef hCpsRef (cpsExp eVal kVal ke) r := by
+      exact hAnswerVal r hKe
+    have hRunRefCont : CPS.Eval sCpsRef hCpsRef (kRef vRefCps) r := by
+      simpa [kRef, kVal] using hRunVal
+    have hRunRef : CPS.Eval sCps hCps (cpsExp eRef kRef ke) r := by
+      exact hAnswerRef r hRunRefCont
+    simpa [cpsExp, kRef] using hRunRef
+  · exact CompR.CompEx vCoreEx vExCps hCompEx
+
+theorem cpsExp_correct_case_eq_ex1
+    {sCore : Core.Closures} {hCore : Core.Heap}
+    {sCps : CPS.Closures} {hCps : CPS.Heap}
+    {e1 e2 : Core.Exp CPS.Val}
+    {vCoreEx : Core.Val}
+    (h1 :
+      ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+        ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+          (∀ r,
+            answer rCps
+              (fun w =>
+                CPS.Eval sCps' hCps' (k w) r →
+                CPS.Eval sCps hCps (cpsExp e1 k ke) r)
+              (fun w =>
+                CPS.Eval sCps' hCps' (ke w) r →
+                CPS.Eval sCps hCps (cpsExp e1 k ke) r)) ∧
+          CompR sCore sCps' (.Ex vCoreEx) rCps ∧
+          CpsExtends sCps sCps' ∧
+          CompH sCore sCps' hCore hCps') :
+    ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+      ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+        (∀ r,
+          answer rCps
+            (fun w =>
+              CPS.Eval sCps' hCps' (k w) r →
+              CPS.Eval sCps hCps (cpsExp (.Eq e1 e2) k ke) r)
+            (fun w =>
+              CPS.Eval sCps' hCps' (ke w) r →
+              CPS.Eval sCps hCps (cpsExp (.Eq e1 e2) k ke) r)) ∧
+        CompR sCore sCps' (.Ex vCoreEx) rCps ∧
+        CpsExtends sCps sCps' ∧
+        CompH sCore sCps' hCore hCps' := by
+  intro k ke
+  let kEqL : CPS.Val → CPS.Exp CPS.Val :=
+    fun x =>
+      cpsExp e2
+        (fun y =>
+          CPS.Exp.Bind (.Eq x y) (fun p => k p))
+        ke
+  rcases h1 kEqL ke with
+    ⟨sCps', hCps', rSub, hAnswerSub, hCompRSub, hExt, hCompHSub⟩
+  rcases compR_ex_inv hCompRSub with
+    ⟨vCps, hEqSub, hCompEx⟩
+  cases hEqSub
+  refine ⟨sCps', hCps', .Ex vCps, ?_, ?_, hExt, hCompHSub⟩
+  · intro r
+    refine answer_ex ?_
+    intro hKe
+    have hRunSub : CPS.Eval sCps hCps (cpsExp e1 kEqL ke) r := by
+      exact hAnswerSub r hKe
+    simpa [cpsExp, kEqL] using hRunSub
+  · exact CompR.CompEx vCoreEx vCps hCompEx
+
+theorem cpsExp_correct_case_eq_ex2
+    {sCoreMid : Core.Closures} {hCoreMid : Core.Heap}
+    {sCore' : Core.Closures} {hCore' : Core.Heap}
+    {sCps : CPS.Closures} {hCps : CPS.Heap}
+    {e1 e2 : Core.Exp CPS.Val}
+    {v1Core vCoreEx : Core.Val}
+    (h1 :
+      ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+        ∃ (sCps1 : CPS.Closures) (hCps1 : CPS.Heap) (r1 : CPS.Result),
+          (∀ r,
+            answer r1
+              (fun w =>
+                CPS.Eval sCps1 hCps1 (k w) r →
+                CPS.Eval sCps hCps (cpsExp e1 k ke) r)
+              (fun w =>
+                CPS.Eval sCps1 hCps1 (ke w) r →
+                CPS.Eval sCps hCps (cpsExp e1 k ke) r)) ∧
+          CompR sCoreMid sCps1 (.Ans v1Core) r1 ∧
+          CpsExtends sCps sCps1 ∧
+          CompH sCoreMid sCps1 hCoreMid hCps1)
+    (h2 :
+      ∀ (v1Cps : CPS.Val) (sCps1 : CPS.Closures) (hCps1 : CPS.Heap),
+        Comp sCoreMid sCps1 v1Core v1Cps →
+        CompH sCoreMid sCps1 hCoreMid hCps1 →
+        ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+          ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+            (∀ r,
+              answer rCps
+                (fun w =>
+                  CPS.Eval sCps' hCps' (k w) r →
+                  CPS.Eval sCps1 hCps1 (cpsExp e2 k ke) r)
+                (fun w =>
+                  CPS.Eval sCps' hCps' (ke w) r →
+                  CPS.Eval sCps1 hCps1 (cpsExp e2 k ke) r)) ∧
+            CompR sCore' sCps' (.Ex vCoreEx) rCps ∧
+            CpsExtends sCps1 sCps' ∧
+            CompH sCore' sCps' hCore' hCps') :
+    ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+      ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+        (∀ r,
+          answer rCps
+            (fun w =>
+              CPS.Eval sCps' hCps' (k w) r →
+              CPS.Eval sCps hCps (cpsExp (.Eq e1 e2) k ke) r)
+            (fun w =>
+              CPS.Eval sCps' hCps' (ke w) r →
+              CPS.Eval sCps hCps (cpsExp (.Eq e1 e2) k ke) r)) ∧
+        CompR sCore' sCps' (.Ex vCoreEx) rCps ∧
+        CpsExtends sCps sCps' ∧
+        CompH sCore' sCps' hCore' hCps' := by
+  intro k ke
+  let kEqR : CPS.Val → CPS.Val → CPS.Exp CPS.Val :=
+    fun x y =>
+      CPS.Exp.Bind (.Eq x y) (fun p => k p)
+  let k1 : CPS.Val → CPS.Exp CPS.Val :=
+    fun x => cpsExp e2 (fun y => kEqR x y) ke
+  rcases h1 k1 ke with
+    ⟨sCps1, hCps1, r1, hAnswer1, hCompR1, hExt1, hCompH1⟩
+  rcases compR_ans_inv hCompR1 with
+    ⟨v1Cps, hEq1, hComp1⟩
+  cases hEq1
+  rcases h2 v1Cps sCps1 hCps1 hComp1 hCompH1 (fun y => kEqR v1Cps y) ke with
+    ⟨sCps', hCps', r2, hAnswer2, hCompR2, hExt2, hCompH2⟩
+  rcases compR_ex_inv hCompR2 with
+    ⟨vExCps, hEq2, hCompEx⟩
+  cases hEq2
+  refine ⟨sCps', hCps', .Ex vExCps, ?_, ?_, cpsExtends_trans hExt1 hExt2, hCompH2⟩
+  · intro r
+    refine answer_ex ?_
+    intro hKe
+    have hRun2 : CPS.Eval sCps1 hCps1 (cpsExp e2 (fun y => kEqR v1Cps y) ke) r := by
+      exact hAnswer2 r hKe
+    have hRun1Cont : CPS.Eval sCps1 hCps1 (k1 v1Cps) r := by
+      simpa [k1, kEqR] using hRun2
+    have hRun1 : CPS.Eval sCps hCps (cpsExp e1 k1 ke) r := by
+      exact hAnswer1 r hRun1Cont
+    simpa [cpsExp, k1] using hRun1
+  · exact CompR.CompEx vCoreEx vExCps hCompEx
+
 theorem cpsExp_correct_case_new
     {sCore : Core.Closures} {hCore : Core.Heap}
     {sCps : CPS.Closures} {hCps : CPS.Heap}
@@ -1202,6 +1879,56 @@ theorem cpsExp_correct_case_new
       exact hAnswerSub r hRunNewCont
     simpa [cpsExp, kNew] using hRunSub
   · exact CompR.CompAns (.VRef hCore.length) (.VRef hCps1.length) hCompRef
+
+theorem cpsExp_correct_case_new_ex
+    {sCore : Core.Closures} {hCore : Core.Heap}
+    {sCps : CPS.Closures} {hCps : CPS.Heap}
+    {eCps : Core.Exp CPS.Val}
+    {vCore : Core.Val}
+    (hSub :
+      ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+        ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+          (∀ r,
+            answer rCps
+              (fun w =>
+                CPS.Eval sCps' hCps' (k w) r →
+                CPS.Eval sCps hCps (cpsExp eCps k ke) r)
+              (fun w =>
+                CPS.Eval sCps' hCps' (ke w) r →
+                CPS.Eval sCps hCps (cpsExp eCps k ke) r)) ∧
+          CompR sCore sCps' (.Ex vCore) rCps ∧
+          CpsExtends sCps sCps' ∧
+          CompH sCore sCps' hCore hCps') :
+    ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+      ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+        (∀ r,
+          answer rCps
+            (fun w =>
+              CPS.Eval sCps' hCps' (k w) r →
+              CPS.Eval sCps hCps (cpsExp (.New eCps) k ke) r)
+            (fun w =>
+              CPS.Eval sCps' hCps' (ke w) r →
+              CPS.Eval sCps hCps (cpsExp (.New eCps) k ke) r)) ∧
+        CompR sCore sCps' (.Ex vCore) rCps ∧
+        CpsExtends sCps sCps' ∧
+        CompH sCore sCps' hCore hCps' := by
+  intro k ke
+  let kNew : CPS.Val → CPS.Exp CPS.Val :=
+    fun x =>
+      CPS.Exp.Bind (.New x) (fun y => k y)
+  rcases hSub kNew ke with
+    ⟨sCps1, hCps1, rSub, hAnswerSub, hCompRSub, hExt, hCompHSub⟩
+  rcases compR_ex_inv hCompRSub with
+    ⟨vCps, hEqSub, hCompEx⟩
+  cases hEqSub
+  refine ⟨sCps1, hCps1, .Ex vCps, ?_, ?_, hExt, hCompHSub⟩
+  · intro r
+    refine answer_ex ?_
+    intro hKe
+    have hRunSub : CPS.Eval sCps hCps (cpsExp eCps kNew ke) r := by
+      exact hAnswerSub r hKe
+    simpa [cpsExp, kNew] using hRunSub
+  · exact CompR.CompEx vCore vCps hCompEx
 
 theorem cpsExp_correct_case_throw_ans
     {sCore : Core.Closures} {hCore : Core.Heap}
@@ -1488,6 +2215,56 @@ theorem cpsExp_correct_case_fst
     simpa [cpsExp, kFst] using hRunSub
   · exact CompR.CompAns v1Core v1Cps hComp1
 
+theorem cpsExp_correct_case_fst_ex
+    {sCore : Core.Closures} {hCore : Core.Heap}
+    {sCps : CPS.Closures} {hCps : CPS.Heap}
+    {eCps : Core.Exp CPS.Val}
+    {vCore : Core.Val}
+    (hSub :
+      ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+        ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+          (∀ r,
+            answer rCps
+              (fun w =>
+                CPS.Eval sCps' hCps' (k w) r →
+                CPS.Eval sCps hCps (cpsExp eCps k ke) r)
+              (fun w =>
+                CPS.Eval sCps' hCps' (ke w) r →
+                CPS.Eval sCps hCps (cpsExp eCps k ke) r)) ∧
+          CompR sCore sCps' (.Ex vCore) rCps ∧
+          CpsExtends sCps sCps' ∧
+          CompH sCore sCps' hCore hCps') :
+    ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+      ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+        (∀ r,
+          answer rCps
+            (fun w =>
+              CPS.Eval sCps' hCps' (k w) r →
+              CPS.Eval sCps hCps (cpsExp (.EFst eCps) k ke) r)
+            (fun w =>
+              CPS.Eval sCps' hCps' (ke w) r →
+              CPS.Eval sCps hCps (cpsExp (.EFst eCps) k ke) r)) ∧
+        CompR sCore sCps' (.Ex vCore) rCps ∧
+        CpsExtends sCps sCps' ∧
+        CompH sCore sCps' hCore hCps' := by
+  intro k ke
+  let kFst : CPS.Val → CPS.Exp CPS.Val :=
+    fun x =>
+      CPS.Exp.Bind (.EFst x) (fun y => k y)
+  rcases hSub kFst ke with
+    ⟨sCps', hCps', rSub, hAnswerSub, hCompRSub, hExt, hCompHSub⟩
+  rcases compR_ex_inv hCompRSub with
+    ⟨vCps, hEqSub, hCompEx⟩
+  cases hEqSub
+  refine ⟨sCps', hCps', .Ex vCps, ?_, ?_, hExt, hCompHSub⟩
+  · intro r
+    refine answer_ex ?_
+    intro hKe
+    have hRunSub : CPS.Eval sCps hCps (cpsExp eCps kFst ke) r := by
+      exact hAnswerSub r hKe
+    simpa [cpsExp, kFst] using hRunSub
+  · exact CompR.CompEx vCore vCps hCompEx
+
 theorem cpsExp_correct_case_snd
     {sCore : Core.Closures} {hCore : Core.Heap}
     {sCps : CPS.Closures} {hCps : CPS.Heap}
@@ -1549,6 +2326,56 @@ theorem cpsExp_correct_case_snd
     simpa [cpsExp, kSnd] using hRunSub
   · exact CompR.CompAns v2Core v2Cps hComp2
 
+theorem cpsExp_correct_case_snd_ex
+    {sCore : Core.Closures} {hCore : Core.Heap}
+    {sCps : CPS.Closures} {hCps : CPS.Heap}
+    {eCps : Core.Exp CPS.Val}
+    {vCore : Core.Val}
+    (hSub :
+      ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+        ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+          (∀ r,
+            answer rCps
+              (fun w =>
+                CPS.Eval sCps' hCps' (k w) r →
+                CPS.Eval sCps hCps (cpsExp eCps k ke) r)
+              (fun w =>
+                CPS.Eval sCps' hCps' (ke w) r →
+                CPS.Eval sCps hCps (cpsExp eCps k ke) r)) ∧
+          CompR sCore sCps' (.Ex vCore) rCps ∧
+          CpsExtends sCps sCps' ∧
+          CompH sCore sCps' hCore hCps') :
+    ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+      ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+        (∀ r,
+          answer rCps
+            (fun w =>
+              CPS.Eval sCps' hCps' (k w) r →
+              CPS.Eval sCps hCps (cpsExp (.ESnd eCps) k ke) r)
+            (fun w =>
+              CPS.Eval sCps' hCps' (ke w) r →
+              CPS.Eval sCps hCps (cpsExp (.ESnd eCps) k ke) r)) ∧
+        CompR sCore sCps' (.Ex vCore) rCps ∧
+        CpsExtends sCps sCps' ∧
+        CompH sCore sCps' hCore hCps' := by
+  intro k ke
+  let kSnd : CPS.Val → CPS.Exp CPS.Val :=
+    fun x =>
+      CPS.Exp.Bind (.ESnd x) (fun y => k y)
+  rcases hSub kSnd ke with
+    ⟨sCps', hCps', rSub, hAnswerSub, hCompRSub, hExt, hCompHSub⟩
+  rcases compR_ex_inv hCompRSub with
+    ⟨vCps, hEqSub, hCompEx⟩
+  cases hEqSub
+  refine ⟨sCps', hCps', .Ex vCps, ?_, ?_, hExt, hCompHSub⟩
+  · intro r
+    refine answer_ex ?_
+    intro hKe
+    have hRunSub : CPS.Eval sCps hCps (cpsExp eCps kSnd ke) r := by
+      exact hAnswerSub r hKe
+    simpa [cpsExp, kSnd] using hRunSub
+  · exact CompR.CompEx vCore vCps hCompEx
+
 theorem cpsExp_correct_case_inl
     {sCore : Core.Closures} {hCore : Core.Heap}
     {sCps : CPS.Closures} {hCps : CPS.Heap}
@@ -1606,6 +2433,56 @@ theorem cpsExp_correct_case_inl
       exact hAnswerSub r hRunInlCont
     simpa [cpsExp, kInl] using hRunSub
   · exact CompR.CompAns (.VInl vCore) (.VInl vCps) (Comp.CompInl vCore vCps hCompV)
+
+theorem cpsExp_correct_case_inl_ex
+    {sCore : Core.Closures} {hCore : Core.Heap}
+    {sCps : CPS.Closures} {hCps : CPS.Heap}
+    {eCps : Core.Exp CPS.Val}
+    {vCore : Core.Val}
+    (hSub :
+      ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+        ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+          (∀ r,
+            answer rCps
+              (fun w =>
+                CPS.Eval sCps' hCps' (k w) r →
+                CPS.Eval sCps hCps (cpsExp eCps k ke) r)
+              (fun w =>
+                CPS.Eval sCps' hCps' (ke w) r →
+                CPS.Eval sCps hCps (cpsExp eCps k ke) r)) ∧
+          CompR sCore sCps' (.Ex vCore) rCps ∧
+          CpsExtends sCps sCps' ∧
+          CompH sCore sCps' hCore hCps') :
+    ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+      ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+        (∀ r,
+          answer rCps
+            (fun w =>
+              CPS.Eval sCps' hCps' (k w) r →
+              CPS.Eval sCps hCps (cpsExp (.EInl eCps) k ke) r)
+            (fun w =>
+              CPS.Eval sCps' hCps' (ke w) r →
+              CPS.Eval sCps hCps (cpsExp (.EInl eCps) k ke) r)) ∧
+        CompR sCore sCps' (.Ex vCore) rCps ∧
+        CpsExtends sCps sCps' ∧
+        CompH sCore sCps' hCore hCps' := by
+  intro k ke
+  let kInl : CPS.Val → CPS.Exp CPS.Val :=
+    fun x =>
+      CPS.Exp.Bind (.EInl x) (fun y => k y)
+  rcases hSub kInl ke with
+    ⟨sCps', hCps', rSub, hAnswerSub, hCompRSub, hExt, hCompHSub⟩
+  rcases compR_ex_inv hCompRSub with
+    ⟨vCps, hEqSub, hCompEx⟩
+  cases hEqSub
+  refine ⟨sCps', hCps', .Ex vCps, ?_, ?_, hExt, hCompHSub⟩
+  · intro r
+    refine answer_ex ?_
+    intro hKe
+    have hRunSub : CPS.Eval sCps hCps (cpsExp eCps kInl ke) r := by
+      exact hAnswerSub r hKe
+    simpa [cpsExp, kInl] using hRunSub
+  · exact CompR.CompEx vCore vCps hCompEx
 
 theorem cpsExp_correct_case_inr
     {sCore : Core.Closures} {hCore : Core.Heap}
@@ -1665,6 +2542,56 @@ theorem cpsExp_correct_case_inr
     simpa [cpsExp, kInr] using hRunSub
   · exact CompR.CompAns (.VInr vCore) (.VInr vCps) (Comp.CompInr vCore vCps hCompV)
 
+theorem cpsExp_correct_case_inr_ex
+    {sCore : Core.Closures} {hCore : Core.Heap}
+    {sCps : CPS.Closures} {hCps : CPS.Heap}
+    {eCps : Core.Exp CPS.Val}
+    {vCore : Core.Val}
+    (hSub :
+      ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+        ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+          (∀ r,
+            answer rCps
+              (fun w =>
+                CPS.Eval sCps' hCps' (k w) r →
+                CPS.Eval sCps hCps (cpsExp eCps k ke) r)
+              (fun w =>
+                CPS.Eval sCps' hCps' (ke w) r →
+                CPS.Eval sCps hCps (cpsExp eCps k ke) r)) ∧
+          CompR sCore sCps' (.Ex vCore) rCps ∧
+          CpsExtends sCps sCps' ∧
+          CompH sCore sCps' hCore hCps') :
+    ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+      ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+        (∀ r,
+          answer rCps
+            (fun w =>
+              CPS.Eval sCps' hCps' (k w) r →
+              CPS.Eval sCps hCps (cpsExp (.EInr eCps) k ke) r)
+            (fun w =>
+              CPS.Eval sCps' hCps' (ke w) r →
+              CPS.Eval sCps hCps (cpsExp (.EInr eCps) k ke) r)) ∧
+        CompR sCore sCps' (.Ex vCore) rCps ∧
+        CpsExtends sCps sCps' ∧
+        CompH sCore sCps' hCore hCps' := by
+  intro k ke
+  let kInr : CPS.Val → CPS.Exp CPS.Val :=
+    fun x =>
+      CPS.Exp.Bind (.EInr x) (fun y => k y)
+  rcases hSub kInr ke with
+    ⟨sCps', hCps', rSub, hAnswerSub, hCompRSub, hExt, hCompHSub⟩
+  rcases compR_ex_inv hCompRSub with
+    ⟨vCps, hEqSub, hCompEx⟩
+  cases hEqSub
+  refine ⟨sCps', hCps', .Ex vCps, ?_, ?_, hExt, hCompHSub⟩
+  · intro r
+    refine answer_ex ?_
+    intro hKe
+    have hRunSub : CPS.Eval sCps hCps (cpsExp eCps kInr ke) r := by
+      exact hAnswerSub r hKe
+    simpa [cpsExp, kInr] using hRunSub
+  · exact CompR.CompEx vCore vCps hCompEx
+
 theorem cpsExp_correct_case_case_ex
     {sCore : Core.Closures} {hCore : Core.Heap}
     {sCps : CPS.Closures} {hCps : CPS.Heap}
@@ -1717,6 +2644,210 @@ theorem cpsExp_correct_case_case_ex
       exact hAnswerSub r hKe
     simpa [cpsExp, kCase] using hRunSub
   · exact CompR.CompEx vCore vCps hCompV
+
+theorem cpsExp_correct_case_case_l
+    {sCoreMid : Core.Closures} {hCoreMid : Core.Heap}
+    {sCore' : Core.Closures} {hCore' : Core.Heap}
+    {sCps : CPS.Closures} {hCps : CPS.Heap}
+    {eCps : Core.Exp CPS.Val}
+    {eLeft eRight : CPS.Val → Core.Exp CPS.Val}
+    {vCore : Core.Val} {rCore : Core.Result}
+    (hSub :
+      ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+        ∃ (sCpsMid : CPS.Closures) (hCpsMid : CPS.Heap) (rMid : CPS.Result),
+          (∀ r,
+            answer rMid
+              (fun w =>
+                CPS.Eval sCpsMid hCpsMid (k w) r →
+                CPS.Eval sCps hCps (cpsExp eCps k ke) r)
+              (fun w =>
+                CPS.Eval sCpsMid hCpsMid (ke w) r →
+                CPS.Eval sCps hCps (cpsExp eCps k ke) r)) ∧
+          CompR sCoreMid sCpsMid (.Ans (.VInl vCore)) rMid ∧
+          CpsExtends sCps sCpsMid ∧
+          CompH sCoreMid sCpsMid hCoreMid hCpsMid)
+    (hLeft :
+      ∀ (vCps : CPS.Val) (sCpsMid : CPS.Closures) (hCpsMid : CPS.Heap),
+        Comp sCoreMid sCpsMid vCore vCps →
+        CompH sCoreMid sCpsMid hCoreMid hCpsMid →
+        ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+          ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+            (∀ r,
+              answer rCps
+                (fun w =>
+                  CPS.Eval sCps' hCps' (k w) r →
+                  CPS.Eval sCpsMid hCpsMid (cpsExp (eLeft vCps) k ke) r)
+                (fun w =>
+                  CPS.Eval sCps' hCps' (ke w) r →
+                  CPS.Eval sCpsMid hCpsMid (cpsExp (eLeft vCps) k ke) r)) ∧
+            CompR sCore' sCps' rCore rCps ∧
+            CpsExtends sCpsMid sCps' ∧
+            CompH sCore' sCps' hCore' hCps') :
+    ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+      ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+        (∀ r,
+          answer rCps
+            (fun w =>
+              CPS.Eval sCps' hCps' (k w) r →
+              CPS.Eval sCps hCps (cpsExp (.ECase eCps eLeft eRight) k ke) r)
+            (fun w =>
+              CPS.Eval sCps' hCps' (ke w) r →
+              CPS.Eval sCps hCps (cpsExp (.ECase eCps eLeft eRight) k ke) r)) ∧
+        CompR sCore' sCps' rCore rCps ∧
+        CpsExtends sCps sCps' ∧
+        CompH sCore' sCps' hCore' hCps' := by
+  intro k ke
+  let kCase : CPS.Val → CPS.Exp CPS.Val :=
+    fun x =>
+      .ECase x
+        (fun xl => cpsExp (eLeft xl) k ke)
+        (fun yr => cpsExp (eRight yr) k ke)
+  rcases hSub kCase ke with
+    ⟨sCpsMid, hCpsMid, rMid, hAnswerMid, hCompRMid, hExtMid, hCompHMid⟩
+  rcases compR_ans_inl_inv hCompRMid with
+    ⟨vCps, hEqMid, hCompV⟩
+  cases hEqMid
+  rcases hLeft vCps sCpsMid hCpsMid hCompV hCompHMid k ke with
+    ⟨sCps', hCps', rCps, hAnswerLeft, hCompR, hExtLeft, hCompH'⟩
+  cases rCps with
+  | Ans vAns =>
+      refine ⟨sCps', hCps', .Ans vAns, ?_, hCompR, cpsExtends_trans hExtMid hExtLeft, hCompH'⟩
+      intro r
+      refine answer_ans ?_
+      intro hK
+      have hRunLeft : CPS.Eval sCpsMid hCpsMid (cpsExp (eLeft vCps) k ke) r := by
+        exact hAnswerLeft r hK
+      have hRunCase : CPS.Eval sCpsMid hCpsMid (kCase (.VInl vCps)) r := by
+        exact CPS.Eval.EvalCaseL
+          (s1 := sCpsMid) (h1 := hCpsMid)
+          (v := vCps)
+          (e1 := fun xl => cpsExp (eLeft xl) k ke)
+          (e2 := fun yr => cpsExp (eRight yr) k ke)
+          (r := r)
+          hRunLeft
+      have hRunSub : CPS.Eval sCps hCps (cpsExp eCps kCase ke) r := by
+        exact hAnswerMid r hRunCase
+      simpa [cpsExp, kCase] using hRunSub
+  | Ex vEx =>
+      refine ⟨sCps', hCps', .Ex vEx, ?_, hCompR, cpsExtends_trans hExtMid hExtLeft, hCompH'⟩
+      intro r
+      refine answer_ex ?_
+      intro hKe
+      have hRunLeft : CPS.Eval sCpsMid hCpsMid (cpsExp (eLeft vCps) k ke) r := by
+        exact hAnswerLeft r hKe
+      have hRunCase : CPS.Eval sCpsMid hCpsMid (kCase (.VInl vCps)) r := by
+        exact CPS.Eval.EvalCaseL
+          (s1 := sCpsMid) (h1 := hCpsMid)
+          (v := vCps)
+          (e1 := fun xl => cpsExp (eLeft xl) k ke)
+          (e2 := fun yr => cpsExp (eRight yr) k ke)
+          (r := r)
+          hRunLeft
+      have hRunSub : CPS.Eval sCps hCps (cpsExp eCps kCase ke) r := by
+        exact hAnswerMid r hRunCase
+      simpa [cpsExp, kCase] using hRunSub
+
+theorem cpsExp_correct_case_case_r
+    {sCoreMid : Core.Closures} {hCoreMid : Core.Heap}
+    {sCore' : Core.Closures} {hCore' : Core.Heap}
+    {sCps : CPS.Closures} {hCps : CPS.Heap}
+    {eCps : Core.Exp CPS.Val}
+    {eLeft eRight : CPS.Val → Core.Exp CPS.Val}
+    {vCore : Core.Val} {rCore : Core.Result}
+    (hSub :
+      ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+        ∃ (sCpsMid : CPS.Closures) (hCpsMid : CPS.Heap) (rMid : CPS.Result),
+          (∀ r,
+            answer rMid
+              (fun w =>
+                CPS.Eval sCpsMid hCpsMid (k w) r →
+                CPS.Eval sCps hCps (cpsExp eCps k ke) r)
+              (fun w =>
+                CPS.Eval sCpsMid hCpsMid (ke w) r →
+                CPS.Eval sCps hCps (cpsExp eCps k ke) r)) ∧
+          CompR sCoreMid sCpsMid (.Ans (.VInr vCore)) rMid ∧
+          CpsExtends sCps sCpsMid ∧
+          CompH sCoreMid sCpsMid hCoreMid hCpsMid)
+    (hRight :
+      ∀ (vCps : CPS.Val) (sCpsMid : CPS.Closures) (hCpsMid : CPS.Heap),
+        Comp sCoreMid sCpsMid vCore vCps →
+        CompH sCoreMid sCpsMid hCoreMid hCpsMid →
+        ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+          ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+            (∀ r,
+              answer rCps
+                (fun w =>
+                  CPS.Eval sCps' hCps' (k w) r →
+                  CPS.Eval sCpsMid hCpsMid (cpsExp (eRight vCps) k ke) r)
+                (fun w =>
+                  CPS.Eval sCps' hCps' (ke w) r →
+                  CPS.Eval sCpsMid hCpsMid (cpsExp (eRight vCps) k ke) r)) ∧
+            CompR sCore' sCps' rCore rCps ∧
+            CpsExtends sCpsMid sCps' ∧
+            CompH sCore' sCps' hCore' hCps') :
+    ∀ (k ke : CPS.Val → CPS.Exp CPS.Val),
+      ∃ (sCps' : CPS.Closures) (hCps' : CPS.Heap) (rCps : CPS.Result),
+        (∀ r,
+          answer rCps
+            (fun w =>
+              CPS.Eval sCps' hCps' (k w) r →
+              CPS.Eval sCps hCps (cpsExp (.ECase eCps eLeft eRight) k ke) r)
+            (fun w =>
+              CPS.Eval sCps' hCps' (ke w) r →
+              CPS.Eval sCps hCps (cpsExp (.ECase eCps eLeft eRight) k ke) r)) ∧
+        CompR sCore' sCps' rCore rCps ∧
+        CpsExtends sCps sCps' ∧
+        CompH sCore' sCps' hCore' hCps' := by
+  intro k ke
+  let kCase : CPS.Val → CPS.Exp CPS.Val :=
+    fun x =>
+      .ECase x
+        (fun xl => cpsExp (eLeft xl) k ke)
+        (fun yr => cpsExp (eRight yr) k ke)
+  rcases hSub kCase ke with
+    ⟨sCpsMid, hCpsMid, rMid, hAnswerMid, hCompRMid, hExtMid, hCompHMid⟩
+  rcases compR_ans_inr_inv hCompRMid with
+    ⟨vCps, hEqMid, hCompV⟩
+  cases hEqMid
+  rcases hRight vCps sCpsMid hCpsMid hCompV hCompHMid k ke with
+    ⟨sCps', hCps', rCps, hAnswerRight, hCompR, hExtRight, hCompH'⟩
+  cases rCps with
+  | Ans vAns =>
+      refine ⟨sCps', hCps', .Ans vAns, ?_, hCompR, cpsExtends_trans hExtMid hExtRight, hCompH'⟩
+      intro r
+      refine answer_ans ?_
+      intro hK
+      have hRunRight : CPS.Eval sCpsMid hCpsMid (cpsExp (eRight vCps) k ke) r := by
+        exact hAnswerRight r hK
+      have hRunCase : CPS.Eval sCpsMid hCpsMid (kCase (.VInr vCps)) r := by
+        exact CPS.Eval.EvalCaseR
+          (s1 := sCpsMid) (h1 := hCpsMid)
+          (v := vCps)
+          (e1 := fun xl => cpsExp (eLeft xl) k ke)
+          (e2 := fun yr => cpsExp (eRight yr) k ke)
+          (r := r)
+          hRunRight
+      have hRunSub : CPS.Eval sCps hCps (cpsExp eCps kCase ke) r := by
+        exact hAnswerMid r hRunCase
+      simpa [cpsExp, kCase] using hRunSub
+  | Ex vEx =>
+      refine ⟨sCps', hCps', .Ex vEx, ?_, hCompR, cpsExtends_trans hExtMid hExtRight, hCompH'⟩
+      intro r
+      refine answer_ex ?_
+      intro hKe
+      have hRunRight : CPS.Eval sCpsMid hCpsMid (cpsExp (eRight vCps) k ke) r := by
+        exact hAnswerRight r hKe
+      have hRunCase : CPS.Eval sCpsMid hCpsMid (kCase (.VInr vCps)) r := by
+        exact CPS.Eval.EvalCaseR
+          (s1 := sCpsMid) (h1 := hCpsMid)
+          (v := vCps)
+          (e1 := fun xl => cpsExp (eLeft xl) k ke)
+          (e2 := fun yr => cpsExp (eRight yr) k ke)
+          (r := r)
+          hRunRight
+      have hRunSub : CPS.Eval sCps hCps (cpsExp eCps kCase ke) r := by
+        exact hAnswerMid r hRunCase
+      simpa [cpsExp, kCase] using hRunSub
 
 theorem cpsExpCorrectWf_of_general
     (hGeneral : CpsExpCorrectGeneralSpec) :
