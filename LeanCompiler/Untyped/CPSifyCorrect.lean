@@ -605,6 +605,30 @@ theorem compR_ex_inv
   | CompEx _ vCps hComp =>
       exact ⟨vCps, rfl, hComp⟩
 
+theorem compR_ans_inl_inv
+    {sCore : Core.Closures} {sCps : CPS.Closures}
+    {vCore : Core.Val} {rCps : CPS.Result} :
+    CompR sCore sCps (.Ans (.VInl vCore)) rCps →
+      ∃ (vCps : CPS.Val), rCps = .Ans (.VInl vCps) ∧ Comp sCore sCps vCore vCps := by
+  intro hCompR
+  rcases compR_ans_inv hCompR with ⟨vAnsCps, hEqAns, hCompInl⟩
+  cases hEqAns
+  rcases comp_inl_inv hCompInl with ⟨vCps, hEqInl, hCompV⟩
+  cases hEqInl
+  exact ⟨vCps, rfl, hCompV⟩
+
+theorem compR_ans_inr_inv
+    {sCore : Core.Closures} {sCps : CPS.Closures}
+    {vCore : Core.Val} {rCps : CPS.Result} :
+    CompR sCore sCps (.Ans (.VInr vCore)) rCps →
+      ∃ (vCps : CPS.Val), rCps = .Ans (.VInr vCps) ∧ Comp sCore sCps vCore vCps := by
+  intro hCompR
+  rcases compR_ans_inv hCompR with ⟨vAnsCps, hEqAns, hCompInr⟩
+  cases hEqAns
+  rcases comp_inr_inv hCompInr with ⟨vCps, hEqInr, hCompV⟩
+  cases hEqInr
+  exact ⟨vCps, rfl, hCompV⟩
+
 def answer (r : CPS.Result) (onAns : CPS.Val → Prop) (onEx : CPS.Val → Prop) : Prop :=
   match r with
   | .Ans v => onAns v
