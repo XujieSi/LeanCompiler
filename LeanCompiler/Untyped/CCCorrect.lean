@@ -1706,6 +1706,324 @@ theorem ccPrimop'_monotone_trans
   intro hExt
   exact extends_trans (ccPrimop'_monotone fuel G p s1 hWf) hExt
 
+theorem ccPrimop'_lift_unit
+    (fuel G : Nat)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfP G CPS.Primop.Unit)
+    (k :
+      (List Closed.Val → (Closed.Val → Closed.ExpV) → Closed.ExpV) →
+        Closed.Prog Closed.Val)
+    (r : Closed.Result) :
+    Closed.EvalPr
+      (ccPrimop' (fuel + 1) G CPS.Primop.Unit s hWf).sP
+      (k (ccPrimop' (fuel + 1) G CPS.Primop.Unit s hWf).payloadP')
+      r →
+      Closed.EvalPr s (CC.Full.ccPrimop G CPS.Primop.Unit (var := Closed.Val) k) r := by
+  intro hEval
+  simpa [ccPrimop', CC.Full.ccPrimop] using hEval
+
+theorem ccPrimop'_lift_const
+    (fuel G : Nat)
+    (b : LeanCompiler.Untyped.Base.Base)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfP G (CPS.Primop.Const b))
+    (k :
+      (List Closed.Val → (Closed.Val → Closed.ExpV) → Closed.ExpV) →
+        Closed.Prog Closed.Val)
+    (r : Closed.Result) :
+    Closed.EvalPr
+      (ccPrimop' (fuel + 1) G (CPS.Primop.Const b) s hWf).sP
+      (k (ccPrimop' (fuel + 1) G (CPS.Primop.Const b) s hWf).payloadP')
+      r →
+      Closed.EvalPr s (CC.Full.ccPrimop G (CPS.Primop.Const b) (var := Closed.Val) k) r := by
+  intro hEval
+  simpa [ccPrimop', CC.Full.ccPrimop] using hEval
+
+theorem ccPrimop'_lift_pair
+    (fuel G x1 x2 : Nat)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfP G (CPS.Primop.Pair x1 x2))
+    (k :
+      (List Closed.Val → (Closed.Val → Closed.ExpV) → Closed.ExpV) →
+        Closed.Prog Closed.Val)
+    (r : Closed.Result) :
+    Closed.EvalPr
+      (ccPrimop' (fuel + 1) G (CPS.Primop.Pair x1 x2) s hWf).sP
+      (k (ccPrimop' (fuel + 1) G (CPS.Primop.Pair x1 x2) s hWf).payloadP')
+      r →
+      Closed.EvalPr s (CC.Full.ccPrimop G (CPS.Primop.Pair x1 x2) (var := Closed.Val) k) r := by
+  intro hEval
+  simpa [ccPrimop', CC.Full.ccPrimop] using hEval
+
+theorem ccPrimop'_lift_fst
+    (fuel G x : Nat)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfP G (CPS.Primop.EFst x))
+    (k :
+      (List Closed.Val → (Closed.Val → Closed.ExpV) → Closed.ExpV) →
+        Closed.Prog Closed.Val)
+    (r : Closed.Result) :
+    Closed.EvalPr
+      (ccPrimop' (fuel + 1) G (CPS.Primop.EFst x) s hWf).sP
+      (k (ccPrimop' (fuel + 1) G (CPS.Primop.EFst x) s hWf).payloadP')
+      r →
+      Closed.EvalPr s (CC.Full.ccPrimop G (CPS.Primop.EFst x) (var := Closed.Val) k) r := by
+  intro hEval
+  simpa [ccPrimop', CC.Full.ccPrimop] using hEval
+
+theorem ccPrimop'_lift_snd
+    (fuel G x : Nat)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfP G (CPS.Primop.ESnd x))
+    (k :
+      (List Closed.Val → (Closed.Val → Closed.ExpV) → Closed.ExpV) →
+        Closed.Prog Closed.Val)
+    (r : Closed.Result) :
+    Closed.EvalPr
+      (ccPrimop' (fuel + 1) G (CPS.Primop.ESnd x) s hWf).sP
+      (k (ccPrimop' (fuel + 1) G (CPS.Primop.ESnd x) s hWf).payloadP')
+      r →
+      Closed.EvalPr s (CC.Full.ccPrimop G (CPS.Primop.ESnd x) (var := Closed.Val) k) r := by
+  intro hEval
+  simpa [ccPrimop', CC.Full.ccPrimop] using hEval
+
+theorem ccPrimop'_lift_inl
+    (fuel G x : Nat)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfP G (CPS.Primop.EInl x))
+    (k :
+      (List Closed.Val → (Closed.Val → Closed.ExpV) → Closed.ExpV) →
+        Closed.Prog Closed.Val)
+    (r : Closed.Result) :
+    Closed.EvalPr
+      (ccPrimop' (fuel + 1) G (CPS.Primop.EInl x) s hWf).sP
+      (k (ccPrimop' (fuel + 1) G (CPS.Primop.EInl x) s hWf).payloadP')
+      r →
+      Closed.EvalPr s (CC.Full.ccPrimop G (CPS.Primop.EInl x) (var := Closed.Val) k) r := by
+  intro hEval
+  simpa [ccPrimop', CC.Full.ccPrimop] using hEval
+
+theorem ccPrimop'_lift_inr
+    (fuel G x : Nat)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfP G (CPS.Primop.EInr x))
+    (k :
+      (List Closed.Val → (Closed.Val → Closed.ExpV) → Closed.ExpV) →
+        Closed.Prog Closed.Val)
+    (r : Closed.Result) :
+    Closed.EvalPr
+      (ccPrimop' (fuel + 1) G (CPS.Primop.EInr x) s hWf).sP
+      (k (ccPrimop' (fuel + 1) G (CPS.Primop.EInr x) s hWf).payloadP')
+      r →
+      Closed.EvalPr s (CC.Full.ccPrimop G (CPS.Primop.EInr x) (var := Closed.Val) k) r := by
+  intro hEval
+  simpa [ccPrimop', CC.Full.ccPrimop] using hEval
+
+theorem ccPrimop'_lift_new
+    (fuel G x : Nat)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfP G (CPS.Primop.New x))
+    (k :
+      (List Closed.Val → (Closed.Val → Closed.ExpV) → Closed.ExpV) →
+        Closed.Prog Closed.Val)
+    (r : Closed.Result) :
+    Closed.EvalPr
+      (ccPrimop' (fuel + 1) G (CPS.Primop.New x) s hWf).sP
+      (k (ccPrimop' (fuel + 1) G (CPS.Primop.New x) s hWf).payloadP')
+      r →
+      Closed.EvalPr s (CC.Full.ccPrimop G (CPS.Primop.New x) (var := Closed.Val) k) r := by
+  intro hEval
+  simpa [ccPrimop', CC.Full.ccPrimop] using hEval
+
+theorem ccPrimop'_lift_read
+    (fuel G x : Nat)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfP G (CPS.Primop.Read x))
+    (k :
+      (List Closed.Val → (Closed.Val → Closed.ExpV) → Closed.ExpV) →
+        Closed.Prog Closed.Val)
+    (r : Closed.Result) :
+    Closed.EvalPr
+      (ccPrimop' (fuel + 1) G (CPS.Primop.Read x) s hWf).sP
+      (k (ccPrimop' (fuel + 1) G (CPS.Primop.Read x) s hWf).payloadP')
+      r →
+      Closed.EvalPr s (CC.Full.ccPrimop G (CPS.Primop.Read x) (var := Closed.Val) k) r := by
+  intro hEval
+  simpa [ccPrimop', CC.Full.ccPrimop] using hEval
+
+theorem ccPrimop'_lift_write
+    (fuel G x1 x2 : Nat)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfP G (CPS.Primop.Write x1 x2))
+    (k :
+      (List Closed.Val → (Closed.Val → Closed.ExpV) → Closed.ExpV) →
+        Closed.Prog Closed.Val)
+    (r : Closed.Result) :
+    Closed.EvalPr
+      (ccPrimop' (fuel + 1) G (CPS.Primop.Write x1 x2) s hWf).sP
+      (k (ccPrimop' (fuel + 1) G (CPS.Primop.Write x1 x2) s hWf).payloadP')
+      r →
+      Closed.EvalPr s (CC.Full.ccPrimop G (CPS.Primop.Write x1 x2) (var := Closed.Val) k) r := by
+  intro hEval
+  simpa [ccPrimop', CC.Full.ccPrimop] using hEval
+
+theorem ccPrimop'_lift_eq
+    (fuel G x1 x2 : Nat)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfP G (CPS.Primop.Eq x1 x2))
+    (k :
+      (List Closed.Val → (Closed.Val → Closed.ExpV) → Closed.ExpV) →
+        Closed.Prog Closed.Val)
+    (r : Closed.Result) :
+    Closed.EvalPr
+      (ccPrimop' (fuel + 1) G (CPS.Primop.Eq x1 x2) s hWf).sP
+      (k (ccPrimop' (fuel + 1) G (CPS.Primop.Eq x1 x2) s hWf).payloadP')
+      r →
+      Closed.EvalPr s (CC.Full.ccPrimop G (CPS.Primop.Eq x1 x2) (var := Closed.Val) k) r := by
+  intro hEval
+  simpa [ccPrimop', CC.Full.ccPrimop] using hEval
+
+theorem ccExp'_lift_halt
+    (fuel G x : Nat)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfE G (CPS.Exp.EHalt x))
+    (k : (List Closed.Val → Closed.ExpV) → Closed.Prog Closed.Val)
+    (r : Closed.Result) :
+    Closed.EvalPr
+      (ccExp' (fuel + 1) G (CPS.Exp.EHalt x) s hWf).sE
+      (k (ccExp' (fuel + 1) G (CPS.Exp.EHalt x) s hWf).payloadE')
+      r →
+      Closed.EvalPr s (CC.Full.ccExp G (CPS.Exp.EHalt x) (var := Closed.Val) k) r := by
+  intro hEval
+  simpa [ccExp', CC.Full.ccExp] using hEval
+
+theorem ccExp'_lift_uncaught
+    (fuel G x : Nat)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfE G (CPS.Exp.EUncaught x))
+    (k : (List Closed.Val → Closed.ExpV) → Closed.Prog Closed.Val)
+    (r : Closed.Result) :
+    Closed.EvalPr
+      (ccExp' (fuel + 1) G (CPS.Exp.EUncaught x) s hWf).sE
+      (k (ccExp' (fuel + 1) G (CPS.Exp.EUncaught x) s hWf).payloadE')
+      r →
+      Closed.EvalPr s (CC.Full.ccExp G (CPS.Exp.EUncaught x) (var := Closed.Val) k) r := by
+  intro hEval
+  simpa [ccExp', CC.Full.ccExp] using hEval
+
+theorem ccExp'_lift_call
+    (fuel G f x : Nat)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfE G (CPS.Exp.Call f x))
+    (k : (List Closed.Val → Closed.ExpV) → Closed.Prog Closed.Val)
+    (r : Closed.Result) :
+    Closed.EvalPr
+      (ccExp' (fuel + 1) G (CPS.Exp.Call f x) s hWf).sE
+      (k (ccExp' (fuel + 1) G (CPS.Exp.Call f x) s hWf).payloadE')
+      r →
+      Closed.EvalPr s (CC.Full.ccExp G (CPS.Exp.Call f x) (var := Closed.Val) k) r := by
+  intro hEval
+  simpa [ccExp', CC.Full.ccExp] using hEval
+
+mutual
+  inductive EnoughPrimopFuel : Nat → Nat → CPS.Primop Nat → Prop where
+    | abs {G fuel : Nat} {e : Nat → Nat → CPS.Exp Nat} :
+        EnoughExpFuel (G + 2) fuel (e (G + 1) G) →
+        EnoughPrimopFuel G (fuel + 1) (.Abs e)
+    | unit {G fuel : Nat} :
+        EnoughPrimopFuel G (fuel + 1) .Unit
+    | pair {G fuel x1 x2 : Nat} :
+        EnoughPrimopFuel G (fuel + 1) (.Pair x1 x2)
+    | fst {G fuel x : Nat} :
+        EnoughPrimopFuel G (fuel + 1) (.EFst x)
+    | snd {G fuel x : Nat} :
+        EnoughPrimopFuel G (fuel + 1) (.ESnd x)
+    | inl {G fuel x : Nat} :
+        EnoughPrimopFuel G (fuel + 1) (.EInl x)
+    | inr {G fuel x : Nat} :
+        EnoughPrimopFuel G (fuel + 1) (.EInr x)
+    | new {G fuel x : Nat} :
+        EnoughPrimopFuel G (fuel + 1) (.New x)
+    | read {G fuel x : Nat} :
+        EnoughPrimopFuel G (fuel + 1) (.Read x)
+    | write {G fuel x1 x2 : Nat} :
+        EnoughPrimopFuel G (fuel + 1) (.Write x1 x2)
+    | const {G fuel : Nat} {b : LeanCompiler.Untyped.Base.Base} :
+        EnoughPrimopFuel G (fuel + 1) (.Const b)
+    | eq {G fuel x1 x2 : Nat} :
+        EnoughPrimopFuel G (fuel + 1) (.Eq x1 x2)
+
+  inductive EnoughExpFuel : Nat → Nat → CPS.Exp Nat → Prop where
+    | halt {G fuel x : Nat} :
+        EnoughExpFuel G (fuel + 1) (.EHalt x)
+    | uncaught {G fuel x : Nat} :
+        EnoughExpFuel G (fuel + 1) (.EUncaught x)
+    | call {G fuel f x : Nat} :
+        EnoughExpFuel G (fuel + 1) (.Call f x)
+    | bind {G fuel : Nat} {p : CPS.Primop Nat} {e : Nat → CPS.Exp Nat} :
+        EnoughPrimopFuel G fuel p →
+        EnoughExpFuel (G + 1) fuel (e G) →
+        EnoughExpFuel G (fuel + 1) (.Bind p e)
+    | ecase {G fuel x : Nat} {e1 e2 : Nat → CPS.Exp Nat} :
+        EnoughExpFuel (G + 1) fuel (e1 G) →
+        EnoughExpFuel (G + 1) fuel (e2 G) →
+        EnoughExpFuel G (fuel + 1) (.ECase x e1 e2)
+end
+
+mutual
+  theorem enoughPrimopFuel_succ :
+      ∀ {G fuel : Nat} {p : CPS.Primop Nat},
+        EnoughPrimopFuel G fuel p →
+        EnoughPrimopFuel G (fuel + 1) p := by
+    intro G fuel p hFuel
+    cases hFuel with
+    | abs hBody =>
+        simpa [Nat.add_assoc] using
+          (EnoughPrimopFuel.abs (enoughExpFuel_succ hBody))
+    | unit =>
+        exact EnoughPrimopFuel.unit
+    | pair =>
+        exact EnoughPrimopFuel.pair
+    | fst =>
+        exact EnoughPrimopFuel.fst
+    | snd =>
+        exact EnoughPrimopFuel.snd
+    | inl =>
+        exact EnoughPrimopFuel.inl
+    | inr =>
+        exact EnoughPrimopFuel.inr
+    | new =>
+        exact EnoughPrimopFuel.new
+    | read =>
+        exact EnoughPrimopFuel.read
+    | write =>
+        exact EnoughPrimopFuel.write
+    | const =>
+        exact EnoughPrimopFuel.const
+    | eq =>
+        exact EnoughPrimopFuel.eq
+
+  theorem enoughExpFuel_succ :
+      ∀ {G fuel : Nat} {e : CPS.Exp Nat},
+        EnoughExpFuel G fuel e →
+        EnoughExpFuel G (fuel + 1) e := by
+    intro G fuel e hFuel
+    cases hFuel with
+    | halt =>
+        exact EnoughExpFuel.halt
+    | uncaught =>
+        exact EnoughExpFuel.uncaught
+    | call =>
+        exact EnoughExpFuel.call
+    | bind hP hE =>
+        simpa [Nat.add_assoc] using
+          (EnoughExpFuel.bind (enoughPrimopFuel_succ hP) (enoughExpFuel_succ hE))
+    | ecase hL hR =>
+        simpa [Nat.add_assoc] using
+          (EnoughExpFuel.ecase (enoughExpFuel_succ hL) (enoughExpFuel_succ hR))
+end
+
+
 inductive NoAbsPrimop {var : Type} : CPS.Primop var → Prop where
   | unit : NoAbsPrimop .Unit
   | pair : ∀ x y, NoAbsPrimop (.Pair x y)
@@ -2070,6 +2388,13 @@ This uses the transparent helper translator `ccExp'`.
 -/
 def ccCounterexampleEclFuel : Ecl' :=
   ccExp' 8 0 (ccCounterexampleExp Nat) [] ccCounterexampleWfFull
+
+theorem ccCounterexampleEnoughFuel :
+    EnoughExpFuel 0 8 (ccCounterexampleExp Nat) := by
+  unfold ccCounterexampleExp
+  exact EnoughExpFuel.bind
+    (EnoughPrimopFuel.abs EnoughExpFuel.halt)
+    EnoughExpFuel.halt
 
 theorem ccCounterexampleEclFuel_eval :
     Closed.Eval ccCounterexampleEclFuel.sE [] (ccCounterexampleEclFuel.payloadE' [])
