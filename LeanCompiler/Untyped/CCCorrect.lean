@@ -2023,6 +2023,128 @@ mutual
           (EnoughExpFuel.ecase (enoughExpFuel_succ hL) (enoughExpFuel_succ hR))
 end
 
+mutual
+  theorem enoughPrimopFuel_mono :
+      ∀ {G fuel fuel' : Nat} {p : CPS.Primop Nat},
+        EnoughPrimopFuel G fuel p →
+        fuel ≤ fuel' →
+        EnoughPrimopFuel G fuel' p := by
+    intro G fuel fuel' p hFuel hLe
+    induction hLe generalizing p with
+    | refl =>
+        exact hFuel
+    | @step fuel' hLe ih =>
+        exact enoughPrimopFuel_succ (ih hFuel)
+
+  theorem enoughExpFuel_mono :
+      ∀ {G fuel fuel' : Nat} {e : CPS.Exp Nat},
+        EnoughExpFuel G fuel e →
+        fuel ≤ fuel' →
+        EnoughExpFuel G fuel' e := by
+    intro G fuel fuel' e hFuel hLe
+    induction hLe generalizing e with
+    | refl =>
+        exact hFuel
+    | @step fuel' hLe ih =>
+        exact enoughExpFuel_succ (ih hFuel)
+end
+
+mutual
+  theorem enoughPrimopFuel_exists :
+      ∀ (G : Nat) (p : CPS.Primop Nat),
+        ∃ fuel, EnoughPrimopFuel G fuel p := by
+    intro G p
+    exact (CPS.Primop.rec
+      (motive_1 := fun e => ∀ G, ∃ fuel, EnoughExpFuel G fuel e)
+      (motive_2 := fun p => ∀ G, ∃ fuel, EnoughPrimopFuel G fuel p)
+      (fun x G => ⟨1, EnoughExpFuel.halt⟩)
+      (fun f x G => ⟨1, EnoughExpFuel.call⟩)
+      (fun p e ihP ihE G => by
+        rcases ihP G with ⟨fP, hP⟩
+        rcases ihE G (G + 1) with ⟨fE, hE⟩
+        let f := Nat.max fP fE
+        have hP' : EnoughPrimopFuel G f p :=
+          enoughPrimopFuel_mono hP (Nat.le_max_left _ _)
+        have hE' : EnoughExpFuel (G + 1) f (e G) :=
+          enoughExpFuel_mono hE (Nat.le_max_right _ _)
+        exact ⟨f + 1, EnoughExpFuel.bind hP' hE'⟩
+      )
+      (fun x e1 e2 ihL ihR G => by
+        rcases ihL G (G + 1) with ⟨fL, hL⟩
+        rcases ihR G (G + 1) with ⟨fR, hR⟩
+        let f := Nat.max fL fR
+        have hL' : EnoughExpFuel (G + 1) f (e1 G) :=
+          enoughExpFuel_mono hL (Nat.le_max_left _ _)
+        have hR' : EnoughExpFuel (G + 1) f (e2 G) :=
+          enoughExpFuel_mono hR (Nat.le_max_right _ _)
+        exact ⟨f + 1, EnoughExpFuel.ecase hL' hR'⟩
+      )
+      (fun x G => ⟨1, EnoughExpFuel.uncaught⟩)
+      (fun e ih G => by
+        rcases ih (G + 1) G (G + 2) with ⟨f, h⟩
+        exact ⟨f + 1, EnoughPrimopFuel.abs h⟩
+      )
+      (fun G => ⟨1, EnoughPrimopFuel.unit⟩)
+      (fun x1 x2 G => ⟨1, EnoughPrimopFuel.pair⟩)
+      (fun x G => ⟨1, EnoughPrimopFuel.fst⟩)
+      (fun x G => ⟨1, EnoughPrimopFuel.snd⟩)
+      (fun x G => ⟨1, EnoughPrimopFuel.inl⟩)
+      (fun x G => ⟨1, EnoughPrimopFuel.inr⟩)
+      (fun x G => ⟨1, EnoughPrimopFuel.new⟩)
+      (fun x G => ⟨1, EnoughPrimopFuel.read⟩)
+      (fun x1 x2 G => ⟨1, EnoughPrimopFuel.write⟩)
+      (fun b G => ⟨1, EnoughPrimopFuel.const⟩)
+      (fun x1 x2 G => ⟨1, EnoughPrimopFuel.eq⟩)
+      p) G
+
+  theorem enoughExpFuel_exists :
+      ∀ (G : Nat) (e : CPS.Exp Nat),
+        ∃ fuel, EnoughExpFuel G fuel e := by
+    intro G e
+    exact (CPS.Exp.rec
+      (motive_1 := fun e => ∀ G, ∃ fuel, EnoughExpFuel G fuel e)
+      (motive_2 := fun p => ∀ G, ∃ fuel, EnoughPrimopFuel G fuel p)
+      (fun x G => ⟨1, EnoughExpFuel.halt⟩)
+      (fun f x G => ⟨1, EnoughExpFuel.call⟩)
+      (fun p e ihP ihE G => by
+        rcases ihP G with ⟨fP, hP⟩
+        rcases ihE G (G + 1) with ⟨fE, hE⟩
+        let f := Nat.max fP fE
+        have hP' : EnoughPrimopFuel G f p :=
+          enoughPrimopFuel_mono hP (Nat.le_max_left _ _)
+        have hE' : EnoughExpFuel (G + 1) f (e G) :=
+          enoughExpFuel_mono hE (Nat.le_max_right _ _)
+        exact ⟨f + 1, EnoughExpFuel.bind hP' hE'⟩
+      )
+      (fun x e1 e2 ihL ihR G => by
+        rcases ihL G (G + 1) with ⟨fL, hL⟩
+        rcases ihR G (G + 1) with ⟨fR, hR⟩
+        let f := Nat.max fL fR
+        have hL' : EnoughExpFuel (G + 1) f (e1 G) :=
+          enoughExpFuel_mono hL (Nat.le_max_left _ _)
+        have hR' : EnoughExpFuel (G + 1) f (e2 G) :=
+          enoughExpFuel_mono hR (Nat.le_max_right _ _)
+        exact ⟨f + 1, EnoughExpFuel.ecase hL' hR'⟩
+      )
+      (fun x G => ⟨1, EnoughExpFuel.uncaught⟩)
+      (fun e ih G => by
+        rcases ih (G + 1) G (G + 2) with ⟨f, h⟩
+        exact ⟨f + 1, EnoughPrimopFuel.abs h⟩
+      )
+      (fun G => ⟨1, EnoughPrimopFuel.unit⟩)
+      (fun x1 x2 G => ⟨1, EnoughPrimopFuel.pair⟩)
+      (fun x G => ⟨1, EnoughPrimopFuel.fst⟩)
+      (fun x G => ⟨1, EnoughPrimopFuel.snd⟩)
+      (fun x G => ⟨1, EnoughPrimopFuel.inl⟩)
+      (fun x G => ⟨1, EnoughPrimopFuel.inr⟩)
+      (fun x G => ⟨1, EnoughPrimopFuel.new⟩)
+      (fun x G => ⟨1, EnoughPrimopFuel.read⟩)
+      (fun x1 x2 G => ⟨1, EnoughPrimopFuel.write⟩)
+      (fun b G => ⟨1, EnoughPrimopFuel.const⟩)
+      (fun x1 x2 G => ⟨1, EnoughPrimopFuel.eq⟩)
+      e) G
+end
+
 
 inductive NoAbsPrimop {var : Type} : CPS.Primop var → Prop where
   | unit : NoAbsPrimop .Unit
