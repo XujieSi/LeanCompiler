@@ -717,6 +717,253 @@ theorem ccExp_call_wf
               (List.mem_cons_of_mem _ (by simp))
               (by simp))))
 
+theorem ccExp_bind_step_wf
+    (G : Nat) (p : CPS.Primop Nat) (e : Nat → CPS.Exp Nat)
+    {Γ : List (var1 × var2)}
+    (hP :
+      CcPrimopRel (usedP G p) Γ
+        (ccPrimop G p (var := var1))
+        (ccPrimop G p (var := var2)))
+    (hE :
+      CcExpRel (usedE (G + 1) (e G)) Γ
+        (ccExp (G + 1) (e G) (var := var1))
+        (ccExp (G + 1) (e G) (var := var2))) :
+    CcExpRel (usedE G (.Bind p e)) Γ
+      (ccExp G (.Bind p e) (var := var1))
+      (ccExp G (.Bind p e) (var := var2)) := by
+  intro Δ kOuter1 kOuter2 hExt hK
+  let up := usedP G p
+  let ueBody := usedE (G + 1) (e G)
+  let ueTail := ueBody.drop 1
+  have hTailLen : ueTail.length = G := by
+    dsimp [ueTail, ueBody]
+    have hLen : (usedE (G + 1) (e G)).length = G + 1 := usedE_length (G + 1) (e G)
+    simpa [hLen] using List.length_drop 1 (usedE (G + 1) (e G))
+  have hLen : up.length = ueTail.length := by
+    dsimp [up]
+    exact (usedP_length G p).trans hTailLen.symm
+  have hProg :
+      Closed.ProgEquiv Δ
+        ((ccPrimop G p (var := var1)) (fun kP1 =>
+          (ccExp (G + 1) (e G) (var := var1)) (fun kE1 =>
+            kOuter1 (fun eEnv1 =>
+              let eP1 := unmerge1 up ueTail eEnv1
+              let eE1 := unmerge2 up ueTail eEnv1
+              kP1 eP1 (fun x => kE1 (pushEnv x (headFlag ueBody) eE1))))))
+        ((ccPrimop G p (var := var2)) (fun kP2 =>
+          (ccExp (G + 1) (e G) (var := var2)) (fun kE2 =>
+            kOuter2 (fun eEnv2 =>
+              let eP2 := unmerge1 up ueTail eEnv2
+              let eE2 := unmerge2 up ueTail eEnv2
+              kP2 eP2 (fun x => kE2 (pushEnv x (headFlag ueBody) eE2)))))) := by
+    exact hP hExt (by
+      intro ΔP kP1 kP2 hExtP hPrimK
+      exact hE (ctxExtends_trans hExt hExtP) (by
+        intro ΔE kE1 kE2 hExtE hExpK
+        exact hK (ctxExtends_trans hExtP hExtE) (by
+          intro ΔR eEnv1 eEnv2 hExtR hRel
+          have hRelP :
+              EnvRel up ΔR
+                (unmerge1 up ueTail eEnv1)
+                (unmerge1 up ueTail eEnv2) :=
+            envRel_unmerge1 hLen hRel
+          have hRelE :
+              EnvRel ueTail ΔR
+                (unmerge2 up ueTail eEnv1)
+                (unmerge2 up ueTail eEnv2) :=
+            envRel_unmerge2 hLen hRel
+          exact hPrimK (ctxExtends_trans hExtE hExtR) hRelP (by
+            intro ΔV x1 x2 hExtV hMemV
+            apply hExpK
+            · exact ctxExtends_trans hExtR hExtV
+            · have hTail :
+                  EnvRel (ueBody.drop 1) ΔV
+                    (unmerge2 up ueTail eEnv1)
+                    (unmerge2 up ueTail eEnv2) := by
+                simpa [ueTail] using envRel_weaken hExtV hRelE
+              simpa [ueBody] using
+                (envRel_pushMember
+                  (ue := ueBody)
+                  (Γ := ΔV)
+                  (x1 := x1) (x2 := x2)
+                  (e1 := unmerge2 up ueTail eEnv1)
+                  (e2 := unmerge2 up ueTail eEnv2)
+                  hMemV
+                  hTail)))))
+  simpa [ccExp, up, ueBody, ueTail] using hProg
+
+theorem ccExp_case_step_wf
+    (G x : Nat) (e1 e2 : Nat → CPS.Exp Nat)
+    {Γ : List (var1 × var2)}
+    (hL :
+      CcExpRel (usedE (G + 1) (e1 G)) Γ
+        (ccExp (G + 1) (e1 G) (var := var1))
+        (ccExp (G + 1) (e1 G) (var := var2)))
+    (hR :
+      CcExpRel (usedE (G + 1) (e2 G)) Γ
+        (ccExp (G + 1) (e2 G) (var := var1))
+        (ccExp (G + 1) (e2 G) (var := var2))) :
+    CcExpRel (usedE G (.ECase x e1 e2)) Γ
+      (ccExp G (.ECase x e1 e2) (var := var1))
+      (ccExp G (.ECase x e1 e2) (var := var2)) := by
+  intro Δ kOuter1 kOuter2 hExt hK
+  let ux := oneFvs x G
+  let ue1Body := usedE (G + 1) (e1 G)
+  let ue2Body := usedE (G + 1) (e2 G)
+  let ue1 := ue1Body.drop 1
+  let ue2 := ue2Body.drop 1
+  let ueRest := mergeFvs ue1 ue2
+  have hLen1 : ue1.length = G := by
+    dsimp [ue1, ue1Body]
+    have hLen : (usedE (G + 1) (e1 G)).length = G + 1 := usedE_length (G + 1) (e1 G)
+    simpa [hLen] using List.length_drop 1 (usedE (G + 1) (e1 G))
+  have hLen2 : ue2.length = G := by
+    dsimp [ue2, ue2Body]
+    have hLen : (usedE (G + 1) (e2 G)).length = G + 1 := usedE_length (G + 1) (e2 G)
+    simpa [hLen] using List.length_drop 1 (usedE (G + 1) (e2 G))
+  have hLenRest : ueRest.length = G := by
+    dsimp [ueRest]
+    exact (mergeFvs_length_of_eq (hLen1.trans hLen2.symm)).trans hLen1
+  have hLenX : ux.length = ueRest.length := by
+    dsimp [ux]
+    exact (oneFvs_length x G).trans hLenRest.symm
+  have hLenLR : ue1.length = ue2.length := by
+    exact hLen1.trans hLen2.symm
+  have hProg :
+      Closed.ProgEquiv Δ
+        ((ccExp (G + 1) (e1 G) (var := var1)) (fun kL1 =>
+          (ccExp (G + 1) (e2 G) (var := var1)) (fun kR1 =>
+            kOuter1 (fun eEnv1 =>
+              let eX1 := unmerge1 ux ueRest eEnv1
+              let eRest1 := unmerge2 ux ueRest eEnv1
+              withOneE x ux eX1 (fun xv1 =>
+                Closed.Exp.ECase xv1
+                  (fun y1 =>
+                    let eL01 := unmerge1 ue1 ue2 eRest1
+                    let eL1 := pushEnv y1 (headFlag ue1Body) eL01
+                    kL1 eL1)
+                  (fun z1 =>
+                    let eR01 := unmerge2 ue1 ue2 eRest1
+                    let eR1 := pushEnv z1 (headFlag ue2Body) eR01
+                    kR1 eR1))))))
+        ((ccExp (G + 1) (e1 G) (var := var2)) (fun kL2 =>
+          (ccExp (G + 1) (e2 G) (var := var2)) (fun kR2 =>
+            kOuter2 (fun eEnv2 =>
+              let eX2 := unmerge1 ux ueRest eEnv2
+              let eRest2 := unmerge2 ux ueRest eEnv2
+              withOneE x ux eX2 (fun xv2 =>
+                Closed.Exp.ECase xv2
+                  (fun y2 =>
+                    let eL02 := unmerge1 ue1 ue2 eRest2
+                    let eL2 := pushEnv y2 (headFlag ue1Body) eL02
+                    kL2 eL2)
+                  (fun z2 =>
+                    let eR02 := unmerge2 ue1 ue2 eRest2
+                    let eR2 := pushEnv z2 (headFlag ue2Body) eR02
+                    kR2 eR2)))))) := by
+    exact hL hExt (by
+      intro ΔL kL1 kL2 hExtL hKL
+      exact hR (ctxExtends_trans hExt hExtL) (by
+        intro ΔB kR1 kR2 hExtB hKR
+        exact hK (ctxExtends_trans hExtL hExtB) (by
+          intro ΔR eEnv1 eEnv2 hExtR hRel
+          have hRelX :
+              EnvRel ux ΔR
+                (unmerge1 ux ueRest eEnv1)
+                (unmerge1 ux ueRest eEnv2) :=
+            envRel_unmerge1 hLenX hRel
+          have hRelRest :
+              EnvRel ueRest ΔR
+                (unmerge2 ux ueRest eEnv1)
+                (unmerge2 ux ueRest eEnv2) :=
+            envRel_unmerge2 hLenX hRel
+          exact withOneE_wf
+            (x := x)
+            (ue := ux)
+            (Γ := ΔR)
+            (e1 := unmerge1 ux ueRest eEnv1)
+            (e2 := unmerge1 ux ueRest eEnv2)
+            hRelX
+            (by
+              intro ΔV xv1 xv2 hExtV hMemX
+              apply Closed.ExpEquiv.EqCase
+                (G := ΔV)
+                (v := xv1) (v' := xv2)
+                (e1 := fun y1 =>
+                  let eL01 := unmerge1 ue1 ue2 (unmerge2 ux ueRest eEnv1)
+                  let eL1 := pushEnv y1 (headFlag ue1Body) eL01
+                  kL1 eL1)
+                (e1' := fun y2 =>
+                  let eL02 := unmerge1 ue1 ue2 (unmerge2 ux ueRest eEnv2)
+                  let eL2 := pushEnv y2 (headFlag ue1Body) eL02
+                  kL2 eL2)
+                (e2 := fun z1 =>
+                  let eR01 := unmerge2 ue1 ue2 (unmerge2 ux ueRest eEnv1)
+                  let eR1 := pushEnv z1 (headFlag ue2Body) eR01
+                  kR1 eR1)
+                (e2' := fun z2 =>
+                  let eR02 := unmerge2 ue1 ue2 (unmerge2 ux ueRest eEnv2)
+                  let eR2 := pushEnv z2 (headFlag ue2Body) eR02
+                  kR2 eR2)
+                hMemX
+              · intro y1 y2
+                have hRestV :
+                    EnvRel ueRest ΔV
+                      (unmerge2 ux ueRest eEnv1)
+                      (unmerge2 ux ueRest eEnv2) := by
+                  exact envRel_weaken hExtV hRelRest
+                have hL0 :
+                    EnvRel ue1 ΔV
+                      (unmerge1 ue1 ue2 (unmerge2 ux ueRest eEnv1))
+                      (unmerge1 ue1 ue2 (unmerge2 ux ueRest eEnv2)) :=
+                  envRel_unmerge1 hLenLR hRestV
+                have hLeft :
+                    EnvRel ue1Body ((y1, y2) :: ΔV)
+                      (pushEnv y1 (headFlag ue1Body) (unmerge1 ue1 ue2 (unmerge2 ux ueRest eEnv1)))
+                      (pushEnv y2 (headFlag ue1Body) (unmerge1 ue1 ue2 (unmerge2 ux ueRest eEnv2))) := by
+                  simpa [ue1] using
+                    (envRel_pushHead
+                      (ue := ue1Body)
+                      (Γ := ΔV)
+                      (x1 := y1) (x2 := y2)
+                      (e1 := unmerge1 ue1 ue2 (unmerge2 ux ueRest eEnv1))
+                      (e2 := unmerge1 ue1 ue2 (unmerge2 ux ueRest eEnv2))
+                      hL0)
+                have hExtLV : CtxExtends ΔL ΔV :=
+                  ctxExtends_trans hExtB (ctxExtends_trans hExtR hExtV)
+                exact hKL
+                  (ctxExtends_cons hExtLV)
+                  hLeft
+              · intro z1 z2
+                have hRestV :
+                    EnvRel ueRest ΔV
+                      (unmerge2 ux ueRest eEnv1)
+                      (unmerge2 ux ueRest eEnv2) := by
+                  exact envRel_weaken hExtV hRelRest
+                have hR0 :
+                    EnvRel ue2 ΔV
+                      (unmerge2 ue1 ue2 (unmerge2 ux ueRest eEnv1))
+                      (unmerge2 ue1 ue2 (unmerge2 ux ueRest eEnv2)) :=
+                  envRel_unmerge2 hLenLR hRestV
+                have hRight :
+                    EnvRel ue2Body ((z1, z2) :: ΔV)
+                      (pushEnv z1 (headFlag ue2Body) (unmerge2 ue1 ue2 (unmerge2 ux ueRest eEnv1)))
+                      (pushEnv z2 (headFlag ue2Body) (unmerge2 ue1 ue2 (unmerge2 ux ueRest eEnv2))) := by
+                  simpa [ue2] using
+                    (envRel_pushHead
+                      (ue := ue2Body)
+                      (Γ := ΔV)
+                      (x1 := z1) (x2 := z2)
+                      (e1 := unmerge2 ue1 ue2 (unmerge2 ux ueRest eEnv1))
+                      (e2 := unmerge2 ue1 ue2 (unmerge2 ux ueRest eEnv2))
+                      hR0)
+                have hExtBV : CtxExtends ΔB ΔV :=
+                  ctxExtends_trans hExtR hExtV
+                exact hKR
+                  (ctxExtends_cons hExtBV)
+                  hRight))))
+  simpa [ccExp, ux, ue1Body, ue2Body, ue1, ue2, ueRest] using hProg
+
 theorem ccPrimop_unit_wf
     (G : Nat) {Γ : List (var1 × var2)} :
     CcPrimopRel (usedP G .Unit) Γ
@@ -829,6 +1076,260 @@ theorem ccPrimop_unary_lookup_wf
             (e2 := vk2)
             (hMk hMem)
             (fun y1 y2 => hValK (ctxExtends_cons hExt'') (by simp))))
+
+theorem ccPrimop_binary_lookup_wf
+    (G x1 x2 : Nat)
+    {Γ : List (var1 × var2)}
+    (mk1 : var1 → var1 → Closed.Primop var1)
+    (mk2 : var2 → var2 → Closed.Primop var2)
+    (hMk :
+      ∀ {Δ : List (var1 × var2)} {v11 : var1} {v12 : var2} {v21 : var1} {v22 : var2},
+        (v11, v12) ∈ Δ →
+        (v21, v22) ∈ Δ →
+          Closed.PrimopEquiv Δ (mk1 v11 v21) (mk2 v12 v22)) :
+    CcPrimopRel (mergeFvs (oneFvs x1 G) (oneFvs x2 G)) Γ
+      (fun k1 =>
+        k1 (fun e1 vk1 =>
+          withTwoE x1 (oneFvs x1 G) x2 (oneFvs x2 G) e1 (fun v11 v21 =>
+            Closed.Exp.Bind (mk1 v11 v21) vk1)))
+      (fun k2 =>
+        k2 (fun e2 vk2 =>
+          withTwoE x1 (oneFvs x1 G) x2 (oneFvs x2 G) e2 (fun v12 v22 =>
+            Closed.Exp.Bind (mk2 v12 v22) vk2))) := by
+  intro Δ k1 k2 hExt hK
+  simpa [withTwoE] using
+    hK (ctxExtends_refl Δ) (by
+      intro Ξ e1 e2 hExt' hRel vk1 vk2 hValK
+      exact withTwoE_wf
+        (x1 := x1)
+        (x2 := x2)
+        (ue1 := oneFvs x1 G)
+        (ue2 := oneFvs x2 G)
+        (Γ := Ξ)
+        (e1 := e1)
+        (e2 := e2)
+        (by simp)
+        hRel
+        (by
+          intro Ω v11 v12 v21 v22 hExt'' hMem1 hMem2
+          exact Closed.ExpEquiv.EqBind
+            (G := Ω)
+            (p1 := mk1 v11 v21)
+            (p2 := mk2 v12 v22)
+            (e1 := vk1)
+            (e2 := vk2)
+            (hMk hMem1 hMem2)
+            (fun y1 y2 => hValK (ctxExtends_cons hExt'') (by simp))))
+
+theorem ccPrimop_fst_wf
+    (G x : Nat) {Γ : List (var1 × var2)} :
+    CcPrimopRel (usedP G (.EFst x)) Γ
+      (ccPrimop G (.EFst x) (var := var1))
+      (ccPrimop G (.EFst x) (var := var2)) := by
+  have h :
+      CcPrimopRel (oneFvs x G) Γ
+        (fun k1 =>
+          k1 (fun e1 vk1 =>
+            withOneE x (oneFvs x G) e1 (fun v1 =>
+              Closed.Exp.Bind (Closed.Primop.EFst v1) vk1)))
+        (fun k2 =>
+          k2 (fun e2 vk2 =>
+            withOneE x (oneFvs x G) e2 (fun v2 =>
+              Closed.Exp.Bind (Closed.Primop.EFst v2) vk2))) :=
+    ccPrimop_unary_lookup_wf
+      (G := G)
+      (x := x)
+      (Γ := Γ)
+      (mk1 := Closed.Primop.EFst)
+      (mk2 := Closed.Primop.EFst)
+      (hMk := by
+        intro Δ v1 v2 hMem
+        exact Closed.PrimopEquiv.EqFst (G := Δ) (v := v1) (v' := v2) hMem)
+  simpa [ccPrimop, usedP]
+
+theorem ccPrimop_snd_wf
+    (G x : Nat) {Γ : List (var1 × var2)} :
+    CcPrimopRel (usedP G (.ESnd x)) Γ
+      (ccPrimop G (.ESnd x) (var := var1))
+      (ccPrimop G (.ESnd x) (var := var2)) := by
+  have h :
+      CcPrimopRel (oneFvs x G) Γ
+        (fun k1 =>
+          k1 (fun e1 vk1 =>
+            withOneE x (oneFvs x G) e1 (fun v1 =>
+              Closed.Exp.Bind (Closed.Primop.ESnd v1) vk1)))
+        (fun k2 =>
+          k2 (fun e2 vk2 =>
+            withOneE x (oneFvs x G) e2 (fun v2 =>
+              Closed.Exp.Bind (Closed.Primop.ESnd v2) vk2))) :=
+    ccPrimop_unary_lookup_wf
+      (G := G)
+      (x := x)
+      (Γ := Γ)
+      (mk1 := Closed.Primop.ESnd)
+      (mk2 := Closed.Primop.ESnd)
+      (hMk := by
+        intro Δ v1 v2 hMem
+        exact Closed.PrimopEquiv.EqSnd (G := Δ) (v := v1) (v' := v2) hMem)
+  simpa [ccPrimop, usedP]
+
+theorem ccPrimop_inl_wf
+    (G x : Nat) {Γ : List (var1 × var2)} :
+    CcPrimopRel (usedP G (.EInl x)) Γ
+      (ccPrimop G (.EInl x) (var := var1))
+      (ccPrimop G (.EInl x) (var := var2)) := by
+  have h :
+      CcPrimopRel (oneFvs x G) Γ
+        (fun k1 =>
+          k1 (fun e1 vk1 =>
+            withOneE x (oneFvs x G) e1 (fun v1 =>
+              Closed.Exp.Bind (Closed.Primop.EInl v1) vk1)))
+        (fun k2 =>
+          k2 (fun e2 vk2 =>
+            withOneE x (oneFvs x G) e2 (fun v2 =>
+              Closed.Exp.Bind (Closed.Primop.EInl v2) vk2))) :=
+    ccPrimop_unary_lookup_wf
+      (G := G)
+      (x := x)
+      (Γ := Γ)
+      (mk1 := Closed.Primop.EInl)
+      (mk2 := Closed.Primop.EInl)
+      (hMk := by
+        intro Δ v1 v2 hMem
+        exact Closed.PrimopEquiv.EqInl (G := Δ) (v := v1) (v' := v2) hMem)
+  simpa [ccPrimop, usedP]
+
+theorem ccPrimop_inr_wf
+    (G x : Nat) {Γ : List (var1 × var2)} :
+    CcPrimopRel (usedP G (.EInr x)) Γ
+      (ccPrimop G (.EInr x) (var := var1))
+      (ccPrimop G (.EInr x) (var := var2)) := by
+  have h :
+      CcPrimopRel (oneFvs x G) Γ
+        (fun k1 =>
+          k1 (fun e1 vk1 =>
+            withOneE x (oneFvs x G) e1 (fun v1 =>
+              Closed.Exp.Bind (Closed.Primop.EInr v1) vk1)))
+        (fun k2 =>
+          k2 (fun e2 vk2 =>
+            withOneE x (oneFvs x G) e2 (fun v2 =>
+              Closed.Exp.Bind (Closed.Primop.EInr v2) vk2))) :=
+    ccPrimop_unary_lookup_wf
+      (G := G)
+      (x := x)
+      (Γ := Γ)
+      (mk1 := Closed.Primop.EInr)
+      (mk2 := Closed.Primop.EInr)
+      (hMk := by
+        intro Δ v1 v2 hMem
+        exact Closed.PrimopEquiv.EqInr (G := Δ) (v := v1) (v' := v2) hMem)
+  simpa [ccPrimop, usedP]
+
+theorem ccPrimop_new_wf
+    (G x : Nat) {Γ : List (var1 × var2)} :
+    CcPrimopRel (usedP G (.New x)) Γ
+      (ccPrimop G (.New x) (var := var1))
+      (ccPrimop G (.New x) (var := var2)) := by
+  have h :
+      CcPrimopRel (oneFvs x G) Γ
+        (fun k1 =>
+          k1 (fun e1 vk1 =>
+            withOneE x (oneFvs x G) e1 (fun v1 =>
+              Closed.Exp.Bind (Closed.Primop.New v1) vk1)))
+        (fun k2 =>
+          k2 (fun e2 vk2 =>
+            withOneE x (oneFvs x G) e2 (fun v2 =>
+              Closed.Exp.Bind (Closed.Primop.New v2) vk2))) :=
+    ccPrimop_unary_lookup_wf
+      (G := G)
+      (x := x)
+      (Γ := Γ)
+      (mk1 := Closed.Primop.New)
+      (mk2 := Closed.Primop.New)
+      (hMk := by
+        intro Δ v1 v2 hMem
+        exact Closed.PrimopEquiv.EqNew (G := Δ) (v1 := v1) (v2 := v2) hMem)
+  simpa [ccPrimop, usedP]
+
+theorem ccPrimop_read_wf
+    (G x : Nat) {Γ : List (var1 × var2)} :
+    CcPrimopRel (usedP G (.Read x)) Γ
+      (ccPrimop G (.Read x) (var := var1))
+      (ccPrimop G (.Read x) (var := var2)) := by
+  have h :
+      CcPrimopRel (oneFvs x G) Γ
+        (fun k1 =>
+          k1 (fun e1 vk1 =>
+            withOneE x (oneFvs x G) e1 (fun v1 =>
+              Closed.Exp.Bind (Closed.Primop.Read v1) vk1)))
+        (fun k2 =>
+          k2 (fun e2 vk2 =>
+            withOneE x (oneFvs x G) e2 (fun v2 =>
+              Closed.Exp.Bind (Closed.Primop.Read v2) vk2))) :=
+    ccPrimop_unary_lookup_wf
+      (G := G)
+      (x := x)
+      (Γ := Γ)
+      (mk1 := Closed.Primop.Read)
+      (mk2 := Closed.Primop.Read)
+      (hMk := by
+        intro Δ v1 v2 hMem
+        exact Closed.PrimopEquiv.EqRead (G := Δ) (v1 := v1) (v2 := v2) hMem)
+  simpa [ccPrimop, usedP]
+
+theorem ccPrimop_write_wf
+    (G x1 x2 : Nat) {Γ : List (var1 × var2)} :
+    CcPrimopRel (usedP G (.Write x1 x2)) Γ
+      (ccPrimop G (.Write x1 x2) (var := var1))
+      (ccPrimop G (.Write x1 x2) (var := var2)) := by
+  have h :
+      CcPrimopRel (mergeFvs (oneFvs x1 G) (oneFvs x2 G)) Γ
+        (fun k1 =>
+          k1 (fun e1 vk1 =>
+            withTwoE x1 (oneFvs x1 G) x2 (oneFvs x2 G) e1 (fun v11 v21 =>
+              Closed.Exp.Bind (Closed.Primop.Write v11 v21) vk1)))
+        (fun k2 =>
+          k2 (fun e2 vk2 =>
+            withTwoE x1 (oneFvs x1 G) x2 (oneFvs x2 G) e2 (fun v12 v22 =>
+              Closed.Exp.Bind (Closed.Primop.Write v12 v22) vk2))) :=
+    ccPrimop_binary_lookup_wf
+      (G := G)
+      (x1 := x1)
+      (x2 := x2)
+      (Γ := Γ)
+      (mk1 := Closed.Primop.Write)
+      (mk2 := Closed.Primop.Write)
+      (hMk := by
+        intro Δ v11 v12 v21 v22 hMem1 hMem2
+        exact Closed.PrimopEquiv.EqWrite (G := Δ) (v1 := v11) (v1' := v21) (v2 := v12) (v2' := v22) hMem1 hMem2)
+  simpa [ccPrimop, usedP]
+
+theorem ccPrimop_eq_wf
+    (G x1 x2 : Nat) {Γ : List (var1 × var2)} :
+    CcPrimopRel (usedP G (.Eq x1 x2)) Γ
+      (ccPrimop G (.Eq x1 x2) (var := var1))
+      (ccPrimop G (.Eq x1 x2) (var := var2)) := by
+  have h :
+      CcPrimopRel (mergeFvs (oneFvs x1 G) (oneFvs x2 G)) Γ
+        (fun k1 =>
+          k1 (fun e1 vk1 =>
+            withTwoE x1 (oneFvs x1 G) x2 (oneFvs x2 G) e1 (fun v11 v21 =>
+              Closed.Exp.Bind (Closed.Primop.Eq v11 v21) vk1)))
+        (fun k2 =>
+          k2 (fun e2 vk2 =>
+            withTwoE x1 (oneFvs x1 G) x2 (oneFvs x2 G) e2 (fun v12 v22 =>
+              Closed.Exp.Bind (Closed.Primop.Eq v12 v22) vk2))) :=
+    ccPrimop_binary_lookup_wf
+      (G := G)
+      (x1 := x1)
+      (x2 := x2)
+      (Γ := Γ)
+      (mk1 := Closed.Primop.Eq)
+      (mk2 := Closed.Primop.Eq)
+      (hMk := by
+        intro Δ v11 v12 v21 v22 hMem1 hMem2
+        exact Closed.PrimopEquiv.EqEq (G := Δ) (v1 := v11) (v1' := v21) (v2 := v12) (v2' := v22) hMem1 hMem2)
+  simpa [ccPrimop, usedP]
 
 end Helpers
 
