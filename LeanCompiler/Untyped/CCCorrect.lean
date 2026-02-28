@@ -2145,6 +2145,315 @@ mutual
       e) G
 end
 
+mutual
+  def ccPrimop'_lift_bounded :
+      ∀ (p : CPS.Primop Nat) (fuel G : Nat) (s : Closed.Closures)
+        (hWf : CC.Full.wfP G p)
+        (k :
+          (List Closed.Val → (Closed.Val → Closed.ExpV) → Closed.ExpV) →
+            Closed.Prog Closed.Val)
+        (r : Closed.Result),
+        EnoughPrimopFuel G fuel p →
+        Closed.EvalPr
+          (ccPrimop' fuel G p s hWf).sP
+          (k (ccPrimop' fuel G p s hWf).payloadP')
+          r →
+          Closed.EvalPr s (CC.Full.ccPrimop G p (var := Closed.Val) k) r := by
+    intro p fuel G s hWf k r hFuel hEval
+    cases hFuel with
+    | @abs G fuel e hFuelBody =>
+        let er := ccExp' fuel (G + 2) (e (G + 1) G) s hWf
+        have hAbs :
+            Closed.EvalPr er.sE
+              (Closed.Prog.Abs
+                (fun F p =>
+                  Closed.Exp.Bind (Closed.Primop.EFst p) (fun veE =>
+                    Closed.Exp.Bind (Closed.Primop.ESnd p) (fun arg =>
+                      Closed.Exp.Bind (Closed.Primop.Pair veE F) (fun F' =>
+                        CC.Full.supplyEnv ((CC.Full.usedE (G + 2) (e (G + 1) G)).drop 2) veE (fun eEnv =>
+                          let bodyUsed := CC.Full.usedE (G + 2) (e (G + 1) G)
+                          let eWithArg := CC.Full.pushEnv arg (CC.Full.headFlag (bodyUsed.drop 1)) eEnv
+                          let eWithF := CC.Full.pushEnv F' (CC.Full.headFlag bodyUsed) eWithArg
+                          er.payloadE' eWithF)))))
+                (fun f =>
+                  k (fun eE k' =>
+                    CC.Full.makeEnv ((CC.Full.usedE (G + 2) (e (G + 1) G)).drop 2) eE (fun veE =>
+                      Closed.Exp.Bind (Closed.Primop.Pair veE f) (fun cl =>
+                        k' cl)))))
+              r := by
+          exact Closed.EvalPr.EvalAbs
+            (s := er.sE)
+            (f := fun F p =>
+              Closed.Exp.Bind (Closed.Primop.EFst p) (fun veE =>
+                Closed.Exp.Bind (Closed.Primop.ESnd p) (fun arg =>
+                  Closed.Exp.Bind (Closed.Primop.Pair veE F) (fun F' =>
+                    CC.Full.supplyEnv ((CC.Full.usedE (G + 2) (e (G + 1) G)).drop 2) veE (fun eEnv =>
+                      let bodyUsed := CC.Full.usedE (G + 2) (e (G + 1) G)
+                      let eWithArg := CC.Full.pushEnv arg (CC.Full.headFlag (bodyUsed.drop 1)) eEnv
+                      let eWithF := CC.Full.pushEnv F' (CC.Full.headFlag bodyUsed) eWithArg
+                      er.payloadE' eWithF)))))
+            (pr := fun f =>
+              k (fun eE k' =>
+                CC.Full.makeEnv ((CC.Full.usedE (G + 2) (e (G + 1) G)).drop 2) eE (fun veE =>
+                  Closed.Exp.Bind (Closed.Primop.Pair veE f) (fun cl =>
+                    k' cl))))
+            (r := r)
+            (by simpa [er, ccPrimop'] using hEval)
+        simpa [er, CC.Full.ccPrimop] using
+          ccExp'_lift_bounded (e (G + 1) G) fuel (G + 2) s hWf
+            (fun ke =>
+              Closed.Prog.Abs
+                (fun F p =>
+                  Closed.Exp.Bind (Closed.Primop.EFst p) (fun veE =>
+                    Closed.Exp.Bind (Closed.Primop.ESnd p) (fun arg =>
+                      Closed.Exp.Bind (Closed.Primop.Pair veE F) (fun F' =>
+                        CC.Full.supplyEnv ((CC.Full.usedE (G + 2) (e (G + 1) G)).drop 2) veE (fun eEnv =>
+                          let bodyUsed := CC.Full.usedE (G + 2) (e (G + 1) G)
+                          let eWithArg := CC.Full.pushEnv arg (CC.Full.headFlag (bodyUsed.drop 1)) eEnv
+                          let eWithF := CC.Full.pushEnv F' (CC.Full.headFlag bodyUsed) eWithArg
+                          ke eWithF)))))
+                (fun f =>
+                  k (fun eE k' =>
+                    CC.Full.makeEnv ((CC.Full.usedE (G + 2) (e (G + 1) G)).drop 2) eE (fun veE =>
+                      Closed.Exp.Bind (Closed.Primop.Pair veE f) (fun cl =>
+                        k' cl)))))
+            r
+            hFuelBody
+            hAbs
+    | @unit G fuel =>
+        exact ccPrimop'_lift_unit fuel G s hWf k r hEval
+    | @pair G fuel x1 x2 =>
+        exact ccPrimop'_lift_pair fuel G x1 x2 s hWf k r hEval
+    | @fst G fuel x =>
+        exact ccPrimop'_lift_fst fuel G x s hWf k r hEval
+    | @snd G fuel x =>
+        exact ccPrimop'_lift_snd fuel G x s hWf k r hEval
+    | @inl G fuel x =>
+        exact ccPrimop'_lift_inl fuel G x s hWf k r hEval
+    | @inr G fuel x =>
+        exact ccPrimop'_lift_inr fuel G x s hWf k r hEval
+    | @new G fuel x =>
+        exact ccPrimop'_lift_new fuel G x s hWf k r hEval
+    | @read G fuel x =>
+        exact ccPrimop'_lift_read fuel G x s hWf k r hEval
+    | @write G fuel x1 x2 =>
+        exact ccPrimop'_lift_write fuel G x1 x2 s hWf k r hEval
+    | @const G fuel b =>
+        exact ccPrimop'_lift_const fuel G b s hWf k r hEval
+    | @eq G fuel x1 x2 =>
+        exact ccPrimop'_lift_eq fuel G x1 x2 s hWf k r hEval
+  termination_by p fuel G s hWf k r _hFuel _hEval => fuel
+  decreasing_by
+    all_goals
+      subst_vars
+      simp_wf
+
+  def ccExp'_lift_bounded :
+      ∀ (e : CPS.Exp Nat) (fuel G : Nat) (s : Closed.Closures)
+        (hWf : CC.Full.wfE G e)
+        (k : (List Closed.Val → Closed.ExpV) → Closed.Prog Closed.Val)
+        (r : Closed.Result),
+        EnoughExpFuel G fuel e →
+        Closed.EvalPr
+          (ccExp' fuel G e s hWf).sE
+          (k (ccExp' fuel G e s hWf).payloadE')
+          r →
+          Closed.EvalPr s (CC.Full.ccExp G e (var := Closed.Val) k) r := by
+    intro e fuel G s hWf k r hFuel hEval
+    cases hFuel with
+    | @halt G fuel x =>
+        exact ccExp'_lift_halt fuel G x s hWf k r hEval
+    | @call G fuel f x =>
+        exact ccExp'_lift_call fuel G f x s hWf k r hEval
+    | @bind G fuel p e hFuelP hFuelE =>
+        let hP : CC.Full.wfP G p := hWf.1
+        let hE : CC.Full.wfE (G + 1) (e G) := hWf.2
+        let pr := ccPrimop' fuel G p s hP
+        let er := ccExp' fuel (G + 1) (e G) pr.sP hE
+        have hInner :
+            Closed.EvalPr pr.sP
+              (CC.Full.ccExp (G + 1) (e G) (var := Closed.Val) (fun kE =>
+                k (fun eEnv =>
+                  let up := CC.Full.usedP G p
+                  let ueBody := CC.Full.usedE (G + 1) (e G)
+                  let ueTail := ueBody.drop 1
+                  let eP := CC.Full.unmerge1 up ueTail eEnv
+                  let eRest := CC.Full.unmerge2 up ueTail eEnv
+                  pr.payloadP' eP (fun x => kE (CC.Full.pushEnv x (CC.Full.headFlag ueBody) eRest)))))
+              r := by
+          exact ccExp'_lift_bounded (e G) fuel (G + 1) pr.sP hE
+            (fun kE =>
+              k (fun eEnv =>
+                let up := CC.Full.usedP G p
+                let ueBody := CC.Full.usedE (G + 1) (e G)
+                let ueTail := ueBody.drop 1
+                let eP := CC.Full.unmerge1 up ueTail eEnv
+                let eRest := CC.Full.unmerge2 up ueTail eEnv
+                pr.payloadP' eP (fun x => kE (CC.Full.pushEnv x (CC.Full.headFlag ueBody) eRest))))
+            r
+            hFuelE
+            (by simpa [pr, er, ccExp'] using hEval)
+        simpa [CC.Full.ccExp] using
+          (ccPrimop'_lift_bounded p fuel G s hP
+            (fun kP =>
+              CC.Full.ccExp (G + 1) (e G) (var := Closed.Val) (fun kE =>
+                k (fun eEnv =>
+                  let up := CC.Full.usedP G p
+                  let ueBody := CC.Full.usedE (G + 1) (e G)
+                  let ueTail := ueBody.drop 1
+                  let eP := CC.Full.unmerge1 up ueTail eEnv
+                  let eRest := CC.Full.unmerge2 up ueTail eEnv
+                  kP eP (fun x => kE (CC.Full.pushEnv x (CC.Full.headFlag ueBody) eRest)))))
+            r
+            hFuelP
+            hInner)
+    | @ecase G fuel x e1 e2 hFuelL hFuelR =>
+        let hL : CC.Full.wfE (G + 1) (e1 G) := hWf.2.1
+        let hR : CC.Full.wfE (G + 1) (e2 G) := hWf.2.2
+        let er1 := ccExp' fuel (G + 1) (e1 G) s hL
+        let er2 := ccExp' fuel (G + 1) (e2 G) er1.sE hR
+        have hRight :
+            Closed.EvalPr er1.sE
+              (CC.Full.ccExp (G + 1) (e2 G) (var := Closed.Val) (fun kR =>
+                k (fun eEnv =>
+                  let ux := CC.Full.oneFvs x G
+                  let ue1Body := CC.Full.usedE (G + 1) (e1 G)
+                  let ue2Body := CC.Full.usedE (G + 1) (e2 G)
+                  let ue1 := ue1Body.drop 1
+                  let ue2 := ue2Body.drop 1
+                  let ueRest := CC.Full.mergeFvs ue1 ue2
+                  let eX := CC.Full.unmerge1 ux ueRest eEnv
+                  let eRest := CC.Full.unmerge2 ux ueRest eEnv
+                  CC.Full.withOneE x ux eX (fun xv =>
+                    Closed.Exp.ECase xv
+                      (fun y =>
+                        let eL0 := CC.Full.unmerge1 ue1 ue2 eRest
+                        let eL := CC.Full.pushEnv y (CC.Full.headFlag ue1Body) eL0
+                        er1.payloadE' eL)
+                      (fun z =>
+                        let eR0 := CC.Full.unmerge2 ue1 ue2 eRest
+                        let eR' := CC.Full.pushEnv z (CC.Full.headFlag ue2Body) eR0
+                        kR eR')))))
+              r := by
+          exact ccExp'_lift_bounded (e2 G) fuel (G + 1) er1.sE hR
+            (fun kR =>
+              k (fun eEnv =>
+                let ux := CC.Full.oneFvs x G
+                let ue1Body := CC.Full.usedE (G + 1) (e1 G)
+                let ue2Body := CC.Full.usedE (G + 1) (e2 G)
+                let ue1 := ue1Body.drop 1
+                let ue2 := ue2Body.drop 1
+                let ueRest := CC.Full.mergeFvs ue1 ue2
+                let eX := CC.Full.unmerge1 ux ueRest eEnv
+                let eRest := CC.Full.unmerge2 ux ueRest eEnv
+                CC.Full.withOneE x ux eX (fun xv =>
+                  Closed.Exp.ECase xv
+                    (fun y =>
+                      let eL0 := CC.Full.unmerge1 ue1 ue2 eRest
+                      let eL := CC.Full.pushEnv y (CC.Full.headFlag ue1Body) eL0
+                      er1.payloadE' eL)
+                    (fun z =>
+                      let eR0 := CC.Full.unmerge2 ue1 ue2 eRest
+                      let eR' := CC.Full.pushEnv z (CC.Full.headFlag ue2Body) eR0
+                      kR eR'))))
+            r
+            hFuelR
+            (by simpa [er1, er2, ccExp'] using hEval)
+        simpa [CC.Full.ccExp] using
+          (ccExp'_lift_bounded (e1 G) fuel (G + 1) s hL
+            (fun kL =>
+              CC.Full.ccExp (G + 1) (e2 G) (var := Closed.Val) (fun kR =>
+                k (fun eEnv =>
+                  let ux := CC.Full.oneFvs x G
+                  let ue1Body := CC.Full.usedE (G + 1) (e1 G)
+                  let ue2Body := CC.Full.usedE (G + 1) (e2 G)
+                  let ue1 := ue1Body.drop 1
+                  let ue2 := ue2Body.drop 1
+                  let ueRest := CC.Full.mergeFvs ue1 ue2
+                  let eX := CC.Full.unmerge1 ux ueRest eEnv
+                  let eRest := CC.Full.unmerge2 ux ueRest eEnv
+                  CC.Full.withOneE x ux eX (fun xv =>
+                    Closed.Exp.ECase xv
+                      (fun y =>
+                        let eL0 := CC.Full.unmerge1 ue1 ue2 eRest
+                        let eL := CC.Full.pushEnv y (CC.Full.headFlag ue1Body) eL0
+                        kL eL)
+                      (fun z =>
+                        let eR0 := CC.Full.unmerge2 ue1 ue2 eRest
+                        let eR' := CC.Full.pushEnv z (CC.Full.headFlag ue2Body) eR0
+                        kR eR')))))
+            r
+            hFuelL
+            hRight)
+    | @uncaught G fuel x =>
+        exact ccExp'_lift_uncaught fuel G x s hWf k r hEval
+  termination_by e fuel G s hWf k r _hFuel _hEval => fuel
+  decreasing_by
+    all_goals
+      subst_vars
+      simp_wf
+end
+
+noncomputable def enoughPrimopFuelWitness (G : Nat) (p : CPS.Primop Nat) : Nat :=
+  Classical.choose (enoughPrimopFuel_exists (G := G) p)
+
+theorem enoughPrimopFuelWitness_spec (G : Nat) (p : CPS.Primop Nat) :
+    EnoughPrimopFuel G (enoughPrimopFuelWitness G p) p :=
+  Classical.choose_spec (enoughPrimopFuel_exists (G := G) p)
+
+noncomputable def enoughExpFuelWitness (G : Nat) (e : CPS.Exp Nat) : Nat :=
+  Classical.choose (enoughExpFuel_exists (G := G) e)
+
+theorem enoughExpFuelWitness_spec (G : Nat) (e : CPS.Exp Nat) :
+    EnoughExpFuel G (enoughExpFuelWitness G e) e :=
+  Classical.choose_spec (enoughExpFuel_exists (G := G) e)
+
+theorem ccPrimop'_lift_enough
+    (p : CPS.Primop Nat) (G : Nat) (s : Closed.Closures)
+    (hWf : CC.Full.wfP G p)
+    (k :
+      (List Closed.Val → (Closed.Val → Closed.ExpV) → Closed.ExpV) →
+        Closed.Prog Closed.Val)
+    (r : Closed.Result) :
+    Closed.EvalPr
+      (ccPrimop' (enoughPrimopFuelWitness G p) G p s hWf).sP
+      (k (ccPrimop' (enoughPrimopFuelWitness G p) G p s hWf).payloadP')
+      r →
+      Closed.EvalPr s (CC.Full.ccPrimop G p (var := Closed.Val) k) r := by
+  intro hEval
+  exact ccPrimop'_lift_bounded p (enoughPrimopFuelWitness G p) G s hWf k r
+    (enoughPrimopFuelWitness_spec G p)
+    hEval
+
+theorem ccExp'_lift_enough
+    (e : CPS.Exp Nat) (G : Nat) (s : Closed.Closures)
+    (hWf : CC.Full.wfE G e)
+    (k : (List Closed.Val → Closed.ExpV) → Closed.Prog Closed.Val)
+    (r : Closed.Result) :
+    Closed.EvalPr
+      (ccExp' (enoughExpFuelWitness G e) G e s hWf).sE
+      (k (ccExp' (enoughExpFuelWitness G e) G e s hWf).payloadE')
+      r →
+      Closed.EvalPr s (CC.Full.ccExp G e (var := Closed.Val) k) r := by
+  intro hEval
+  exact ccExp'_lift_bounded e (enoughExpFuelWitness G e) G s hWf k r
+    (enoughExpFuelWitness_spec G e)
+    hEval
+
+theorem ccProgFull_lift_enough
+    (E : CPS.ExpClosed) (hWf : CC.Full.wfE 0 (E Nat)) (r : Closed.Result) :
+    Closed.EvalPr
+      (ccExp' (enoughExpFuelWitness 0 (E Nat)) 0 (E Nat) [] hWf).sE
+      (Closed.Prog.EBody ((ccExp' (enoughExpFuelWitness 0 (E Nat)) 0 (E Nat) [] hWf).payloadE' []))
+      r →
+      Closed.EvalPr [] (CC.Full.CcProgFull E hWf Closed.Val) r := by
+  intro hEval
+  simpa [CC.Full.CcProgFull, CC.Full.ccProg] using
+    (ccExp'_lift_enough (E Nat) 0 [] hWf
+      (fun payload => Closed.Prog.EBody (payload []))
+      r
+      hEval)
+
 
 inductive NoAbsPrimop {var : Type} : CPS.Primop var → Prop where
   | unit : NoAbsPrimop .Unit
