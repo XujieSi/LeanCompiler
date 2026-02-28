@@ -829,6 +829,108 @@ theorem oneE?_oneFvs_unmerge2_of_merge
                 | cons y eE =>
                     simpa [CC.Full.oneE?, CC.Full.oneFvs, CC.Full.unmerge2, hEq] using hRec
 
+theorem oneE?_merge_of_unmerge1
+    {α : Type}
+    {ue1 ue2 : CC.Full.Fvs} {eE : List α} {x : Nat} {v : α} :
+    ue1.length = ue2.length →
+    CC.Full.oneE? x ue1 (CC.Full.unmerge1 ue1 ue2 eE) = some v →
+    CC.Full.oneE? x (CC.Full.mergeFvs ue1 ue2) eE = some v := by
+  intro hLen
+  induction ue1 generalizing ue2 x eE with
+  | nil =>
+      cases ue2 with
+      | nil =>
+          intro hLookup
+          simp [CC.Full.oneE?] at hLookup
+      | cons b ue2 =>
+          simp at hLen
+  | cons b1 ue1 ih =>
+      cases ue2 with
+      | nil =>
+          simp at hLen
+      | cons b2 ue2 =>
+          have hLenTail : ue1.length = ue2.length := Nat.succ.inj hLen
+          have hMergeLen :
+              (CC.Full.mergeFvs ue1 ue2).length = ue1.length :=
+            mergeFvs_length_eq (ue1 := ue1) (ue2 := ue2) hLenTail
+          intro hLookup
+          by_cases hEq : x = ue1.length
+          · cases b1 with
+            | false =>
+                simp [CC.Full.oneE?, hEq] at hLookup
+            | true =>
+                subst x
+                cases b2 <;> cases eE with
+                | nil =>
+                    simp [CC.Full.oneE?, CC.Full.unmerge1, CC.Full.mergeFvs, hMergeLen] at hLookup
+                | cons y eE =>
+                    simpa [CC.Full.oneE?, CC.Full.unmerge1, CC.Full.mergeFvs, hMergeLen] using hLookup
+          · have hRecLookup :
+                CC.Full.oneE? x ue1
+                  (CC.Full.unmerge1 ue1 ue2 (if b1 || b2 then eE.drop 1 else eE)) = some v := by
+              cases b1 <;> cases b2 <;> cases eE <;>
+                simpa [CC.Full.oneE?, CC.Full.unmerge1, hEq] using hLookup
+            have hRec :
+                CC.Full.oneE? x (CC.Full.mergeFvs ue1 ue2)
+                  (if b1 || b2 then eE.drop 1 else eE) = some v :=
+              ih hLenTail hRecLookup
+            have hNeMerge : x ≠ (CC.Full.mergeFvs ue1 ue2).length := by
+              rw [hMergeLen]
+              exact hEq
+            cases b1 <;> cases b2 <;> cases eE <;>
+              simpa [CC.Full.oneE?, CC.Full.mergeFvs, hNeMerge] using hRec
+
+theorem oneE?_merge_of_unmerge2
+    {α : Type}
+    {ue1 ue2 : CC.Full.Fvs} {eE : List α} {x : Nat} {v : α} :
+    ue1.length = ue2.length →
+    CC.Full.oneE? x ue2 (CC.Full.unmerge2 ue1 ue2 eE) = some v →
+    CC.Full.oneE? x (CC.Full.mergeFvs ue1 ue2) eE = some v := by
+  intro hLen
+  induction ue1 generalizing ue2 x eE with
+  | nil =>
+      cases ue2 with
+      | nil =>
+          intro hLookup
+          simp [CC.Full.oneE?] at hLookup
+      | cons b ue2 =>
+          simp at hLen
+  | cons b1 ue1 ih =>
+      cases ue2 with
+      | nil =>
+          simp at hLen
+      | cons b2 ue2 =>
+          have hLenTail : ue1.length = ue2.length := Nat.succ.inj hLen
+          have hMergeLen :
+              (CC.Full.mergeFvs ue1 ue2).length = ue1.length :=
+            mergeFvs_length_eq (ue1 := ue1) (ue2 := ue2) hLenTail
+          intro hLookup
+          by_cases hEq : x = ue2.length
+          · cases b2 with
+            | false =>
+                simp [CC.Full.oneE?, hEq] at hLookup
+            | true =>
+                subst x
+                cases b1 <;> cases eE with
+                | nil =>
+                    simp [CC.Full.oneE?, CC.Full.unmerge2, CC.Full.mergeFvs, hMergeLen, hLenTail] at hLookup
+                | cons y eE =>
+                    simpa [CC.Full.oneE?, CC.Full.unmerge2, CC.Full.mergeFvs, hMergeLen, hLenTail] using hLookup
+          · have hRecLookup :
+                CC.Full.oneE? x ue2
+                  (CC.Full.unmerge2 ue1 ue2 (if b1 || b2 then eE.drop 1 else eE)) = some v := by
+              cases b1 <;> cases b2 <;> cases eE <;>
+                simpa [CC.Full.oneE?, CC.Full.unmerge2, hEq] using hLookup
+            have hRec :
+                CC.Full.oneE? x (CC.Full.mergeFvs ue1 ue2)
+                  (if b1 || b2 then eE.drop 1 else eE) = some v :=
+              ih hLenTail hRecLookup
+            have hNeMerge : x ≠ (CC.Full.mergeFvs ue1 ue2).length := by
+              rw [hMergeLen, hLenTail]
+              exact hEq
+            cases b1 <;> cases b2 <;> cases eE <;>
+              simpa [CC.Full.oneE?, CC.Full.mergeFvs, hNeMerge] using hRec
+
 theorem oneE?_oneFvs_self
     {x G : Nat} {v : Closed.Val} :
     x < G →
@@ -2804,6 +2906,26 @@ theorem varRel_ifPresent
   intro hRel w hLookup
   exact varRel_closure hRel hLookup
 
+theorem varRelIfPresent_unmerge1_of_merge
+    {R : CPS.Val → Closed.Val → Prop}
+    {ue1 ue2 : CC.Full.Fvs} {eE : List Closed.Val}
+    {v : CPS.Val} {n : Nat} :
+    ue1.length = ue2.length →
+    VarRelIfPresent R (CC.Full.mergeFvs ue1 ue2) eE v n →
+    VarRelIfPresent R ue1 (CC.Full.unmerge1 ue1 ue2 eE) v n := by
+  intro hLen hRel w hLookup
+  exact hRel w (oneE?_merge_of_unmerge1 (ue1 := ue1) (ue2 := ue2) (eE := eE) (x := n) (v := w) hLen hLookup)
+
+theorem varRelIfPresent_unmerge2_of_merge
+    {R : CPS.Val → Closed.Val → Prop}
+    {ue1 ue2 : CC.Full.Fvs} {eE : List Closed.Val}
+    {v : CPS.Val} {n : Nat} :
+    ue1.length = ue2.length →
+    VarRelIfPresent R (CC.Full.mergeFvs ue1 ue2) eE v n →
+    VarRelIfPresent R ue2 (CC.Full.unmerge2 ue1 ue2 eE) v n := by
+  intro hLen hRel w hLookup
+  exact hRel w (oneE?_merge_of_unmerge2 (ue1 := ue1) (ue2 := ue2) (eE := eE) (x := n) (v := w) hLen hLookup)
+
 theorem oneE?_pushEnv_head
     {α : Type} (ue : CC.Full.Fvs) (x : α) (b : Bool) (eE : List α) :
     CC.Full.oneE? ue.length (b :: ue) (CC.Full.pushEnv x b eE) =
@@ -2932,6 +3054,7 @@ mutual
           (∀ F1 F2 x1 x2,
             CPS.ExpEquiv ((F1, F2) :: (x1, x2) :: Γ) (f1 F1 x1) (f2 F2 x2)) →
           CrEnv s1 (ccContClosure G f2 er :: er.sE) (ccContMask G f2) eE Γ →
+          eE.length = CC.Full.envProd (ccContMask G f2) →
           (∀ v n, (v, n) ∈ Γ → n < G) →
           Extends (ccContClosure G f2 er :: er.sE) s2 →
           Cr s1 s2 (.VCont l1) (ccContVal G f2 er eE)
@@ -3058,8 +3181,8 @@ mutual
       Cr s1 s2' v w := by
     intro hCr hExt
     match hCr with
-    | .cont hLookup hEq hEnv hBound hStore =>
-        exact .cont hLookup hEq hEnv hBound (extends_trans hStore hExt)
+    | .cont hLookup hEq hEnv hLen hBound hStore =>
+        exact .cont hLookup hEq hEnv hLen hBound (extends_trans hStore hExt)
     | .unit =>
         exact .unit
     | .pair _ _ _ _ h1 h2 =>
@@ -3110,9 +3233,10 @@ mutual
       Cr s1' s2' v w := by
     intro hCr hExt1 hExt2
     match hCr with
-    | .cont hLookup hEq hEnv hBound hStore =>
+    | .cont hLookup hEq hEnv hLen hBound hStore =>
         exact .cont (hExt1 _ _ hLookup) hEq
           (crEnv_extend hEnv hExt1 (extends_refl _))
+          hLen
           hBound
           (extends_trans hStore hExt2)
     | .unit =>
@@ -3199,12 +3323,13 @@ theorem cr_cont_inv
       (∀ F1 F2 x1 x2,
         CPS.ExpEquiv ((F1, F2) :: (x1, x2) :: Γ) (f1 F1 x1) (f2 F2 x2)) ∧
       CrEnv s1 (ccContClosure G f2 er :: er.sE) (ccContMask G f2) eE Γ ∧
+      eE.length = CC.Full.envProd (ccContMask G f2) ∧
       (∀ v n, (v, n) ∈ Γ → n < G) ∧
       Extends (ccContClosure G f2 er :: er.sE) s2 := by
   intro hCr
   cases hCr with
-  | cont hLookup hEq hEnv hBound hStore =>
-      exact ⟨_, _, _, _, _, _, rfl, hLookup, hEq, hEnv, hBound, hStore⟩
+  | cont hLookup hEq hEnv hLen hBound hStore =>
+      exact ⟨_, _, _, _, _, _, rfl, hLookup, hEq, hEnv, hLen, hBound, hStore⟩
 
 theorem varOkCr_cont_inv
     {s1 : CPS.Closures} {s2 : Closed.Closures}
@@ -3217,13 +3342,117 @@ theorem varOkCr_cont_inv
       (∀ F1 F2 x1 x2,
         CPS.ExpEquiv ((F1, F2) :: (x1, x2) :: Γ) (f1 F1 x1) (f2 F2 x2)) ∧
       CrEnv s1 (ccContClosure G f2 er :: er.sE) (ccContMask G f2) eE' Γ ∧
+      eE'.length = CC.Full.envProd (ccContMask G f2) ∧
       (∀ v n, (v, n) ∈ Γ → n < G) ∧
       Extends (ccContClosure G f2 er :: er.sE) s2 := by
   intro hRel
   rcases varOkCr_lookup hRel with ⟨w, hLookup, hCr⟩
-  rcases cr_cont_inv hCr with ⟨G, Γ, f1, f2, er, eE', hEqVal, hFun, hEq, hEnv, hBound, hStore⟩
+  rcases cr_cont_inv hCr with ⟨G, Γ, f1, f2, er, eE', hEqVal, hFun, hEq, hEnv, hLen, hBound, hStore⟩
   cases hEqVal
-  exact ⟨G, Γ, f1, f2, er, eE', hLookup, hFun, hEq, hEnv, hBound, hStore⟩
+  exact ⟨G, Γ, f1, f2, er, eE', hLookup, hFun, hEq, hEnv, hLen, hBound, hStore⟩
+
+theorem ccBind_body_varOkIfPresent
+    {s1 : CPS.Closures} {s2 s2' : Closed.Closures}
+    {G : Nat} {Γ : List (CPS.Val × Nat)}
+    {p : CPS.Primop Nat} {e : Nat → CPS.Exp Nat}
+    {eE : List Closed.Val} {x1 : CPS.Val} {xv : Closed.Val}
+    (hExt : Extends s2 s2')
+    (hCrX : Cr s1 s2' x1 xv)
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCr s1 s2
+            (CC.Full.mergeFvs (CC.Full.usedP G p) ((CC.Full.usedE (G + 1) (e G)).drop 1))
+            eE
+            v
+            n)
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G) :
+    ∀ v n,
+      (v, n) ∈ ((x1, G) :: Γ) →
+      VarOkCrIfPresent s1 s2'
+        (CC.Full.usedE (G + 1) (e G))
+        (let ueBody := CC.Full.usedE (G + 1) (e G)
+         let eRest := CC.Full.unmerge2 (CC.Full.usedP G p) (ueBody.drop 1) eE
+         CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest)
+        v
+        n := by
+  let ueBody := CC.Full.usedE (G + 1) (e G)
+  let ueTail := ueBody.drop 1
+  let eRest := CC.Full.unmerge2 (CC.Full.usedP G p) ueTail eE
+  have hLenBody : ueBody.length = G + 1 := by
+    simpa [ueBody] using (CC.Full.usedE_length (G + 1) (e G))
+  have hLenTail : ueTail.length = G := by
+    simpa [ueTail, hLenBody] using List.length_drop 1 ueBody
+  have hLenMasks : (CC.Full.usedP G p).length = ueTail.length := by
+    calc
+      (CC.Full.usedP G p).length = G := CC.Full.usedP_length G p
+      _ = ueTail.length := hLenTail.symm
+  have hMask :
+      ueBody = CC.Full.headFlag ueBody :: ueTail := by
+    apply fvs_eq_headFlag_cons_drop
+    simpa [hLenBody]
+  have hTailVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+        VarOkCrIfPresent s1 s2' ueTail eRest v n := by
+    intro v n hIn
+    have hMerged : VarOkCr s1 s2' (CC.Full.mergeFvs (CC.Full.usedP G p) ueTail) eE v n :=
+      varRel_mono
+        (R := Cr s1 s2)
+        (S := Cr s1 s2')
+        (fun _ _ hCr => cr_extends hCr hExt)
+        (by simpa [ueBody, ueTail] using hVar v n hIn)
+    exact varRelIfPresent_unmerge2_of_merge
+      (ue1 := CC.Full.usedP G p)
+      (ue2 := ueTail)
+      (eE := eE)
+      (v := v)
+      (n := n)
+      hLenMasks
+      (varRel_ifPresent hMerged)
+  intro v n hIn
+  have hIn' : (v, n) ∈ ((x1, ueTail.length) :: Γ) := by
+    simpa [hLenTail] using hIn
+  have hPush :
+      VarOkCrIfPresent s1 s2'
+        (CC.Full.headFlag ueBody :: ueTail)
+        (CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest)
+        v
+        n :=
+    varRelIfPresent_pushMember
+      (R := Cr s1 s2')
+      (ue := ueTail)
+      (eE := eRest)
+      (Γ := Γ)
+      (x1 := x1)
+      (x2 := xv)
+      hCrX
+      hTailVar
+      (by
+        intro v n hMem
+        simpa [hLenTail] using hBound v n hMem)
+      hIn'
+  have hMask' :
+      CC.Full.usedE (G + 1) (e G) =
+        CC.Full.headFlag (CC.Full.usedE (G + 1) (e G)) ::
+          (CC.Full.usedE (G + 1) (e G)).drop 1 := by
+    simpa [ueBody, ueTail] using hMask
+  dsimp [ueBody, ueTail, eRest] at hPush ⊢
+  rw [hMask']
+  exact hPush
+
+theorem ccBind_body_bound
+    {G : Nat} {Γ : List (CPS.Val × Nat)} {x1 : CPS.Val}
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G) :
+    ∀ v n,
+      (v, n) ∈ ((x1, G) :: Γ) →
+      n < G + 1 := by
+  intro v n hIn
+  simp at hIn
+  rcases hIn with hEq | hIn
+  · rcases hEq with ⟨rfl, rfl⟩
+    simpa using (Nat.lt_succ_self G)
+  · exact Nat.lt_trans (hBound _ _ hIn) (Nat.lt_succ_self G)
 
 theorem ccCont_body_varOkIfPresent
     {s1 : CPS.Closures} {s2 : Closed.Closures}
@@ -3235,6 +3464,7 @@ theorem ccCont_body_varOkIfPresent
       ∀ F1 F2 y1 y2,
         CPS.ExpEquiv ((F1, F2) :: (y1, y2) :: Γ) (f1 F1 y1) (f2 F2 y2))
     (hEnv : CrEnv s1 (ccContClosure G f2 er :: er.sE) (ccContMask G f2) eE Γ)
+    (hLen : eE.length = CC.Full.envProd (ccContMask G f2))
     (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
     (hStore : Extends (ccContClosure G f2 er :: er.sE) s2)
     (hCrX : Cr s1 s2 x1 xv) :
@@ -3301,7 +3531,7 @@ theorem ccCont_body_varOkIfPresent
     rw [hMaskDrop1]
     exact hPush
   have hCrF : Cr s1 s2 (.VCont l1) (ccContVal G f2 er eE) :=
-    .cont hLookup hEq hEnv hBound hStore
+    .cont hLookup hEq hEnv hLen hBound hStore
   intro v n hIn
   have hIn' : (v, n) ∈ ((.VCont l1, (bodyUsed.drop 1).length) :: (x1, G) :: Γ) := by
     simpa [List.length_drop, hLenBody] using hIn
@@ -3356,6 +3586,203 @@ theorem ccCont_body_bound
       exact Nat.lt_trans (Nat.lt_succ_self _) (Nat.lt_succ_self _)
     · exact Nat.lt_trans (hBound _ _ hIn)
           (Nat.lt_trans (Nat.lt_succ_self _) (Nat.lt_succ_self _))
+
+theorem ccCont_call_of_body
+    {s2 : Closed.Closures} {h : Closed.Heap} {r : Closed.Result}
+    {G : Nat} {f2 : Nat → Nat → CPS.Exp Nat}
+    {er : Ecl'} {eE : List Closed.Val} {xv : Closed.Val}
+    (hLen : eE.length = CC.Full.envProd (ccContMask G f2))
+    (hStore : Extends (ccContClosure G f2 er :: er.sE) s2)
+    (hBody :
+      Closed.Eval s2 h
+        (er.payloadE'
+          (let bodyUsed := CC.Full.usedE (G + 2) (ccContBody G f2)
+           let eWithArg := CC.Full.pushEnv xv (CC.Full.headFlag (bodyUsed.drop 1)) eE
+           CC.Full.pushEnv (ccContVal G f2 er eE) (CC.Full.headFlag bodyUsed) eWithArg))
+        r) :
+    Closed.Eval s2 h
+      (Closed.Exp.Call (Closed.Val.VCont er.sE.length)
+        (Closed.Val.VPair (envTuple (ccContMask G f2) eE) xv))
+      r := by
+  let bodyUsed := CC.Full.usedE (G + 2) (ccContBody G f2)
+  let eWithArg := CC.Full.pushEnv xv (CC.Full.headFlag (bodyUsed.drop 1)) eE
+  have hLookupBase :
+      Closed.lookupRev? (ccContClosure G f2 er :: er.sE) er.sE.length = some (ccContClosure G f2 er) := by
+    simp [Closed.lookupRev?]
+  have hLookup :
+      Closed.lookupRev? s2 er.sE.length = some (ccContClosure G f2 er) :=
+    hStore _ _ hLookupBase
+  have hSupply :
+      Closed.Eval s2 h
+        (CC.Full.supplyEnv (ccContMask G f2) (envTuple (ccContMask G f2) eE) (fun eEnv =>
+          let bodyUsed := CC.Full.usedE (G + 2) (ccContBody G f2)
+          let eWithArg := CC.Full.pushEnv xv (CC.Full.headFlag (bodyUsed.drop 1)) eEnv
+          let eWithF := CC.Full.pushEnv (ccContVal G f2 er eE) (CC.Full.headFlag bodyUsed) eWithArg
+          er.payloadE' eWithF))
+        r := by
+    simpa [bodyUsed, eWithArg] using
+      (supplyEnv_correct s2 h r (ccContMask G f2) eE
+        (fun eEnv =>
+          let bodyUsed := CC.Full.usedE (G + 2) (ccContBody G f2)
+          let eWithArg := CC.Full.pushEnv xv (CC.Full.headFlag (bodyUsed.drop 1)) eEnv
+          let eWithF := CC.Full.pushEnv (ccContVal G f2 er eE) (CC.Full.headFlag bodyUsed) eWithArg
+          er.payloadE' eWithF)
+        hLen
+        hBody)
+  have hPair :
+      Closed.Eval s2 h
+        (Closed.Exp.Bind
+          (Closed.Primop.Pair (envTuple (ccContMask G f2) eE) (Closed.Val.VCont er.sE.length))
+          (fun F' =>
+            CC.Full.supplyEnv (ccContMask G f2) (envTuple (ccContMask G f2) eE) (fun eEnv =>
+              let bodyUsed := CC.Full.usedE (G + 2) (ccContBody G f2)
+              let eWithArg := CC.Full.pushEnv xv (CC.Full.headFlag (bodyUsed.drop 1)) eEnv
+              let eWithF := CC.Full.pushEnv F' (CC.Full.headFlag bodyUsed) eWithArg
+              er.payloadE' eWithF)))
+        r := by
+    exact Closed.Eval.EvalBind
+      (s := s2)
+      (h1 := h)
+      (p := Closed.Primop.Pair (envTuple (ccContMask G f2) eE) (Closed.Val.VCont er.sE.length))
+      (e := fun F' =>
+        CC.Full.supplyEnv (ccContMask G f2) (envTuple (ccContMask G f2) eE) (fun eEnv =>
+          let bodyUsed := CC.Full.usedE (G + 2) (ccContBody G f2)
+          let eWithArg := CC.Full.pushEnv xv (CC.Full.headFlag (bodyUsed.drop 1)) eEnv
+          let eWithF := CC.Full.pushEnv F' (CC.Full.headFlag bodyUsed) eWithArg
+          er.payloadE' eWithF))
+      (h2 := h)
+      (v1 := ccContVal G f2 er eE)
+      (v2 := r)
+      (Closed.EvalP.EvalPair (h := h) (envTuple (ccContMask G f2) eE) (Closed.Val.VCont er.sE.length))
+      (by simpa [ccContVal] using hSupply)
+  have hSnd :
+      Closed.Eval s2 h
+        (Closed.Exp.Bind
+          (Closed.Primop.ESnd (Closed.Val.VPair (envTuple (ccContMask G f2) eE) xv))
+          (fun arg =>
+            Closed.Exp.Bind
+              (Closed.Primop.Pair (envTuple (ccContMask G f2) eE) (Closed.Val.VCont er.sE.length))
+              (fun F' =>
+                CC.Full.supplyEnv (ccContMask G f2) (envTuple (ccContMask G f2) eE) (fun eEnv =>
+                  let bodyUsed := CC.Full.usedE (G + 2) (ccContBody G f2)
+                  let eWithArg := CC.Full.pushEnv arg (CC.Full.headFlag (bodyUsed.drop 1)) eEnv
+                  let eWithF := CC.Full.pushEnv F' (CC.Full.headFlag bodyUsed) eWithArg
+                  er.payloadE' eWithF))))
+        r := by
+    exact Closed.Eval.EvalBind
+      (s := s2)
+      (h1 := h)
+      (p := Closed.Primop.ESnd (Closed.Val.VPair (envTuple (ccContMask G f2) eE) xv))
+      (e := fun arg =>
+        Closed.Exp.Bind
+          (Closed.Primop.Pair (envTuple (ccContMask G f2) eE) (Closed.Val.VCont er.sE.length))
+          (fun F' =>
+            CC.Full.supplyEnv (ccContMask G f2) (envTuple (ccContMask G f2) eE) (fun eEnv =>
+              let bodyUsed := CC.Full.usedE (G + 2) (ccContBody G f2)
+              let eWithArg := CC.Full.pushEnv arg (CC.Full.headFlag (bodyUsed.drop 1)) eEnv
+              let eWithF := CC.Full.pushEnv F' (CC.Full.headFlag bodyUsed) eWithArg
+              er.payloadE' eWithF)))
+      (h2 := h)
+      (v1 := xv)
+      (v2 := r)
+      (Closed.EvalP.EvalSnd (h := h) (envTuple (ccContMask G f2) eE) xv)
+      hPair
+  have hClosure :
+      Closed.Eval s2 h
+        (ccContClosure G f2 er (.VCont er.sE.length)
+          (Closed.Val.VPair (envTuple (ccContMask G f2) eE) xv))
+        r := by
+    exact Closed.Eval.EvalBind
+      (s := s2)
+      (h1 := h)
+      (p := Closed.Primop.EFst (Closed.Val.VPair (envTuple (ccContMask G f2) eE) xv))
+      (e := fun veE =>
+        Closed.Exp.Bind
+          (Closed.Primop.ESnd (Closed.Val.VPair (envTuple (ccContMask G f2) eE) xv))
+          (fun arg =>
+            Closed.Exp.Bind
+              (Closed.Primop.Pair veE (Closed.Val.VCont er.sE.length))
+              (fun F' =>
+                CC.Full.supplyEnv (ccContMask G f2) veE (fun eEnv =>
+                  let bodyUsed := CC.Full.usedE (G + 2) (ccContBody G f2)
+                  let eWithArg := CC.Full.pushEnv arg (CC.Full.headFlag (bodyUsed.drop 1)) eEnv
+                  let eWithF := CC.Full.pushEnv F' (CC.Full.headFlag bodyUsed) eWithArg
+                  er.payloadE' eWithF))))
+      (h2 := h)
+      (v1 := envTuple (ccContMask G f2) eE)
+      (v2 := r)
+      (Closed.EvalP.EvalFst (h := h) (envTuple (ccContMask G f2) eE) xv)
+      hSnd
+  exact Closed.Eval.EvalApp
+    (s := s2)
+    (h1 := h)
+    (l := er.sE.length)
+    (v := Closed.Val.VPair (envTuple (ccContMask G f2) eE) xv)
+    (f := ccContClosure G f2 er)
+    (r := r)
+    hLookup
+    hClosure
+
+theorem ccExp'_call_body_sim
+    {s1 : CPS.Closures} {s2' : Closed.Closures}
+    {h : Closed.Heap}
+    {l1 G : Nat} {Γ : List (CPS.Val × Nat)}
+    {f1 : CPS.Closure} {f2 : Nat → Nat → CPS.Exp Nat}
+    {er : Ecl'} {eE : List Closed.Val} {x1 : CPS.Val} {xv : Closed.Val}
+    {r1 : CPS.Result}
+    (hLookup : CPS.lookupClosure? s1 l1 = some f1)
+    (hEq :
+      ∀ F1 F2 y1 y2,
+        CPS.ExpEquiv ((F1, F2) :: (y1, y2) :: Γ) (f1 F1 y1) (f2 F2 y2))
+    (hEnv : CrEnv s1 (ccContClosure G f2 er :: er.sE) (ccContMask G f2) eE Γ)
+    (hLen : eE.length = CC.Full.envProd (ccContMask G f2))
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
+    (hStore : Extends (ccContClosure G f2 er :: er.sE) s2')
+    (hCrX : Cr s1 s2' x1 xv)
+    (hBody :
+      (∀ v n,
+        (v, n) ∈ ((.VCont l1, G + 1) :: (x1, G) :: Γ) →
+          VarOkCrIfPresent s1 s2'
+            (CC.Full.usedE (G + 2) (ccContBody G f2))
+            (let bodyUsed := CC.Full.usedE (G + 2) (ccContBody G f2)
+             let eWithArg := CC.Full.pushEnv xv (CC.Full.headFlag (bodyUsed.drop 1)) eE
+             CC.Full.pushEnv (ccContVal G f2 er eE) (CC.Full.headFlag bodyUsed) eWithArg)
+            v n) →
+      (∀ v n,
+        (v, n) ∈ ((.VCont l1, G + 1) :: (x1, G) :: Γ) →
+          n < G + 2) →
+      ∃ r2,
+        Closed.Eval s2' h
+          (er.payloadE'
+            (let bodyUsed := CC.Full.usedE (G + 2) (ccContBody G f2)
+             let eWithArg := CC.Full.pushEnv xv (CC.Full.headFlag (bodyUsed.drop 1)) eE
+             CC.Full.pushEnv (ccContVal G f2 er eE) (CC.Full.headFlag bodyUsed) eWithArg))
+          r2 ∧
+        CrR s1 s2' r1 r2) :
+    ∃ r2,
+      Closed.Eval s2' h
+        (Closed.Exp.Call (Closed.Val.VCont er.sE.length)
+          (Closed.Val.VPair (envTuple (ccContMask G f2) eE) xv))
+        r2 ∧
+      CrR s1 s2' r1 r2 := by
+  have hVarBody :
+      ∀ v n,
+        (v, n) ∈ ((.VCont l1, G + 1) :: (x1, G) :: Γ) →
+          VarOkCrIfPresent s1 s2'
+            (CC.Full.usedE (G + 2) (ccContBody G f2))
+            (let bodyUsed := CC.Full.usedE (G + 2) (ccContBody G f2)
+             let eWithArg := CC.Full.pushEnv xv (CC.Full.headFlag (bodyUsed.drop 1)) eE
+             CC.Full.pushEnv (ccContVal G f2 er eE) (CC.Full.headFlag bodyUsed) eWithArg)
+            v n :=
+    ccCont_body_varOkIfPresent hLookup hEq hEnv hLen hBound hStore hCrX
+  have hBoundBody :
+      ∀ v n,
+        (v, n) ∈ ((.VCont l1, G + 1) :: (x1, G) :: Γ) →
+          n < G + 2 :=
+    ccCont_body_bound hBound
+  rcases hBody hVarBody hBoundBody with ⟨r2, hEvalBody, hCrR⟩
+  refine ⟨r2, ?_, hCrR⟩
+  exact ccCont_call_of_body hLen hStore hEvalBody
 
 theorem ccExp'_halt_sim
     {s1 : CPS.Closures} {s2 s2' : Closed.Closures}
@@ -3448,6 +3875,7 @@ theorem ccExp'_call_payload_of_varOkCr
         (∀ F1 F2 y1 y2,
           CPS.ExpEquiv ((F1, F2) :: (y1, y2) :: Γc) (f1 F1 y1) (f2 F2 y2)) →
         CrEnv s1 (ccContClosure Gc f2 er :: er.sE) (ccContMask Gc f2) eE' Γc →
+        eE'.length = CC.Full.envProd (ccContMask Gc f2) →
         (∀ v n, (v, n) ∈ Γc → n < Gc) →
         Extends (ccContClosure Gc f2 er :: er.sE) s2' →
         CC.Full.oneE? x
@@ -3459,14 +3887,14 @@ theorem ccExp'_call_payload_of_varOkCr
             (Closed.Val.VPair (envTuple (ccContMask Gc f2) eE') xv))
           r) :
     Closed.Eval s2' h ((ccExp' (fuel + 1) G (.Call f x) s2 hWf).payloadE' eE) r := by
-  rcases varOkCr_cont_inv hF with ⟨Gc, Γc, f1, f2, er, eE', hLookupF, hFun, hEq, hEnv, hBound, hStore⟩
+  rcases varOkCr_cont_inv hF with ⟨Gc, Γc, f1, f2, er, eE', hLookupF, hFun, hEq, hEnv, hLen, hBound, hStore⟩
   rcases varOkCr_lookup hX with ⟨xv, hLookupX, hCrX⟩
   have hCall' :
       Closed.Eval s2' h
         (Closed.Exp.Call (Closed.Val.VCont er.sE.length)
           (Closed.Val.VPair (envTuple (ccContMask Gc f2) eE') xv))
         r :=
-    hCall hLookupF hFun hEq hEnv hBound hStore hLookupX hCrX
+    hCall hLookupF hFun hEq hEnv hLen hBound hStore hLookupX hCrX
   simpa [ccExp'] using
     (ccExp'_call_payload_correct_of_merge
       fuel
@@ -3513,6 +3941,7 @@ theorem ccExp'_call_sim
         (∀ F1 F2 y1 y2,
           CPS.ExpEquiv ((F1, F2) :: (y1, y2) :: Γc) (f1 F1 y1) (f2 F2 y2)) →
         CrEnv s1 (ccContClosure Gc f2 er :: er.sE) (ccContMask Gc f2) eE' Γc →
+        eE'.length = CC.Full.envProd (ccContMask Gc f2) →
         (∀ v n, (v, n) ∈ Γc → n < Gc) →
         Extends (ccContClosure Gc f2 er :: er.sE) s2' →
         CC.Full.oneE? x
@@ -3545,9 +3974,9 @@ theorem ccExp'_call_sim
             x :=
         hVar _ _ hInX
       rcases varOkCr_cont_inv hF with
-        ⟨Gc, Γc, f1, f2, er, eE', hLookupF, hLookupFun, hEqFun, hEnv, hBound, hStore⟩
+        ⟨Gc, Γc, f1, f2, er, eE', hLookupF, hLookupFun, hEqFun, hEnv, hLen, hBound, hStore⟩
       rcases varOkCr_lookup hX with ⟨xv, hLookupX, hCrX⟩
-      rcases hBody hLookupF hLookupFun hEqFun hEnv hBound hStore hLookupX hCrX with
+      rcases hBody hLookupF hLookupFun hEqFun hEnv hLen hBound hStore hLookupX hCrX with
         ⟨r2, hEvalCall, hCrR⟩
       refine ⟨r2, ?_, hCrR⟩
       simpa [ccExp'] using
