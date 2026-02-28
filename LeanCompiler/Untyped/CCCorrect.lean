@@ -1570,6 +1570,16 @@ theorem ccExp'_call_payload_correct
   exact ccExp'_call_payload_correct_of_merge fuel G f x s hWf h eE r env xv l
     hWf.1 hWf.2 hLookupF hLookupX hCall
 
+theorem cpsEvalP_extends
+    {s1 s1' : CPS.Closures} {h1 h1' : CPS.Heap}
+    {p : CPS.PrimopV} {v : CPS.Val} :
+    CPS.EvalP s1 h1 p s1' h1' v →
+    CpsExtends s1 s1' := by
+  intro hEval
+  cases hEval <;> first
+    | exact cpsExtends_refl _
+    | simpa using (cpsExtends_cons _ _)
+
 /--
 Closure-store extension relation for Closed semantics:
 every label valid in `s1` keeps pointing to the same closure in `s2`.
@@ -3352,12 +3362,13 @@ theorem varOkCr_cont_inv
   exact ⟨G, Γ, f1, f2, er, eE', hLookup, hFun, hEq, hEnv, hLen, hBound, hStore⟩
 
 theorem ccBind_body_varOkIfPresent
-    {s1 : CPS.Closures} {s2 s2' : Closed.Closures}
+    {s1 s1' : CPS.Closures} {s2 s2' : Closed.Closures}
     {G : Nat} {Γ : List (CPS.Val × Nat)}
     {p : CPS.Primop Nat} {e : Nat → CPS.Exp Nat}
     {eE : List Closed.Val} {x1 : CPS.Val} {xv : Closed.Val}
+    (hCpsExt : CpsExtends s1 s1')
     (hExt : Extends s2 s2')
-    (hCrX : Cr s1 s2' x1 xv)
+    (hCrX : Cr s1' s2' x1 xv)
     (hVar :
       ∀ v n,
         (v, n) ∈ Γ →
@@ -3369,7 +3380,7 @@ theorem ccBind_body_varOkIfPresent
     (hBound : ∀ v n, (v, n) ∈ Γ → n < G) :
     ∀ v n,
       (v, n) ∈ ((x1, G) :: Γ) →
-      VarOkCrIfPresent s1 s2'
+      VarOkCrIfPresent s1' s2'
         (CC.Full.usedE (G + 1) (e G))
         (let ueBody := CC.Full.usedE (G + 1) (e G)
          let eRest := CC.Full.unmerge2 (CC.Full.usedP G p) (ueBody.drop 1) eE
@@ -3394,13 +3405,13 @@ theorem ccBind_body_varOkIfPresent
   have hTailVar :
       ∀ v n,
         (v, n) ∈ Γ →
-        VarOkCrIfPresent s1 s2' ueTail eRest v n := by
+        VarOkCrIfPresent s1' s2' ueTail eRest v n := by
     intro v n hIn
-    have hMerged : VarOkCr s1 s2' (CC.Full.mergeFvs (CC.Full.usedP G p) ueTail) eE v n :=
+    have hMerged : VarOkCr s1' s2' (CC.Full.mergeFvs (CC.Full.usedP G p) ueTail) eE v n :=
       varRel_mono
         (R := Cr s1 s2)
-        (S := Cr s1 s2')
-        (fun _ _ hCr => cr_extends hCr hExt)
+        (S := Cr s1' s2')
+        (fun _ _ hCr => cr_extend hCr hCpsExt hExt)
         (by simpa [ueBody, ueTail] using hVar v n hIn)
     exact varRelIfPresent_unmerge2_of_merge
       (ue1 := CC.Full.usedP G p)
@@ -3414,13 +3425,13 @@ theorem ccBind_body_varOkIfPresent
   have hIn' : (v, n) ∈ ((x1, ueTail.length) :: Γ) := by
     simpa [hLenTail] using hIn
   have hPush :
-      VarOkCrIfPresent s1 s2'
+      VarOkCrIfPresent s1' s2'
         (CC.Full.headFlag ueBody :: ueTail)
         (CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest)
         v
         n :=
     varRelIfPresent_pushMember
-      (R := Cr s1 s2')
+      (R := Cr s1' s2')
       (ue := ueTail)
       (eE := eRest)
       (Γ := Γ)
@@ -3453,6 +3464,79 @@ theorem ccBind_body_bound
   · rcases hEq with ⟨rfl, rfl⟩
     simpa using (Nat.lt_succ_self G)
   · exact Nat.lt_trans (hBound _ _ hIn) (Nat.lt_succ_self G)
+
+theorem ccExp'_bind_sim
+    {s1 s1' : CPS.Closures} {s2 s2' : Closed.Closures}
+    {h2 h2' : Closed.Heap}
+    {G : Nat} {Γ : List (CPS.Val × Nat)}
+    {fuel : Nat} {p2 : CPS.Primop Nat} {e2 : Nat → CPS.Exp Nat}
+    {eE : List Closed.Val} {x1 : CPS.Val} {xv : Closed.Val} {r1 : CPS.Result}
+    (hWf : CC.Full.wfE G (.Bind p2 e2))
+    (hCpsExt : CpsExtends s1 s1')
+    (hExt : Extends s2 s2')
+    (hCrX : Cr s1' s2' x1 xv)
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCr s1 s2
+            (CC.Full.mergeFvs (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1))
+            eE
+            v
+            n)
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
+    (hPrim :
+      ∀ {r2 : Closed.Result},
+        Closed.Eval s2' h2'
+          ((ccExp' fuel (G + 1) (e2 G) (ccPrimop' fuel G p2 s2 hWf.1).sP hWf.2).payloadE'
+            (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+             let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+             CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest))
+          r2 →
+        Closed.Eval s2' h2
+          ((ccExp' (fuel + 1) G (.Bind p2 e2) s2 hWf).payloadE' eE)
+          r2)
+    (hBody :
+      (∀ v n,
+        (v, n) ∈ ((x1, G) :: Γ) →
+          VarOkCrIfPresent s1' s2'
+            (CC.Full.usedE (G + 1) (e2 G))
+            (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+             let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+             CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest)
+            v n) →
+      (∀ v n,
+        (v, n) ∈ ((x1, G) :: Γ) →
+          n < G + 1) →
+      ∃ r2,
+        Closed.Eval s2' h2'
+          ((ccExp' fuel (G + 1) (e2 G) (ccPrimop' fuel G p2 s2 hWf.1).sP hWf.2).payloadE'
+            (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+             let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+             CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest))
+          r2 ∧
+        CrR s1' s2' r1 r2) :
+    ∃ r2,
+      Closed.Eval s2' h2
+        ((ccExp' (fuel + 1) G (.Bind p2 e2) s2 hWf).payloadE' eE)
+        r2 ∧
+      CrR s1' s2' r1 r2 := by
+  have hVarBody :
+      ∀ v n,
+        (v, n) ∈ ((x1, G) :: Γ) →
+          VarOkCrIfPresent s1' s2'
+            (CC.Full.usedE (G + 1) (e2 G))
+            (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+             let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+             CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest)
+            v n :=
+    ccBind_body_varOkIfPresent hCpsExt hExt hCrX hVar hBound
+  have hBoundBody :
+      ∀ v n,
+        (v, n) ∈ ((x1, G) :: Γ) →
+          n < G + 1 :=
+    ccBind_body_bound hBound
+  rcases hBody hVarBody hBoundBody with ⟨r2, hEvalBody, hCrR⟩
+  refine ⟨r2, hPrim hEvalBody, hCrR⟩
 
 theorem ccCont_body_varOkIfPresent
     {s1 : CPS.Closures} {s2 : Closed.Closures}
