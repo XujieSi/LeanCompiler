@@ -3291,6 +3291,112 @@ theorem crr_extend
   | ex _ _ h =>
       exact CrR.ex _ _ (cr_extend h hExt1 hExt2)
 
+/--
+Closure-sensitive heap relation used by the eventual `ccPrimop'_correct` /
+`ccExp'_correct` port. This is the list-based analogue of Coq's
+`sall (cr s1 s2)`.
+-/
+inductive HeapCr (s1 : CPS.Closures) (s2 : Closed.Closures) :
+    CPS.Heap → Closed.Heap → Prop where
+  | nil :
+      HeapCr s1 s2 [] []
+  | cons : ∀ v w h1 h2,
+      Cr s1 s2 v w →
+      HeapCr s1 s2 h1 h2 →
+      HeapCr s1 s2 (v :: h1) (w :: h2)
+
+theorem heapCr_length :
+    ∀ {s1 : CPS.Closures} {s2 : Closed.Closures}
+      {h1 : CPS.Heap} {h2 : Closed.Heap},
+      HeapCr s1 s2 h1 h2 →
+      h1.length = h2.length := by
+  intro s1 s2 h1 h2 hRel
+  induction hRel with
+  | nil =>
+      rfl
+  | cons _ _ _ _ _ _ ih =>
+      simp [ih]
+
+theorem heapCr_lookup :
+    ∀ {s1 : CPS.Closures} {s2 : Closed.Closures}
+      {h1 : CPS.Heap} {h2 : Closed.Heap} {n : Nat} {v : CPS.Val},
+      HeapCr s1 s2 h1 h2 →
+      CPS.lookup? h1 n = some v →
+      ∃ w, Closed.lookup? h2 n = some w ∧ Cr s1 s2 v w := by
+  intro s1 s2 h1 h2 n v hRel
+  induction hRel generalizing n with
+  | nil =>
+      intro hLookup
+      simp [CPS.lookup?] at hLookup
+  | cons vHead wHead h1 h2 hCrHead hRel ih =>
+      intro hLookup
+      cases n with
+      | zero =>
+          simp [CPS.lookup?] at hLookup
+          cases hLookup
+          exact ⟨wHead, by simp [Closed.lookup?], hCrHead⟩
+      | succ n =>
+          simp [CPS.lookup?] at hLookup
+          rcases ih hLookup with ⟨w, hLookupClosed, hCr⟩
+          exact ⟨w, by simpa [Closed.lookup?] using hLookupClosed, hCr⟩
+
+theorem heapCr_extends
+    {s1 : CPS.Closures} {s2 s2' : Closed.Closures}
+    {h1 : CPS.Heap} {h2 : Closed.Heap} :
+    HeapCr s1 s2 h1 h2 →
+    Extends s2 s2' →
+    HeapCr s1 s2' h1 h2 := by
+  intro hRel hExt
+  induction hRel with
+  | nil =>
+      exact .nil
+  | cons v w h1 h2 hCr hRel ih =>
+      exact HeapCr.cons v w h1 h2 (cr_extends hCr hExt) ih
+
+theorem heapCr_extend
+    {s1 s1' : CPS.Closures} {s2 s2' : Closed.Closures}
+    {h1 : CPS.Heap} {h2 : Closed.Heap} :
+    HeapCr s1 s2 h1 h2 →
+    CpsExtends s1 s1' →
+    Extends s2 s2' →
+    HeapCr s1' s2' h1 h2 := by
+  intro hRel hExt1 hExt2
+  induction hRel with
+  | nil =>
+      exact .nil
+  | cons v w h1 h2 hCr hRel ih =>
+      exact HeapCr.cons v w h1 h2 (cr_extend hCr hExt1 hExt2) ih
+
+theorem heapCr_updateAt :
+    ∀ {s1 : CPS.Closures} {s2 : Closed.Closures}
+      {h1 : CPS.Heap} {h2 : Closed.Heap}
+      {n : Nat} {v : CPS.Val} {w : Closed.Val},
+      HeapCr s1 s2 h1 h2 →
+      Cr s1 s2 v w →
+      HeapCr s1 s2 (CPS.updateAt h1 n v) (Closed.updateAt h2 n w) := by
+  intro s1 s2 h1 h2 n v w hRel hCr
+  induction hRel generalizing n with
+  | nil =>
+      cases n <;> simp [CPS.updateAt, Closed.updateAt, HeapCr.nil]
+  | cons vHead wHead h1 h2 hCrHead hRel ih =>
+      cases n with
+      | zero =>
+          simpa [CPS.updateAt, Closed.updateAt] using
+            (HeapCr.cons v w h1 h2 hCr hRel)
+      | succ n =>
+          simpa [CPS.updateAt, Closed.updateAt] using
+            (HeapCr.cons vHead wHead (CPS.updateAt h1 n v) (Closed.updateAt h2 n w)
+              hCrHead ih)
+
+theorem cr_ref_of_heapCr
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {h1 : CPS.Heap} {h2 : Closed.Heap} :
+    HeapCr s1 s2 h1 h2 →
+    Cr s1 s2 (.VRef h1.length) (.VRef h2.length) := by
+  intro hHeap
+  have hLen : h1.length = h2.length := heapCr_length hHeap
+  simpa [hLen] using (Cr.ref (s1 := s1) (s2 := s2) h1.length)
+
 theorem varOkCr_lookup
     {s1 : CPS.Closures} {s2 : Closed.Closures}
     {ue : CC.Full.Fvs} {eE : List Closed.Val}
@@ -3677,6 +3783,65 @@ theorem ccExp'_bind_case_sim_exact
     (hBound := hBound)
     (hPrim := hPrim)
     (hBody := hBody)
+
+theorem ccPrimop'_abs_sim_exact
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {h1 : CPS.Heap} {h2 : Closed.Heap}
+    {G fuel : Nat}
+    {Γ : List (CPS.Val × Nat)}
+    {f1 : CPS.Closure} {f2 : Nat → Nat → CPS.Exp Nat}
+    {eE : List Closed.Val}
+    (hWf : CC.Full.wfP G (.Abs f2))
+    (hEq :
+      ∀ F1 F2 x1 x2,
+        CPS.ExpEquiv ((F1, F2) :: (x1, x2) :: Γ) (f1 F1 x1) (f2 F2 x2))
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCr s1 s2 (ccContMask G f2) eE v n)
+    (hLen : eE.length = CC.Full.envProd (ccContMask G f2))
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
+    (hHeap : HeapCr s1 s2 h1 h2) :
+    let pr := ccPrimop' (fuel + 1) G (.Abs f2) s2 hWf
+    let xv := ccContVal G f2 (ccExp' fuel (G + 2) (f2 (G + 1) G) s2 hWf) eE
+    (∀ {k : Closed.Val → Closed.ExpV} {r : Closed.Result},
+      Closed.Eval pr.sP h2 (k xv) r →
+      Closed.Eval pr.sP h2 (pr.payloadP' eE k) r) ∧
+    Cr (f1 :: s1) pr.sP (.VCont s1.length) xv ∧
+    HeapCr (f1 :: s1) pr.sP h1 h2 := by
+  let er := ccExp' fuel (G + 2) (f2 (G + 1) G) s2 hWf
+  let pr := ccPrimop' (fuel + 1) G (.Abs f2) s2 hWf
+  let xv := ccContVal G f2 er eE
+  have hExt : Extends s2 pr.sP := ccPrimop'_monotone (fuel + 1) G (.Abs f2) s2 hWf
+  have hCpsExt : CpsExtends s1 (f1 :: s1) := cpsExtends_cons s1 f1
+  have hVar' :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCr (f1 :: s1) pr.sP (ccContMask G f2) eE v n := by
+    intro v n hIn
+    exact varRel_mono
+      (R := Cr s1 s2)
+      (S := Cr (f1 :: s1) pr.sP)
+      (fun _ _ hCr => cr_extend hCr hCpsExt hExt)
+      (hVar v n hIn)
+  have hEnv : CrEnv (f1 :: s1) pr.sP (ccContMask G f2) eE Γ :=
+    crEnv_of_forall Γ hVar'
+  have hLookup :
+      CPS.lookupClosure? (f1 :: s1) s1.length = some f1 := by
+    simp [CPS.lookupClosure?]
+  have hLift :
+      ∀ {k : Closed.Val → Closed.ExpV} {r : Closed.Result},
+        Closed.Eval pr.sP h2 (k xv) r →
+        Closed.Eval pr.sP h2 (pr.payloadP' eE k) r := by
+    intro k r hEval
+    simpa [pr, er, xv, ccContVal, ccContMask, ccContClosure] using
+      (ccPrimop'_abs_payload_correct fuel G f2 s2 hWf h2 eE k r hEval)
+  have hCr :
+      Cr (f1 :: s1) pr.sP (.VCont s1.length) xv :=
+    .cont hLookup hEq hEnv hLen hBound (extends_refl pr.sP)
+  have hHeap' : HeapCr (f1 :: s1) pr.sP h1 h2 :=
+    heapCr_extend hHeap hCpsExt hExt
+  exact ⟨hLift, hCr, hHeap'⟩
 
 theorem ccCont_body_varOkIfPresent
     {s1 : CPS.Closures} {s2 : Closed.Closures}
