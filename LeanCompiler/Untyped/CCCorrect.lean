@@ -3538,6 +3538,146 @@ theorem ccExp'_bind_sim
   rcases hBody hVarBody hBoundBody with ⟨r2, hEvalBody, hCrR⟩
   refine ⟨r2, hPrim hEvalBody, hCrR⟩
 
+theorem ccExp'_bind_case_sim
+    {s1 s1' : CPS.Closures} {s2 s2' : Closed.Closures}
+    {h1 h1' : CPS.Heap} {h2 h2' : Closed.Heap}
+    {G : Nat} {Γ : List (CPS.Val × Nat)}
+    {fuel : Nat} {p1 : CPS.Primop CPS.Val} {p2 : CPS.Primop Nat}
+    {e1 : CPS.Val → CPS.Exp CPS.Val} {e2 : Nat → CPS.Exp Nat}
+    {eE : List Closed.Val} {x1 : CPS.Val} {xv : Closed.Val} {r1 : CPS.Result}
+    (hEq : CPS.ExpEquiv Γ (.Bind p1 e1) (.Bind p2 e2))
+    (hEvalP : CPS.EvalP s1 h1 p1 s1' h1' x1)
+    (hWf : CC.Full.wfE G (.Bind p2 e2))
+    (hExt : Extends s2 s2')
+    (hCrX : Cr s1' s2' x1 xv)
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCr s1 s2
+            (CC.Full.mergeFvs (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1))
+            eE
+            v
+            n)
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
+    (hPrim :
+      ∀ {r2 : Closed.Result},
+        Closed.Eval s2' h2'
+          ((ccExp' fuel (G + 1) (e2 G) (ccPrimop' fuel G p2 s2 hWf.1).sP hWf.2).payloadE'
+            (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+             let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+             CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest))
+          r2 →
+        Closed.Eval s2' h2
+          ((ccExp' (fuel + 1) G (.Bind p2 e2) s2 hWf).payloadE' eE)
+          r2)
+    (hBody :
+      CPS.ExpEquiv ((x1, G) :: Γ) (e1 x1) (e2 G) →
+      (∀ v n,
+        (v, n) ∈ ((x1, G) :: Γ) →
+          VarOkCrIfPresent s1' s2'
+            (CC.Full.usedE (G + 1) (e2 G))
+            (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+             let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+             CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest)
+            v n) →
+      (∀ v n,
+        (v, n) ∈ ((x1, G) :: Γ) →
+          n < G + 1) →
+      ∃ r2,
+        Closed.Eval s2' h2'
+          ((ccExp' fuel (G + 1) (e2 G) (ccPrimop' fuel G p2 s2 hWf.1).sP hWf.2).payloadE'
+            (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+             let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+             CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest))
+          r2 ∧
+        CrR s1' s2' r1 r2) :
+    ∃ r2,
+      Closed.Eval s2' h2
+        ((ccExp' (fuel + 1) G (.Bind p2 e2) s2 hWf).payloadE' eE)
+        r2 ∧
+      CrR s1' s2' r1 r2 := by
+  cases hEq with
+  | EqBind _ _ _ _ _ _ hEqBody =>
+      exact ccExp'_bind_sim
+        (hWf := hWf)
+        (hCpsExt := cpsEvalP_extends hEvalP)
+        (hExt := hExt)
+        (hCrX := hCrX)
+        (hVar := hVar)
+        (hBound := hBound)
+        (hPrim := hPrim)
+        (hBody := fun hVarBody hBoundBody =>
+          hBody (hEqBody x1 G) hVarBody hBoundBody)
+
+theorem ccExp'_bind_case_sim_exact
+    {s1 s1' : CPS.Closures} {s2 : Closed.Closures}
+    {h1 h1' : CPS.Heap} {h2 h2' : Closed.Heap}
+    {G : Nat} {Γ : List (CPS.Val × Nat)}
+    {fuel : Nat} {p1 : CPS.Primop CPS.Val} {p2 : CPS.Primop Nat}
+    {e1 : CPS.Val → CPS.Exp CPS.Val} {e2 : Nat → CPS.Exp Nat}
+    {eE : List Closed.Val} {x1 : CPS.Val} {xv : Closed.Val} {r1 : CPS.Result}
+    (hEq : CPS.ExpEquiv Γ (.Bind p1 e1) (.Bind p2 e2))
+    (hEvalP : CPS.EvalP s1 h1 p1 s1' h1' x1)
+    (hWf : CC.Full.wfE G (.Bind p2 e2))
+    (hCrX : Cr s1' (ccPrimop' fuel G p2 s2 hWf.1).sP x1 xv)
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCr s1 s2
+            (CC.Full.mergeFvs (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1))
+            eE
+            v
+            n)
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
+    (hPrim :
+      ∀ {r2 : Closed.Result},
+        Closed.Eval (ccPrimop' fuel G p2 s2 hWf.1).sP h2'
+          ((ccExp' fuel (G + 1) (e2 G) (ccPrimop' fuel G p2 s2 hWf.1).sP hWf.2).payloadE'
+            (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+             let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+             CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest))
+          r2 →
+        Closed.Eval (ccPrimop' fuel G p2 s2 hWf.1).sP h2
+          ((ccExp' (fuel + 1) G (.Bind p2 e2) s2 hWf).payloadE' eE)
+          r2)
+    (hBody :
+      CPS.ExpEquiv ((x1, G) :: Γ) (e1 x1) (e2 G) →
+      (∀ v n,
+        (v, n) ∈ ((x1, G) :: Γ) →
+          VarOkCrIfPresent s1' (ccPrimop' fuel G p2 s2 hWf.1).sP
+            (CC.Full.usedE (G + 1) (e2 G))
+            (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+             let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+             CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest)
+            v n) →
+      (∀ v n,
+        (v, n) ∈ ((x1, G) :: Γ) →
+          n < G + 1) →
+      ∃ r2,
+        Closed.Eval (ccPrimop' fuel G p2 s2 hWf.1).sP h2'
+          ((ccExp' fuel (G + 1) (e2 G) (ccPrimop' fuel G p2 s2 hWf.1).sP hWf.2).payloadE'
+            (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+             let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+             CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest))
+          r2 ∧
+        CrR s1' (ccPrimop' fuel G p2 s2 hWf.1).sP r1 r2) :
+    ∃ r2,
+      Closed.Eval (ccPrimop' fuel G p2 s2 hWf.1).sP h2
+        ((ccExp' (fuel + 1) G (.Bind p2 e2) s2 hWf).payloadE' eE)
+        r2 ∧
+      CrR s1' (ccPrimop' fuel G p2 s2 hWf.1).sP r1 r2 := by
+  exact ccExp'_bind_case_sim
+    (hEq := hEq)
+    (hEvalP := hEvalP)
+    (hWf := hWf)
+    (s2' := (ccPrimop' fuel G p2 s2 hWf.1).sP)
+    (hExt := ccPrimop'_monotone fuel G p2 s2 hWf.1)
+    (hCrX := hCrX)
+    (hVar := hVar)
+    (hBound := hBound)
+    (hPrim := hPrim)
+    (hBody := hBody)
+
 theorem ccCont_body_varOkIfPresent
     {s1 : CPS.Closures} {s2 : Closed.Closures}
     {l1 G : Nat} {Γ : List (CPS.Val × Nat)}
