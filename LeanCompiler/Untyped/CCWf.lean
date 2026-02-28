@@ -391,6 +391,36 @@ def PrimopKRel
     PrimopExpKRel ue Δ k1' k2' →
       Closed.ProgEquiv Δ (k1 k1') (k2 k2')
 
+def CcExpRel
+    (ue : Fvs)
+    (Γ : List (var1 × var2))
+    (k1 :
+      ((List var1 → Closed.Exp var1) → Closed.Prog var1) → Closed.Prog var1)
+    (k2 :
+      ((List var2 → Closed.Exp var2) → Closed.Prog var2) → Closed.Prog var2) : Prop :=
+  ∀ {Δ : List (var1 × var2)}
+    {k1' : (List var1 → Closed.Exp var1) → Closed.Prog var1}
+    {k2' : (List var2 → Closed.Exp var2) → Closed.Prog var2},
+    CtxExtends Γ Δ →
+    ProgKRel ue Δ k1' k2' →
+      Closed.ProgEquiv Δ (k1 k1') (k2 k2')
+
+def CcPrimopRel
+    (ue : Fvs)
+    (Γ : List (var1 × var2))
+    (k1 :
+      (((List var1 → (var1 → Closed.Exp var1) → Closed.Exp var1) → Closed.Prog var1) →
+        Closed.Prog var1))
+    (k2 :
+      (((List var2 → (var2 → Closed.Exp var2) → Closed.Exp var2) → Closed.Prog var2) →
+        Closed.Prog var2)) : Prop :=
+  ∀ {Δ : List (var1 × var2)}
+    {k1' : ((List var1 → (var1 → Closed.Exp var1) → Closed.Exp var1) → Closed.Prog var1)}
+    {k2' : ((List var2 → (var2 → Closed.Exp var2) → Closed.Exp var2) → Closed.Prog var2)},
+    CtxExtends Γ Δ →
+    PrimopKRel ue Δ k1' k2' →
+      Closed.ProgEquiv Δ (k1 k1') (k2 k2')
+
 theorem expKRel_tail_false
     {ue : Fvs} {Γ : List (var1 × var2)}
     {k1 : List var1 → Closed.Exp var1}
@@ -575,6 +605,230 @@ theorem supplyEnv_wf :
               (k2 := fun e2 => k2 (v2 :: e2))
               (by simp)
               hK'
+
+theorem ccExp_halt_wf
+    (G x : Nat) {Γ : List (var1 × var2)} :
+    CcExpRel (usedE G (.EHalt x)) Γ
+      (ccExp G (.EHalt x) (var := var1))
+      (ccExp G (.EHalt x) (var := var2)) := by
+  intro Δ k1 k2 hExt hK
+  simpa [ccExp] using
+    hK (ctxExtends_refl Δ) (by
+      intro Ξ e1 e2 hExt' hRel
+      simpa [usedE] using
+        (withOneE_wf
+          (x := x)
+          (Γ := Ξ)
+          (e1 := e1)
+          (e2 := e2)
+          hRel
+          (by
+            intro Ω v1 v2 hExt'' hMem
+            exact Closed.ExpEquiv.EqHalt (G := Ω) (v1 := v1) (v2 := v2) hMem)))
+
+theorem ccExp_uncaught_wf
+    (G x : Nat) {Γ : List (var1 × var2)} :
+    CcExpRel (usedE G (.EUncaught x)) Γ
+      (ccExp G (.EUncaught x) (var := var1))
+      (ccExp G (.EUncaught x) (var := var2)) := by
+  intro Δ k1 k2 hExt hK
+  simpa [ccExp] using
+    hK (ctxExtends_refl Δ) (by
+      intro Ξ e1 e2 hExt' hRel
+      simpa [usedE] using
+        (withOneE_wf
+          (x := x)
+          (Γ := Ξ)
+          (e1 := e1)
+          (e2 := e2)
+          hRel
+          (by
+            intro Ω v1 v2 hExt'' hMem
+            exact Closed.ExpEquiv.EqUncaught (G := Ω) (v1 := v1) (v2 := v2) hMem)))
+
+theorem ccExp_call_wf
+    (G f x : Nat) {Γ : List (var1 × var2)} :
+    CcExpRel (usedE G (.Call f x)) Γ
+      (ccExp G (.Call f x) (var := var1))
+      (ccExp G (.Call f x) (var := var2)) := by
+  intro Δ k1 k2 hExt hK
+  simpa [ccExp] using
+    hK (ctxExtends_refl Δ) (by
+      intro Ξ e1 e2 hExt' hRel
+      simpa [usedE, withTwoE] using
+        (withTwoE_wf
+          (x1 := f)
+          (x2 := x)
+          (ue1 := oneFvs f G)
+          (ue2 := oneFvs x G)
+          (Γ := Ξ)
+          (e1 := e1)
+          (e2 := e2)
+          (by simp)
+          hRel
+          (by
+            intro Ω fv1 fv2 xv1 xv2 hExt'' hMemF hMemX
+            apply Closed.ExpEquiv.EqBind
+              (G := Ω)
+              (p1 := Closed.Primop.EFst fv1)
+              (p2 := Closed.Primop.EFst fv2)
+              (e1 := fun env1 =>
+                Closed.Exp.Bind (Closed.Primop.ESnd fv1) (fun f1 =>
+                  Closed.Exp.Bind (Closed.Primop.Pair env1 xv1) (fun p1 =>
+                    Closed.Exp.Call f1 p1)))
+              (e2 := fun env2 =>
+                Closed.Exp.Bind (Closed.Primop.ESnd fv2) (fun f2 =>
+                  Closed.Exp.Bind (Closed.Primop.Pair env2 xv2) (fun p2 =>
+                    Closed.Exp.Call f2 p2)))
+              (Closed.PrimopEquiv.EqFst (G := Ω) (v := fv1) (v' := fv2) hMemF)
+            intro env1 env2
+            apply Closed.ExpEquiv.EqBind
+              (G := (env1, env2) :: Ω)
+              (p1 := Closed.Primop.ESnd fv1)
+              (p2 := Closed.Primop.ESnd fv2)
+              (e1 := fun f1 =>
+                Closed.Exp.Bind (Closed.Primop.Pair env1 xv1) (fun p1 =>
+                  Closed.Exp.Call f1 p1))
+              (e2 := fun f2 =>
+                Closed.Exp.Bind (Closed.Primop.Pair env2 xv2) (fun p2 =>
+                  Closed.Exp.Call f2 p2))
+              (Closed.PrimopEquiv.EqSnd
+                (G := (env1, env2) :: Ω)
+                (v := fv1) (v' := fv2)
+                (List.mem_cons_of_mem _ hMemF))
+            intro f1 f2
+            apply Closed.ExpEquiv.EqBind
+              (G := (f1, f2) :: (env1, env2) :: Ω)
+              (p1 := Closed.Primop.Pair env1 xv1)
+              (p2 := Closed.Primop.Pair env2 xv2)
+              (e1 := fun p1 => Closed.Exp.Call f1 p1)
+              (e2 := fun p2 => Closed.Exp.Call f2 p2)
+              (Closed.PrimopEquiv.EqPair
+                (G := (f1, f2) :: (env1, env2) :: Ω)
+                (x := env1) (y := xv1)
+                (x' := env2) (y' := xv2)
+                (by simp)
+                (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hMemX)))
+            intro p1 p2
+            exact Closed.ExpEquiv.EqApp
+              (G := (p1, p2) :: (f1, f2) :: (env1, env2) :: Ω)
+              (f1 := f1) (x1 := p1)
+              (f2 := f2) (x2 := p2)
+              (List.mem_cons_of_mem _ (by simp))
+              (by simp))))
+
+theorem ccPrimop_unit_wf
+    (G : Nat) {Γ : List (var1 × var2)} :
+    CcPrimopRel (usedP G .Unit) Γ
+      (ccPrimop G .Unit (var := var1))
+      (ccPrimop G .Unit (var := var2)) := by
+  intro Δ k1 k2 hExt hK
+  simpa [ccPrimop] using
+    hK (ctxExtends_refl Δ) (by
+      intro Ξ e1 e2 hExt' hRel vk1 vk2 hValK
+      simpa [usedP] using
+        (Closed.ExpEquiv.EqBind
+          (G := Ξ)
+          (p1 := Closed.Primop.Unit)
+          (p2 := Closed.Primop.Unit)
+          (e1 := vk1)
+          (e2 := vk2)
+          (Closed.PrimopEquiv.EqUnit Ξ)
+          (fun y1 y2 => hValK (ctxExtends_cons (ctxExtends_refl Ξ)) (by simp))))
+
+theorem ccPrimop_const_wf
+    (G : Nat) (b : LeanCompiler.Untyped.Base.Base) {Γ : List (var1 × var2)} :
+    CcPrimopRel (usedP G (.Const b)) Γ
+      (ccPrimop G (.Const b) (var := var1))
+      (ccPrimop G (.Const b) (var := var2)) := by
+  intro Δ k1 k2 hExt hK
+  simpa [ccPrimop] using
+    hK (ctxExtends_refl Δ) (by
+      intro Ξ e1 e2 hExt' hRel vk1 vk2 hValK
+      simpa [usedP] using
+        (Closed.ExpEquiv.EqBind
+          (G := Ξ)
+          (p1 := Closed.Primop.Const b)
+          (p2 := Closed.Primop.Const b)
+          (e1 := vk1)
+          (e2 := vk2)
+          (Closed.PrimopEquiv.EqConst Ξ b)
+          (fun y1 y2 => hValK (ctxExtends_cons (ctxExtends_refl Ξ)) (by simp))))
+
+theorem ccPrimop_pair_wf
+    (G x1 x2 : Nat) {Γ : List (var1 × var2)} :
+    CcPrimopRel (usedP G (.Pair x1 x2)) Γ
+      (ccPrimop G (.Pair x1 x2) (var := var1))
+      (ccPrimop G (.Pair x1 x2) (var := var2)) := by
+  intro Δ k1 k2 hExt hK
+  simpa [ccPrimop] using
+    hK (ctxExtends_refl Δ) (by
+      intro Ξ e1 e2 hExt' hRel vk1 vk2 hValK
+      simpa [usedP] using
+        (withTwoE_wf
+          (x1 := x1)
+          (x2 := x2)
+          (ue1 := oneFvs x1 G)
+          (ue2 := oneFvs x2 G)
+          (Γ := Ξ)
+          (e1 := e1)
+          (e2 := e2)
+          (by simp)
+          hRel
+          (by
+            intro Ω v11 v12 v21 v22 hExt'' hMem1 hMem2
+            exact Closed.ExpEquiv.EqBind
+              (G := Ω)
+              (p1 := Closed.Primop.Pair v11 v21)
+              (p2 := Closed.Primop.Pair v12 v22)
+              (e1 := vk1)
+              (e2 := vk2)
+              (Closed.PrimopEquiv.EqPair
+                (G := Ω)
+                (x := v11) (y := v21)
+                (x' := v12) (y' := v22)
+                hMem1 hMem2)
+              (fun y1 y2 => hValK (ctxExtends_cons hExt'') (by simp)))))
+
+theorem ccPrimop_unary_lookup_wf
+    (G x : Nat)
+    {Γ : List (var1 × var2)}
+    (mk1 : var1 → Closed.Primop var1)
+    (mk2 : var2 → Closed.Primop var2)
+    (hMk :
+      ∀ {Δ : List (var1 × var2)} {v1 : var1} {v2 : var2},
+        (v1, v2) ∈ Δ →
+          Closed.PrimopEquiv Δ (mk1 v1) (mk2 v2)) :
+    CcPrimopRel (oneFvs x G) Γ
+      (fun k1 =>
+        k1 (fun e1 vk1 =>
+          withOneE x (oneFvs x G) e1 (fun v1 =>
+            Closed.Exp.Bind (mk1 v1) vk1)))
+      (fun k2 =>
+        k2 (fun e2 vk2 =>
+          withOneE x (oneFvs x G) e2 (fun v2 =>
+            Closed.Exp.Bind (mk2 v2) vk2))) := by
+  intro Δ k1 k2 hExt hK
+  simpa using
+    hK (ctxExtends_refl Δ) (by
+      intro Ξ e1 e2 hExt' hRel vk1 vk2 hValK
+      exact withOneE_wf
+        (x := x)
+        (ue := oneFvs x G)
+        (Γ := Ξ)
+        (e1 := e1)
+        (e2 := e2)
+        hRel
+        (by
+          intro Ω v1 v2 hExt'' hMem
+          exact Closed.ExpEquiv.EqBind
+            (G := Ω)
+            (p1 := mk1 v1)
+            (p2 := mk2 v2)
+            (e1 := vk1)
+            (e2 := vk2)
+            (hMk hMem)
+            (fun y1 y2 => hValK (ctxExtends_cons hExt'') (by simp))))
 
 end Helpers
 
