@@ -2884,6 +2884,11 @@ inductive CrR (s1 : CPS.Closures) (s2 : Closed.Closures) : CPS.Result → Closed
       Cr s1 s2 v w →
       CrR s1 s2 (.Ex v) (.Ex w)
 
+abbrev VarOkCr
+    (s1 : CPS.Closures) (s2 : Closed.Closures)
+    (ue : CC.Full.Fvs) (eE : List Closed.Val) (v : CPS.Val) (n : Nat) : Prop :=
+  VarRel (Cr s1 s2) ue eE v n
+
 theorem compLoose_of_cr
     {s1 : CPS.Closures} {s2 : Closed.Closures}
     {v : CPS.Val} {w : Closed.Val} :
@@ -2953,6 +2958,305 @@ theorem crr_extends
       exact CrR.ans _ _ (cr_extends h hExt)
   | ex _ _ h =>
       exact CrR.ex _ _ (cr_extends h hExt)
+
+theorem cr_extend
+    {s1 s1' : CPS.Closures} {s2 s2' : Closed.Closures}
+    {v : CPS.Val} {w : Closed.Val} :
+    Cr s1 s2 v w →
+    CpsExtends s1 s1' →
+    Extends s2 s2' →
+    Cr s1' s2' v w := by
+  intro hCr hExt1 hExt2
+  induction hCr generalizing s1' s2' with
+  | cont hLookup hEq hEnv hBound hStore =>
+      exact .cont (hExt1 _ _ hLookup) hEq hEnv hBound (extends_trans hStore hExt2)
+  | unit =>
+      exact .unit
+  | pair _ _ _ _ h1 h2 ih1 ih2 =>
+      exact Cr.pair _ _ _ _ (ih1 hExt1 hExt2) (ih2 hExt1 hExt2)
+  | inl _ _ h ih =>
+      exact Cr.inl _ _ (ih hExt1 hExt2)
+  | inr _ _ h ih =>
+      exact Cr.inr _ _ (ih hExt1 hExt2)
+  | ref l =>
+      exact .ref l
+  | base b =>
+      exact .base b
+
+theorem crr_extend
+    {s1 s1' : CPS.Closures} {s2 s2' : Closed.Closures}
+    {r1 : CPS.Result} {r2 : Closed.Result} :
+    CrR s1 s2 r1 r2 →
+    CpsExtends s1 s1' →
+    Extends s2 s2' →
+    CrR s1' s2' r1 r2 := by
+  intro hCr hExt1 hExt2
+  cases hCr with
+  | ans _ _ h =>
+      exact CrR.ans _ _ (cr_extend h hExt1 hExt2)
+  | ex _ _ h =>
+      exact CrR.ex _ _ (cr_extend h hExt1 hExt2)
+
+theorem varOkCr_lookup
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {ue : CC.Full.Fvs} {eE : List Closed.Val}
+    {v : CPS.Val} {n : Nat} :
+    VarOkCr s1 s2 ue eE v n →
+    ∃ w, CC.Full.oneE? n ue eE = some w ∧ Cr s1 s2 v w := by
+  intro hRel
+  cases hLookup : CC.Full.oneE? n ue eE with
+  | none =>
+      exact False.elim (by simpa [VarOkCr, VarRel, hLookup] using hRel)
+  | some w =>
+      exact ⟨w, by simp, by simpa [VarOkCr, VarRel, hLookup] using hRel⟩
+
+theorem cr_cont_inv
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {l1 : Nat} {w : Closed.Val} :
+    Cr s1 s2 (.VCont l1) w →
+    ∃ G Γ f1 f2 er eE,
+      w = ccContVal G f2 er eE ∧
+      CPS.lookupClosure? s1 l1 = some f1 ∧
+      (∀ F1 F2 x1 x2,
+        CPS.ExpEquiv ((F1, F2) :: (x1, x2) :: Γ) (f1 F1 x1) (f2 F2 x2)) ∧
+      (∀ v n, (v, n) ∈ Γ → VarOkLoose (ccContMask G f2) eE v n) ∧
+      (∀ v n, (v, n) ∈ Γ → n < G) ∧
+      Extends (ccContClosure G f2 er :: er.sE) s2 := by
+  intro hCr
+  cases hCr with
+  | cont hLookup hEq hEnv hBound hStore =>
+      exact ⟨_, _, _, _, _, _, rfl, hLookup, hEq, hEnv, hBound, hStore⟩
+
+theorem varOkCr_cont_inv
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {ue : CC.Full.Fvs} {eE : List Closed.Val}
+    {l1 n : Nat} :
+    VarOkCr s1 s2 ue eE (.VCont l1) n →
+    ∃ G Γ f1 f2 er eE',
+      CC.Full.oneE? n ue eE = some (ccContVal G f2 er eE') ∧
+      CPS.lookupClosure? s1 l1 = some f1 ∧
+      (∀ F1 F2 x1 x2,
+        CPS.ExpEquiv ((F1, F2) :: (x1, x2) :: Γ) (f1 F1 x1) (f2 F2 x2)) ∧
+      (∀ v n, (v, n) ∈ Γ → VarOkLoose (ccContMask G f2) eE' v n) ∧
+      (∀ v n, (v, n) ∈ Γ → n < G) ∧
+      Extends (ccContClosure G f2 er :: er.sE) s2 := by
+  intro hRel
+  rcases varOkCr_lookup hRel with ⟨w, hLookup, hCr⟩
+  rcases cr_cont_inv hCr with ⟨G, Γ, f1, f2, er, eE', rfl, hFun, hEq, hEnv, hBound, hStore⟩
+  exact ⟨G, Γ, f1, f2, er, eE', hLookup, hFun, hEq, hEnv, hBound, hStore⟩
+
+theorem ccExp'_halt_sim
+    {s1 : CPS.Closures} {s2 s2' : Closed.Closures}
+    {h : Closed.Heap}
+    {Γ : List (CPS.Val × Nat)}
+    {fuel G : Nat} {x1 : CPS.Val} {x2 : Nat}
+    {eE : List Closed.Val}
+    (hEq : CPS.ExpEquiv Γ (.EHalt x1) (.EHalt x2))
+    (hVar : ∀ v n, (v, n) ∈ Γ → VarOkCr s1 s2' (CC.Full.oneFvs x2 G) eE v n)
+    (hWf : CC.Full.wfE G (.EHalt x2)) :
+    ∃ r2,
+      Closed.Eval s2' h ((ccExp' (fuel + 1) G (.EHalt x2) s2 hWf).payloadE' eE) r2 ∧
+      CrR s1 s2' (.Ans x1) r2 := by
+  cases hEq with
+  | EqHalt _ _ _ hIn =>
+      have hRel : VarOkCr s1 s2' (CC.Full.oneFvs x2 G) eE x1 x2 := hVar _ _ hIn
+      cases hLookup : CC.Full.oneE? x2 (CC.Full.oneFvs x2 G) eE with
+      | none =>
+          exact False.elim (by simpa [VarOkCr, VarRel, hLookup] using hRel)
+      | some w =>
+          have hCr : Cr s1 s2' x1 w := by
+            simpa [VarOkCr, VarRel, hLookup] using hRel
+          refine ⟨.Ans w, ?_, .ans _ _ hCr⟩
+          have hEvalHalt : Closed.Eval s2' h (.EHalt w) (.Ans w) :=
+            Closed.Eval.EvalHalt (s := s2') (h := h) (v := w)
+          have hEvalPayload :
+              Closed.Eval s2' h
+                (CC.Full.withOneE x2 (CC.Full.oneFvs x2 G) eE (fun v => .EHalt v))
+                (.Ans w) :=
+            withOneE_eval_of_some hLookup hEvalHalt
+          simpa [ccExp'] using hEvalPayload
+
+theorem ccExp'_uncaught_sim
+    {s1 : CPS.Closures} {s2 s2' : Closed.Closures}
+    {h : Closed.Heap}
+    {Γ : List (CPS.Val × Nat)}
+    {fuel G : Nat} {x1 : CPS.Val} {x2 : Nat}
+    {eE : List Closed.Val}
+    (hEq : CPS.ExpEquiv Γ (.EUncaught x1) (.EUncaught x2))
+    (hVar : ∀ v n, (v, n) ∈ Γ → VarOkCr s1 s2' (CC.Full.oneFvs x2 G) eE v n)
+    (hWf : CC.Full.wfE G (.EUncaught x2)) :
+    ∃ r2,
+      Closed.Eval s2' h ((ccExp' (fuel + 1) G (.EUncaught x2) s2 hWf).payloadE' eE) r2 ∧
+      CrR s1 s2' (.Ex x1) r2 := by
+  cases hEq with
+  | EqUncaught _ _ _ hIn =>
+      have hRel : VarOkCr s1 s2' (CC.Full.oneFvs x2 G) eE x1 x2 := hVar _ _ hIn
+      cases hLookup : CC.Full.oneE? x2 (CC.Full.oneFvs x2 G) eE with
+      | none =>
+          exact False.elim (by simpa [VarOkCr, VarRel, hLookup] using hRel)
+      | some w =>
+          have hCr : Cr s1 s2' x1 w := by
+            simpa [VarOkCr, VarRel, hLookup] using hRel
+          refine ⟨.Ex w, ?_, .ex _ _ hCr⟩
+          have hEvalUncaught : Closed.Eval s2' h (.EUncaught w) (.Ex w) :=
+            Closed.Eval.EvalUncaught (s := s2') (h := h) (v := w)
+          have hEvalPayload :
+              Closed.Eval s2' h
+                (CC.Full.withOneE x2 (CC.Full.oneFvs x2 G) eE (fun v => .EUncaught v))
+                (.Ex w) :=
+            withOneE_eval_of_some hLookup hEvalUncaught
+          simpa [ccExp'] using hEvalPayload
+
+theorem ccExp'_call_payload_of_varOkCr
+    {s1 : CPS.Closures} {s2 s2' : Closed.Closures}
+    {h : Closed.Heap}
+    {fuel G f x l1 : Nat} {x1 : CPS.Val}
+    {eE : List Closed.Val} {r : Closed.Result}
+    (hWf : CC.Full.wfE G (.Call f x))
+    (hF :
+      VarOkCr s1 s2'
+        (CC.Full.mergeFvs (CC.Full.oneFvs f G) (CC.Full.oneFvs x G))
+        eE
+        (.VCont l1)
+        f)
+    (hX :
+      VarOkCr s1 s2'
+        (CC.Full.mergeFvs (CC.Full.oneFvs f G) (CC.Full.oneFvs x G))
+        eE
+        x1
+        x)
+    (hCall :
+      ∀ {Gc : Nat} {Γc : List (CPS.Val × Nat)}
+        {f1 : CPS.Closure} {f2 : Nat → Nat → CPS.Exp Nat}
+        {er : Ecl'} {eE' : List Closed.Val} {xv : Closed.Val},
+        CC.Full.oneE? f
+          (CC.Full.mergeFvs (CC.Full.oneFvs f G) (CC.Full.oneFvs x G))
+          eE = some (ccContVal Gc f2 er eE') →
+        CPS.lookupClosure? s1 l1 = some f1 →
+        (∀ F1 F2 y1 y2,
+          CPS.ExpEquiv ((F1, F2) :: (y1, y2) :: Γc) (f1 F1 y1) (f2 F2 y2)) →
+        (∀ v n, (v, n) ∈ Γc → VarOkLoose (ccContMask Gc f2) eE' v n) →
+        (∀ v n, (v, n) ∈ Γc → n < Gc) →
+        Extends (ccContClosure Gc f2 er :: er.sE) s2' →
+        CC.Full.oneE? x
+          (CC.Full.mergeFvs (CC.Full.oneFvs f G) (CC.Full.oneFvs x G))
+          eE = some xv →
+        Cr s1 s2' x1 xv →
+        Closed.Eval s2' h
+          (Closed.Exp.Call (Closed.Val.VCont er.sE.length)
+            (Closed.Val.VPair (envTuple (ccContMask Gc f2) eE') xv))
+          r) :
+    Closed.Eval s2' h ((ccExp' (fuel + 1) G (.Call f x) s2 hWf).payloadE' eE) r := by
+  rcases varOkCr_cont_inv hF with ⟨Gc, Γc, f1, f2, er, eE', hLookupF, hFun, hEq, hEnv, hBound, hStore⟩
+  rcases varOkCr_lookup hX with ⟨xv, hLookupX, hCrX⟩
+  have hCall' :
+      Closed.Eval s2' h
+        (Closed.Exp.Call (Closed.Val.VCont er.sE.length)
+          (Closed.Val.VPair (envTuple (ccContMask Gc f2) eE') xv))
+        r :=
+    hCall hLookupF hFun hEq hEnv hBound hStore hLookupX hCrX
+  simpa [ccExp'] using
+    (ccExp'_call_payload_correct_of_merge
+      fuel
+      G
+      f
+      x
+      s2'
+      hWf
+      h
+      eE
+      r
+      (envTuple (ccContMask Gc f2) eE')
+      xv
+      er.sE.length
+      hWf.1
+      hWf.2
+      (by simpa [ccContVal] using hLookupF)
+      hLookupX
+      hCall')
+
+theorem ccExp'_call_sim
+    {s1 : CPS.Closures} {s2 s2' : Closed.Closures}
+    {h : Closed.Heap}
+    {Γ : List (CPS.Val × Nat)}
+    {fuel G f x l1 : Nat} {x1 : CPS.Val}
+    {eE : List Closed.Val} {r1 : CPS.Result}
+    (hEq : CPS.ExpEquiv Γ (.Call (.VCont l1) x1) (.Call f x))
+    (hVar :
+      ∀ v n, (v, n) ∈ Γ →
+        VarOkCr s1 s2'
+          (CC.Full.mergeFvs (CC.Full.oneFvs f G) (CC.Full.oneFvs x G))
+          eE
+          v
+          n)
+    (hWf : CC.Full.wfE G (.Call f x))
+    (hBody :
+      ∀ {Gc : Nat} {Γc : List (CPS.Val × Nat)}
+        {f1 : CPS.Closure} {f2 : Nat → Nat → CPS.Exp Nat}
+        {er : Ecl'} {eE' : List Closed.Val} {xv : Closed.Val},
+        CC.Full.oneE? f
+          (CC.Full.mergeFvs (CC.Full.oneFvs f G) (CC.Full.oneFvs x G))
+          eE = some (ccContVal Gc f2 er eE') →
+        CPS.lookupClosure? s1 l1 = some f1 →
+        (∀ F1 F2 y1 y2,
+          CPS.ExpEquiv ((F1, F2) :: (y1, y2) :: Γc) (f1 F1 y1) (f2 F2 y2)) →
+        (∀ v n, (v, n) ∈ Γc → VarOkLoose (ccContMask Gc f2) eE' v n) →
+        (∀ v n, (v, n) ∈ Γc → n < Gc) →
+        Extends (ccContClosure Gc f2 er :: er.sE) s2' →
+        CC.Full.oneE? x
+          (CC.Full.mergeFvs (CC.Full.oneFvs f G) (CC.Full.oneFvs x G))
+          eE = some xv →
+        Cr s1 s2' x1 xv →
+        ∃ r2,
+          Closed.Eval s2' h
+            (Closed.Exp.Call (Closed.Val.VCont er.sE.length)
+              (Closed.Val.VPair (envTuple (ccContMask Gc f2) eE') xv))
+            r2 ∧
+          CrR s1 s2' r1 r2) :
+    ∃ r2,
+      Closed.Eval s2' h ((ccExp' (fuel + 1) G (.Call f x) s2 hWf).payloadE' eE) r2 ∧
+      CrR s1 s2' r1 r2 := by
+  cases hEq with
+  | EqApp _ _ _ _ _ hInF hInX =>
+      have hF :
+          VarOkCr s1 s2'
+            (CC.Full.mergeFvs (CC.Full.oneFvs f G) (CC.Full.oneFvs x G))
+            eE
+            (.VCont l1)
+            f :=
+        hVar _ _ hInF
+      have hX :
+          VarOkCr s1 s2'
+            (CC.Full.mergeFvs (CC.Full.oneFvs f G) (CC.Full.oneFvs x G))
+            eE
+            x1
+            x :=
+        hVar _ _ hInX
+      rcases varOkCr_cont_inv hF with
+        ⟨Gc, Γc, f1, f2, er, eE', hLookupF, hLookupFun, hEqFun, hEnv, hBound, hStore⟩
+      rcases varOkCr_lookup hX with ⟨xv, hLookupX, hCrX⟩
+      rcases hBody hLookupF hLookupFun hEqFun hEnv hBound hStore hLookupX hCrX with
+        ⟨r2, hEvalCall, hCrR⟩
+      refine ⟨r2, ?_, hCrR⟩
+      simpa [ccExp'] using
+        (ccExp'_call_payload_correct_of_merge
+          fuel
+          G
+          f
+          x
+          s2'
+          hWf
+          h
+          eE
+          r2
+          (envTuple (ccContMask Gc f2) eE')
+          xv
+          er.sE.length
+          hWf.1
+          hWf.2
+          (by simpa [ccContVal] using hLookupF)
+          hLookupX
+          hEvalCall)
 
 theorem compLoose_of_comp :
     ∀ {v : CPS.Val} {w : Closed.Val},
