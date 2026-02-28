@@ -28,6 +28,13 @@ theorem ctxExtends_tail {Γ Δ : List (var1 × var2)} {x1 : var1} {x2 : var2} :
   intro hExt p hMem
   exact hExt p (List.mem_cons_of_mem _ hMem)
 
+theorem ctxExtends_trans {Γ Δ Ξ : List (var1 × var2)} :
+    CtxExtends Γ Δ →
+    CtxExtends Δ Ξ →
+    CtxExtends Γ Ξ := by
+  intro hLeft hRight p hMem
+  exact hRight p (hLeft p hMem)
+
 /--
 List-based analogue of the dependent `CCWf.v` environment relation:
 `EnvRel ue Γ e1 e2` means `e1`/`e2` enumerate exactly the variables selected by
@@ -291,6 +298,23 @@ theorem envRel_pushHead
             EnvRel.consTrue (Γ := (x1, x2) :: Γ) (by simp)
               (envRel_weaken (Γ := Γ) (Δ := (x1, x2) :: Γ) (ctxExtends_cons (ctxExtends_refl Γ)) hRel)
 
+theorem envRel_pushMember
+    {ue : Fvs} {Γ : List (var1 × var2)}
+    {x1 : var1} {x2 : var2} {e1 : List var1} {e2 : List var2} :
+    (x1, x2) ∈ Γ →
+    EnvRel (ue.drop 1) Γ e1 e2 →
+    EnvRel ue Γ (pushEnv x1 (headFlag ue) e1) (pushEnv x2 (headFlag ue) e2) := by
+  intro hMem hRel
+  cases ue with
+  | nil =>
+      simpa [headFlag, pushEnv] using hRel
+  | cons b ue =>
+      cases b with
+      | false =>
+          simpa [headFlag, pushEnv] using EnvRel.consFalse hRel
+      | true =>
+          simpa [headFlag, pushEnv] using EnvRel.consTrue hMem hRel
+
 theorem oneE?_envRel :
     ∀ {ue : Fvs} {Γ : List (var1 × var2)} {e1 : List var1} {e2 : List var2},
       EnvRel ue Γ e1 e2 →
@@ -376,6 +400,17 @@ theorem expKRel_tail_false
   intro hK Δ e1 e2 hExt hRel
   exact hK hExt (EnvRel.consFalse hRel)
 
+theorem bodyProgKRel_nil (Γ : List (var1 × var2)) :
+    ProgKRel ([] : Fvs) Γ
+      (fun k1 => Closed.Prog.EBody (k1 []))
+      (fun k2 => Closed.Prog.EBody (k2 [])) := by
+  intro Δ k1 k2 hExt hK
+  exact Closed.ProgEquiv.EqBody
+    (G := Δ)
+    (e1 := k1 [])
+    (e2 := k2 [])
+    (hK (ctxExtends_refl Δ) EnvRel.nil)
+
 theorem withOneE_wf
     {x : Nat} {ue : Fvs} {Γ : List (var1 × var2)}
     {e1 : List var1} {e2 : List var2}
@@ -396,6 +431,47 @@ theorem withOneE_wf
       (Closed.PrimopEquiv.EqUnit Γ)
       (fun x1 x2 => hK (ctxExtends_cons (ctxExtends_refl Γ)) (by simp))
   · exact hK (ctxExtends_refl Γ) hLookup
+
+theorem withTwoE_wf
+    {x1 x2 : Nat} {ue1 ue2 : Fvs} {Γ : List (var1 × var2)}
+    {e1 : List var1} {e2 : List var2}
+    {k1 : var1 → var1 → Closed.Exp var1}
+    {k2 : var2 → var2 → Closed.Exp var2} :
+    ue1.length = ue2.length →
+    EnvRel (mergeFvs ue1 ue2) Γ e1 e2 →
+    (∀ {Δ : List (var1 × var2)}
+      {v11 : var1} {v12 : var2} {v21 : var1} {v22 : var2},
+      CtxExtends Γ Δ →
+      (v11, v12) ∈ Δ →
+      (v21, v22) ∈ Δ →
+        Closed.ExpEquiv Δ (k1 v11 v21) (k2 v12 v22)) →
+      Closed.ExpEquiv Γ (withTwoE x1 ue1 x2 ue2 e1 k1) (withTwoE x1 ue1 x2 ue2 e2 k2) := by
+  intro hLen hRel hK
+  have hRel1 :
+      EnvRel ue1 Γ (unmerge1 ue1 ue2 e1) (unmerge1 ue1 ue2 e2) :=
+    envRel_unmerge1 hLen hRel
+  have hRel2 :
+      EnvRel ue2 Γ (unmerge2 ue1 ue2 e1) (unmerge2 ue1 ue2 e2) :=
+    envRel_unmerge2 hLen hRel
+  refine withOneE_wf
+    (x := x1)
+    (ue := ue1)
+    (Γ := Γ)
+    (e1 := unmerge1 ue1 ue2 e1)
+    (e2 := unmerge1 ue1 ue2 e2)
+    hRel1
+    ?_
+  intro Δ v11 v12 hExt hMem1
+  refine withOneE_wf
+    (x := x2)
+    (ue := ue2)
+    (Γ := Δ)
+    (e1 := unmerge2 ue1 ue2 e1)
+    (e2 := unmerge2 ue1 ue2 e2)
+    (envRel_weaken hExt hRel2)
+    ?_
+  intro Δ' v21 v22 hExt' hMem2
+  exact hK (ctxExtends_trans hExt hExt') (hExt' _ hMem1) hMem2
 
 theorem makeEnv_wf :
     ∀ {ue : Fvs} {Γ : List (var1 × var2)} {e1 : List var1} {e2 : List var2}
