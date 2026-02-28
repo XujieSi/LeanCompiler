@@ -4,6 +4,7 @@ import LeanCompiler.Untyped.PHOASify
 import LeanCompiler.Untyped.CPSify
 import LeanCompiler.Untyped.CPSifyCorrect
 import LeanCompiler.Untyped.CC
+import LeanCompiler.Untyped.CCWf
 import LeanCompiler.Untyped.CCCorrect
 import LeanCompiler.Untyped.CSE
 import LeanCompiler.Untyped.Flatten
@@ -947,11 +948,22 @@ theorem ccFull_wf_of_core_wf
   intro e
   exact CC.Full.WfE (E := CpsExp e) (CpsExp_wf (E := e) (core_wf e))
 
+theorem ccClosed_wf_of_cps_wf
+    (cps_wf : ∀ (e : Core.ExpClosed), CPS.ExpWf (CpsExp e)) :
+    ∀ (e : Core.ExpClosed),
+      Closed.ProgWf (CC.Full.CcProgFull (CpsExp e) ((ccFull_wf_of_cps_wf cps_wf) e)) := by
+  intro e
+  exact CC.Full.CcProgFull_wf (E := CpsExp e) ((ccFull_wf_of_cps_wf cps_wf) e)
+
+theorem ccClosed_wf_of_core_wf
+    (core_wf : ∀ (e : Core.ExpClosed), Core.ExpWf e) :
+    ∀ (e : Core.ExpClosed),
+      Closed.ProgWf (CC.Full.CcProgFull (CpsExp e) ((ccFull_wf_of_core_wf core_wf) e)) := by
+  intro e
+  exact CC.Full.CcProgFull_wf (E := CpsExp e) ((ccFull_wf_of_core_wf core_wf) e)
+
 theorem CompileFull_correct_of_ported_nil_placeholders_of_cps_wf
     (cps_wf : ∀ (e : Core.ExpClosed), CPS.ExpWf (CpsExp e))
-    (ccFull_wf :
-      ∀ (e : Core.ExpClosed),
-        Closed.ProgWf (CC.Full.CcProgFull (CpsExp e) ((ccFull_wf_of_cps_wf cps_wf) e)))
     (regAlloc_correct :
       ∀ (e : Core.ExpClosed) (r : Core.Result),
         Flat.evalPr (compileFlatFull e ((ccFull_wf_of_cps_wf cps_wf) e)) (coreToFlatResult r) →
@@ -968,16 +980,13 @@ theorem CompileFull_correct_of_ported_nil_placeholders_of_cps_wf
   intro hEval
   exact CompileFull_correct_of_ported_nil_placeholders
     (ccFull_wf_of_cps_wf cps_wf)
-    ccFull_wf
+    (ccClosed_wf_of_cps_wf cps_wf)
     regAlloc_correct
     codegen_correct
     nRegs e s h1 r1 hEval
 
 theorem CompileFull_correct_of_ported_nil_placeholders_of_core_wf
     (core_wf : ∀ (e : Core.ExpClosed), Core.ExpWf e)
-    (ccFull_wf :
-      ∀ (e : Core.ExpClosed),
-        Closed.ProgWf (CC.Full.CcProgFull (CpsExp e) ((ccFull_wf_of_core_wf core_wf) e)))
     (regAlloc_correct :
       ∀ (e : Core.ExpClosed) (r : Core.Result),
         Flat.evalPr (compileFlatFull e ((ccFull_wf_of_core_wf core_wf) e)) (coreToFlatResult r) →
@@ -994,7 +1003,6 @@ theorem CompileFull_correct_of_ported_nil_placeholders_of_core_wf
   intro hEval
   exact CompileFull_correct_of_ported_nil_placeholders_of_cps_wf
     (fun e => CpsExp_wf (E := e) (core_wf e))
-    ccFull_wf
     regAlloc_correct
     codegen_correct
     nRegs e s h1 r1 hEval
@@ -1943,9 +1951,6 @@ theorem CompileSource_correct_of_ported_nil_placeholders
 
 theorem CompileSourceFull_correct_of_ported_nil_placeholders_of_core_wf
     (core_wf : ∀ (e : Core.ExpClosed), Core.ExpWf e)
-    (ccFull_wf :
-      ∀ (e : Core.ExpClosed),
-        Closed.ProgWf (CC.Full.CcProgFull (CpsExp e) ((ccFull_wf_of_core_wf core_wf) e)))
     (regAlloc_correct :
       ∀ (e : Core.ExpClosed) (r : Core.Result),
         Flat.evalPr (compileFlatFull e ((ccFull_wf_of_core_wf core_wf) e)) (coreToFlatResult r) →
@@ -1967,7 +1972,6 @@ theorem CompileSourceFull_correct_of_ported_nil_placeholders_of_core_wf
   rcases
       (CompileFull_correct_of_ported_nil_placeholders_of_core_wf
         (core_wf := core_wf)
-        (ccFull_wf := ccFull_wf)
         (regAlloc_correct := regAlloc_correct)
         (codegen_correct := codegen_correct)
         (nRegs := nRegs)
@@ -1981,9 +1985,6 @@ theorem CompileSourceFull_correct_of_ported_nil_placeholders_of_core_wf
 
 theorem CompileSourceFull_correct_loose_of_ported_nil_placeholders_of_core_wf
     (core_wf : ∀ (e : Core.ExpClosed), Core.ExpWf e)
-    (ccFull_wf :
-      ∀ (e : Core.ExpClosed),
-        Closed.ProgWf (CC.Full.CcProgFull (CpsExp e) ((ccFull_wf_of_core_wf core_wf) e)))
     (regAlloc_correct_any :
       ∀ (e : Core.ExpClosed) (r : Flat.Result),
         Flat.evalPr (compileFlatFull e ((ccFull_wf_of_core_wf core_wf) e)) r →
@@ -2009,7 +2010,7 @@ theorem CompileSourceFull_correct_loose_of_ported_nil_placeholders_of_core_wf
         (cpsCc_full_loose := cpsCc_full_loose_of_CpsExp_correct_of_core_wf
           (core_wf := core_wf)
           (hWf := ccFull_wf_of_core_wf core_wf))
-        (ccFull_wf := ccFull_wf)
+        (ccFull_wf := ccClosed_wf_of_core_wf core_wf)
         (regAlloc_correct_any := regAlloc_correct_any)
         (codegen_correct_rel := codegen_correct_rel)
         (nRegs := nRegs)
@@ -2023,9 +2024,6 @@ theorem CompileSourceFull_correct_loose_of_ported_nil_placeholders_of_core_wf
 
 theorem CompileSourceAligned_correct_of_ported_nil_placeholders_of_core_wf
     (core_wf : ∀ (e : Core.ExpClosed), Core.ExpWf e)
-    (ccFull_wf :
-      ∀ (e : Core.ExpClosed),
-        Closed.ProgWf (CC.Full.CcProgFull (CpsExp e) ((ccFull_wf_of_core_wf core_wf) e)))
     (regAlloc_correct :
       ∀ (e : Core.ExpClosed) (r : Core.Result),
         Flat.evalPr (compileFlatFull e ((ccFull_wf_of_core_wf core_wf) e)) (coreToFlatResult r) →
@@ -2045,7 +2043,6 @@ theorem CompileSourceAligned_correct_of_ported_nil_placeholders_of_core_wf
   rcases
       (CompileSourceFull_correct_of_ported_nil_placeholders_of_core_wf
         (core_wf := core_wf)
-        (ccFull_wf := ccFull_wf)
         (regAlloc_correct := regAlloc_correct)
         (codegen_correct := codegen_correct)
         (nRegs := nRegs)
@@ -2059,9 +2056,6 @@ theorem CompileSourceAligned_correct_of_ported_nil_placeholders_of_core_wf
 
 theorem CompileSourceAligned_correct_loose_of_ported_nil_placeholders_of_core_wf
     (core_wf : ∀ (e : Core.ExpClosed), Core.ExpWf e)
-    (ccFull_wf :
-      ∀ (e : Core.ExpClosed),
-        Closed.ProgWf (CC.Full.CcProgFull (CpsExp e) ((ccFull_wf_of_core_wf core_wf) e)))
     (regAlloc_correct_any :
       ∀ (e : Core.ExpClosed) (r : Flat.Result),
         Flat.evalPr (compileFlatFull e ((ccFull_wf_of_core_wf core_wf) e)) r →
@@ -2082,7 +2076,6 @@ theorem CompileSourceAligned_correct_loose_of_ported_nil_placeholders_of_core_wf
   rcases
       (CompileSourceFull_correct_loose_of_ported_nil_placeholders_of_core_wf
         (core_wf := core_wf)
-        (ccFull_wf := ccFull_wf)
         (regAlloc_correct_any := regAlloc_correct_any)
         (codegen_correct_rel := codegen_correct_rel)
         (nRegs := nRegs)
@@ -2307,10 +2300,6 @@ theorem CompileSource_correct_of_core_parametricity_of_ported_nil_placeholders
 
 theorem CompileFull_correct_of_core_parametricity_of_ported_nil_placeholders
     [Core.ExpParametricity]
-    (ccFull_wf :
-      ∀ (e : Core.ExpClosed),
-        Closed.ProgWf
-          (CC.Full.CcProgFull (CpsExp e) ((ccFull_wf_of_core_wf coreWf_of_parametricity) e)))
     (regAlloc_correct :
       ∀ (e : Core.ExpClosed) (r : Core.Result),
         Flat.evalPr (compileFlatFull e ((ccFull_wf_of_core_wf coreWf_of_parametricity) e)) (coreToFlatResult r) →
@@ -2329,17 +2318,12 @@ theorem CompileFull_correct_of_core_parametricity_of_ported_nil_placeholders
   intro hEval
   exact CompileFull_correct_of_ported_nil_placeholders_of_core_wf
     coreWf_of_parametricity
-    ccFull_wf
     regAlloc_correct
     codegen_correct
     nRegs e s h1 r1 hEval
 
 theorem CompileSourceFull_correct_of_core_parametricity_of_ported_nil_placeholders
     [Core.ExpParametricity]
-    (ccFull_wf :
-      ∀ (e : Core.ExpClosed),
-        Closed.ProgWf
-          (CC.Full.CcProgFull (CpsExp e) ((ccFull_wf_of_core_wf coreWf_of_parametricity) e)))
     (regAlloc_correct :
       ∀ (e : Core.ExpClosed) (r : Core.Result),
         Flat.evalPr (compileFlatFull e ((ccFull_wf_of_core_wf coreWf_of_parametricity) e)) (coreToFlatResult r) →
@@ -2361,17 +2345,12 @@ theorem CompileSourceFull_correct_of_core_parametricity_of_ported_nil_placeholde
   intro hEval hSource
   exact CompileSourceFull_correct_of_ported_nil_placeholders_of_core_wf
     coreWf_of_parametricity
-    ccFull_wf
     regAlloc_correct
     codegen_correct
     nRegs e hOut r1 hEval hSource
 
 theorem CompileSourceAligned_correct_of_core_parametricity_of_ported_nil_placeholders
     [Core.ExpParametricity]
-    (ccFull_wf :
-      ∀ (e : Core.ExpClosed),
-        Closed.ProgWf
-          (CC.Full.CcProgFull (CpsExp e) ((ccFull_wf_of_core_wf coreWf_of_parametricity) e)))
     (regAlloc_correct :
       ∀ (e : Core.ExpClosed) (r : Core.Result),
         Flat.evalPr (compileFlatFull e ((ccFull_wf_of_core_wf coreWf_of_parametricity) e)) (coreToFlatResult r) →
@@ -2390,7 +2369,6 @@ theorem CompileSourceAligned_correct_of_core_parametricity_of_ported_nil_placeho
   intro hEval hSource
   exact CompileSourceAligned_correct_of_ported_nil_placeholders_of_core_wf
     coreWf_of_parametricity
-    ccFull_wf
     regAlloc_correct
     codegen_correct
     nRegs e hOut r1 hEval hSource
@@ -2647,10 +2625,6 @@ theorem CompileSource_correct_of_all_ported_placeholders
 
 theorem CompileSourceAligned_correct_of_all_ported_placeholders
     [Core.ExpParametricity]
-    (ccFull_wf :
-      ∀ (e : Core.ExpClosed),
-        Closed.ProgWf
-          (CC.Full.CcProgFull (CpsExp e) ((ccFull_wf_of_core_wf coreWf_of_parametricity) e)))
     (regAlloc_correct :
       ∀ (e : Core.ExpClosed) (r : Core.Result),
         Flat.evalPr (compileFlatFull e ((ccFull_wf_of_core_wf coreWf_of_parametricity) e)) (coreToFlatResult r) →
@@ -2663,7 +2637,6 @@ theorem CompileSourceAligned_correct_of_all_ported_placeholders
           Asm.evalPr (CompileSourceAligned nRegs e) = (h2, r2) ∧ CompRS h2 r1 r2 := by
   intro hEval hSource
   exact CompileSourceAligned_correct_of_core_parametricity_of_ported_nil_placeholders
-    ccFull_wf
     regAlloc_correct
     codegen_correct_of_ported_placeholder
     nRegs e hOut r1 hEval hSource
@@ -2772,10 +2745,6 @@ theorem CompileSource_correct_loose_of_all_ported_placeholders
 
 theorem CompileSourceAligned_correct_loose_of_all_ported_placeholders
     [Core.ExpParametricity]
-    (ccFull_wf :
-      ∀ (e : Core.ExpClosed),
-        Closed.ProgWf
-          (CC.Full.CcProgFull (CpsExp e) ((ccFull_wf_of_core_wf coreWf_of_parametricity) e)))
     (regAlloc_correct_any :
       ∀ (e : Core.ExpClosed) (r : Flat.Result),
         Flat.evalPr (compileFlatFull e ((ccFull_wf_of_core_wf coreWf_of_parametricity) e)) r →
@@ -2788,7 +2757,6 @@ theorem CompileSourceAligned_correct_loose_of_all_ported_placeholders
   intro hEval hSource
   exact CompileSourceAligned_correct_loose_of_ported_nil_placeholders_of_core_wf
     coreWf_of_parametricity
-    ccFull_wf
     regAlloc_correct_any
     codegen_correct_rel_of_ported_placeholder
     nRegs e hOut r1 hEval hSource
