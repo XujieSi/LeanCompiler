@@ -2613,6 +2613,177 @@ theorem compRLoose_toClosedResult :
   | Ex v =>
       exact CompRLoose.CompEx v (toClosedVal v) (compLoose_toClosedVal v)
 
+/--
+List-based heap compatibility for the closure-conversion simulation layer.
+This is the heap analogue of `CompLoose`.
+-/
+inductive HeapCompLoose : CPS.Heap → Closed.Heap → Prop where
+  | nil :
+      HeapCompLoose [] []
+  | cons : ∀ v w h1 h2,
+      CompLoose v w →
+      HeapCompLoose h1 h2 →
+      HeapCompLoose (v :: h1) (w :: h2)
+
+theorem heapCompLoose_length :
+    ∀ {h1 : CPS.Heap} {h2 : Closed.Heap},
+      HeapCompLoose h1 h2 →
+      h1.length = h2.length := by
+  intro h1 h2 hRel
+  induction hRel with
+  | nil =>
+      rfl
+  | cons _ _ _ _ _ _ ih =>
+      simp [ih]
+
+theorem heapCompLoose_lookup :
+    ∀ {h1 : CPS.Heap} {h2 : Closed.Heap} {n : Nat} {v : CPS.Val},
+      HeapCompLoose h1 h2 →
+      CPS.lookup? h1 n = some v →
+      ∃ w, Closed.lookup? h2 n = some w ∧ CompLoose v w := by
+  intro h1 h2 n v hRel
+  induction hRel generalizing n with
+  | nil =>
+      intro hLookup
+      simp [CPS.lookup?] at hLookup
+  | cons vHead wHead h1 h2 hCompHead hRel ih =>
+      intro hLookup
+      cases n with
+      | zero =>
+          simp [CPS.lookup?, Closed.lookup?] at hLookup ⊢
+          cases hLookup
+          exact hCompHead
+      | succ n =>
+          simp [CPS.lookup?] at hLookup
+          rcases ih hLookup with ⟨w, hLookupClosed, hComp⟩
+          exact ⟨w, by simpa [Closed.lookup?] using hLookupClosed, hComp⟩
+
+theorem heapCompLoose_updateAt :
+    ∀ {h1 : CPS.Heap} {h2 : Closed.Heap} {n : Nat} {v : CPS.Val} {w : Closed.Val},
+      HeapCompLoose h1 h2 →
+      CompLoose v w →
+      HeapCompLoose (CPS.updateAt h1 n v) (Closed.updateAt h2 n w) := by
+  intro h1 h2 n v w hRel hComp
+  induction hRel generalizing n with
+  | nil =>
+      cases n <;> simp [CPS.updateAt, Closed.updateAt, HeapCompLoose.nil]
+  | cons vHead wHead h1 h2 hCompHead hRel ih =>
+      cases n with
+      | zero =>
+          simpa [CPS.updateAt, Closed.updateAt] using
+            (HeapCompLoose.cons v w h1 h2 hComp hRel)
+      | succ n =>
+          simpa [CPS.updateAt, Closed.updateAt] using
+            (HeapCompLoose.cons vHead wHead (CPS.updateAt h1 n v) (Closed.updateAt h2 n w)
+              hCompHead ih)
+
+theorem heapCompLoose_toClosedHeap :
+    ∀ h : CPS.Heap, HeapCompLoose h (toClosedHeap h) := by
+  intro h
+  induction h with
+  | nil =>
+      exact HeapCompLoose.nil
+  | cons v h ih =>
+      simpa [toClosedHeap] using
+        (HeapCompLoose.cons v (toClosedVal v) h (toClosedHeap h) (compLoose_toClosedVal v) ih)
+
+/--
+Masked environment lookup relation, parameterized by a CPS→Closed value relation.
+This is the list-based replacement for Coq's dependent `varOk`.
+-/
+def VarRel
+    (R : CPS.Val → Closed.Val → Prop)
+    (ue : CC.Full.Fvs) (eE : List Closed.Val)
+    (v : CPS.Val) (n : Nat) : Prop :=
+  match CC.Full.oneE? n ue eE with
+  | some w => R v w
+  | none => False
+
+abbrev VarOkLoose (ue : CC.Full.Fvs) (eE : List Closed.Val) (v : CPS.Val) (n : Nat) : Prop :=
+  VarRel CompLoose ue eE v n
+
+theorem varRel_of_some
+    {R : CPS.Val → Closed.Val → Prop}
+    {ue : CC.Full.Fvs} {eE : List Closed.Val}
+    {v : CPS.Val} {n : Nat} {w : Closed.Val} :
+    CC.Full.oneE? n ue eE = some w →
+    R v w →
+    VarRel R ue eE v n := by
+  intro hLookup hRel
+  simpa [VarRel, hLookup] using hRel
+
+theorem varRel_closure
+    {R : CPS.Val → Closed.Val → Prop}
+    {ue : CC.Full.Fvs} {eE : List Closed.Val}
+    {v : CPS.Val} {n : Nat} {w : Closed.Val} :
+    VarRel R ue eE v n →
+    CC.Full.oneE? n ue eE = some w →
+    R v w := by
+  intro hRel hLookup
+  simpa [VarRel, hLookup] using hRel
+
+theorem varRel_contra_of_none
+    {R : CPS.Val → Closed.Val → Prop}
+    {ue : CC.Full.Fvs} {eE : List Closed.Val}
+    {v : CPS.Val} {n : Nat} :
+    VarRel R ue eE v n →
+    CC.Full.oneE? n ue eE = none →
+    False := by
+  intro hRel hLookup
+  simpa [VarRel, hLookup] using hRel
+
+theorem varRel_mono
+    {R S : CPS.Val → Closed.Val → Prop}
+    {ue : CC.Full.Fvs} {eE : List Closed.Val}
+    {v : CPS.Val} {n : Nat}
+    (hRS : ∀ v w, R v w → S v w) :
+    VarRel R ue eE v n →
+    VarRel S ue eE v n := by
+  intro hRel
+  cases hLookup : CC.Full.oneE? n ue eE with
+  | none =>
+      exact False.elim (varRel_contra_of_none hRel hLookup)
+  | some w =>
+      exact varRel_of_some hLookup (hRS _ _ (varRel_closure hRel hLookup))
+
+theorem varRel_oneFvs_unmerge1_of_merge
+    {R : CPS.Val → Closed.Val → Prop}
+    {v : CPS.Val} {x G : Nat} {ue2 : CC.Full.Fvs} {eE : List Closed.Val} :
+    x < G →
+    ue2.length = G →
+    VarRel R (CC.Full.mergeFvs (CC.Full.oneFvs x G) ue2) eE v x →
+    VarRel R (CC.Full.oneFvs x G)
+      (CC.Full.unmerge1 (CC.Full.oneFvs x G) ue2 eE) v x := by
+  intro hLt hLen hRel
+  cases hLookup : CC.Full.oneE? x (CC.Full.mergeFvs (CC.Full.oneFvs x G) ue2) eE with
+  | none =>
+      exact False.elim (varRel_contra_of_none hRel hLookup)
+  | some w =>
+      have hLookup' :
+          CC.Full.oneE? x (CC.Full.oneFvs x G)
+            (CC.Full.unmerge1 (CC.Full.oneFvs x G) ue2 eE) = some w :=
+        oneE?_oneFvs_unmerge1_of_merge (ue2 := ue2) (eE := eE) hLt hLen hLookup
+      exact varRel_of_some hLookup' (varRel_closure hRel hLookup)
+
+theorem varRel_oneFvs_unmerge2_of_merge
+    {R : CPS.Val → Closed.Val → Prop}
+    {v : CPS.Val} {x G : Nat} {ue1 : CC.Full.Fvs} {eE : List Closed.Val} :
+    x < G →
+    ue1.length = G →
+    VarRel R (CC.Full.mergeFvs ue1 (CC.Full.oneFvs x G)) eE v x →
+    VarRel R (CC.Full.oneFvs x G)
+      (CC.Full.unmerge2 ue1 (CC.Full.oneFvs x G) eE) v x := by
+  intro hLt hLen hRel
+  cases hLookup : CC.Full.oneE? x (CC.Full.mergeFvs ue1 (CC.Full.oneFvs x G)) eE with
+  | none =>
+      exact False.elim (varRel_contra_of_none hRel hLookup)
+  | some w =>
+      have hLookup' :
+          CC.Full.oneE? x (CC.Full.oneFvs x G)
+            (CC.Full.unmerge2 ue1 (CC.Full.oneFvs x G) eE) = some w :=
+        oneE?_oneFvs_unmerge2_of_merge (ue1 := ue1) (eE := eE) hLt hLen hLookup
+      exact varRel_of_some hLookup' (varRel_closure hRel hLookup)
+
 theorem compLoose_of_comp :
     ∀ {v : CPS.Val} {w : Closed.Val},
       Comp v w →
