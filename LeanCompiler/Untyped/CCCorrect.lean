@@ -2834,45 +2834,62 @@ def ccContVal
     (envTuple (ccContMask G f) eE)
     (Closed.Val.VCont er.sE.length)
 
-/--
+/-
 Closure-sensitive CPS→Closed value relation (Coq `cr`-aligned) used inside the
 eventual `ccExp'_correct` proof. Unlike `CompLoose`, continuation values are
 tracked as concrete closure pairs produced by `ccExp'`.
+`CrEnv` is the positivity-safe recursive environment relation needed for
+captured continuation environments.
 -/
-inductive Cr (s1 : CPS.Closures) (s2 : Closed.Closures) : CPS.Val → Closed.Val → Prop where
-  | cont :
-      ∀ {l1 G : Nat}
-        {Γ : List (CPS.Val × Nat)}
-        {f1 : CPS.Closure} {f2 : Nat → Nat → CPS.Exp Nat} {er : Ecl'}
-        {eE : List Closed.Val},
-        CPS.lookupClosure? s1 l1 = some f1 →
-        (∀ F1 F2 x1 x2,
-          CPS.ExpEquiv ((F1, F2) :: (x1, x2) :: Γ) (f1 F1 x1) (f2 F2 x2)) →
-        (∀ v n, (v, n) ∈ Γ → VarOkLoose (ccContMask G f2) eE v n) →
-        (∀ v n, (v, n) ∈ Γ → n < G) →
-        Extends (ccContClosure G f2 er :: er.sE) s2 →
-        Cr s1 s2 (.VCont l1) (ccContVal G f2 er eE)
-  | unit :
-      Cr s1 s2 .VUnit .VUnit
-  | pair :
-      ∀ v1 v2 w1 w2,
-      Cr s1 s2 v1 w1 →
-      Cr s1 s2 v2 w2 →
-      Cr s1 s2 (.VPair v1 v2) (.VPair w1 w2)
-  | inl :
-      ∀ v w,
-      Cr s1 s2 v w →
-      Cr s1 s2 (.VInl v) (.VInl w)
-  | inr :
-      ∀ v w,
-      Cr s1 s2 v w →
-      Cr s1 s2 (.VInr v) (.VInr w)
-  | ref :
-      ∀ l,
-      Cr s1 s2 (.VRef l) (.VRef l)
-  | base :
-      ∀ b,
-      Cr s1 s2 (.VBase b) (.VBase b)
+mutual
+  inductive Cr (s1 : CPS.Closures) : Closed.Closures → CPS.Val → Closed.Val → Prop where
+    | cont :
+        ∀ {l1 G : Nat}
+          {Γ : List (CPS.Val × Nat)}
+          {f1 : CPS.Closure} {f2 : Nat → Nat → CPS.Exp Nat} {er : Ecl'}
+          {eE : List Closed.Val},
+          CPS.lookupClosure? s1 l1 = some f1 →
+          (∀ F1 F2 x1 x2,
+            CPS.ExpEquiv ((F1, F2) :: (x1, x2) :: Γ) (f1 F1 x1) (f2 F2 x2)) →
+          CrEnv s1 (ccContClosure G f2 er :: er.sE) (ccContMask G f2) eE Γ →
+          (∀ v n, (v, n) ∈ Γ → n < G) →
+          Extends (ccContClosure G f2 er :: er.sE) s2 →
+          Cr s1 s2 (.VCont l1) (ccContVal G f2 er eE)
+    | unit :
+        Cr s1 s2 .VUnit .VUnit
+    | pair :
+        ∀ v1 v2 w1 w2,
+        Cr s1 s2 v1 w1 →
+        Cr s1 s2 v2 w2 →
+        Cr s1 s2 (.VPair v1 v2) (.VPair w1 w2)
+    | inl :
+        ∀ v w,
+        Cr s1 s2 v w →
+        Cr s1 s2 (.VInl v) (.VInl w)
+    | inr :
+        ∀ v w,
+        Cr s1 s2 v w →
+        Cr s1 s2 (.VInr v) (.VInr w)
+    | ref :
+        ∀ l,
+        Cr s1 s2 (.VRef l) (.VRef l)
+    | base :
+        ∀ b,
+        Cr s1 s2 (.VBase b) (.VBase b)
+
+  inductive CrEnv
+      (s1 : CPS.Closures) :
+      Closed.Closures →
+      CC.Full.Fvs → List Closed.Val → List (CPS.Val × Nat) → Prop where
+    | nil :
+        CrEnv s1 s2 ue eE []
+    | cons :
+        ∀ {v : CPS.Val} {n : Nat} {w : Closed.Val} {Γ : List (CPS.Val × Nat)},
+        CC.Full.oneE? n ue eE = some w →
+        Cr s1 s2 v w →
+        CrEnv s1 s2 ue eE Γ →
+        CrEnv s1 s2 ue eE ((v, n) :: Γ)
+end
 
 inductive CrR (s1 : CPS.Closures) (s2 : Closed.Closures) : CPS.Result → Closed.Result → Prop where
   | ans :
@@ -2889,26 +2906,40 @@ abbrev VarOkCr
     (ue : CC.Full.Fvs) (eE : List Closed.Val) (v : CPS.Val) (n : Nat) : Prop :=
   VarRel (Cr s1 s2) ue eE v n
 
+theorem crEnv_mem
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {ue : CC.Full.Fvs} {eE : List Closed.Val}
+    {Γ : List (CPS.Val × Nat)} {v : CPS.Val} {n : Nat} :
+    (hEnv : CrEnv s1 s2 ue eE Γ) →
+    (hIn : (v, n) ∈ Γ) →
+    VarOkCr s1 s2 ue eE v n
+  | .nil, hIn => by
+      cases hIn
+  | @CrEnv.cons _ _ _ _ v' n' w' Γ' hLookup hCr hTail, hIn => by
+      simp at hIn
+      rcases hIn with hEq | hIn
+      · rcases hEq with ⟨rfl, rfl⟩
+        exact varRel_of_some (R := Cr s1 s2) hLookup hCr
+      · exact crEnv_mem hTail hIn
+
 theorem compLoose_of_cr
     {s1 : CPS.Closures} {s2 : Closed.Closures}
     {v : CPS.Val} {w : Closed.Val} :
-    Cr s1 s2 v w →
-    CompLoose v w := by
-  intro hCr
-  induction hCr with
-  | cont =>
+    (hCr : Cr s1 s2 v w) →
+    CompLoose v w
+  | .cont .. => by
       exact CompLoose.CompCont _ _
-  | unit =>
+  | .unit => by
       exact CompLoose.CompUnit
-  | pair _ _ _ _ _ _ ih1 ih2 =>
-      exact CompLoose.CompPair _ _ _ _ ih1 ih2
-  | inl _ _ _ ih =>
-      exact CompLoose.CompInl _ _ ih
-  | inr _ _ _ ih =>
-      exact CompLoose.CompInr _ _ ih
-  | ref l =>
+  | .pair _ _ _ _ h1 h2 => by
+      exact CompLoose.CompPair _ _ _ _ (compLoose_of_cr h1) (compLoose_of_cr h2)
+  | .inl _ _ h => by
+      exact CompLoose.CompInl _ _ (compLoose_of_cr h)
+  | .inr _ _ h => by
+      exact CompLoose.CompInr _ _ (compLoose_of_cr h)
+  | .ref l => by
       exact CompLoose.CompRef l _
-  | base b =>
+  | .base b => by
       exact CompLoose.CompBase b
 
 theorem compRLoose_of_crR
@@ -2923,28 +2954,43 @@ theorem compRLoose_of_crR
   | ex _ _ h =>
       exact CompRLoose.CompEx _ _ (compLoose_of_cr h)
 
-theorem cr_extends
-    {s1 : CPS.Closures} {s2 s2' : Closed.Closures}
-    {v : CPS.Val} {w : Closed.Val} :
-    Cr s1 s2 v w →
-    Extends s2 s2' →
-    Cr s1 s2' v w := by
-  intro hCr hExt
-  induction hCr generalizing s2' with
-  | cont hLookup hEq hEnv hBound hStore =>
-      exact .cont hLookup hEq hEnv hBound (extends_trans hStore hExt)
-  | unit =>
-      exact .unit
-  | pair _ _ _ _ h1 h2 ih1 ih2 =>
-      exact Cr.pair _ _ _ _ (ih1 hExt) (ih2 hExt)
-  | inl _ _ h ih =>
-      exact Cr.inl _ _ (ih hExt)
-  | inr _ _ h ih =>
-      exact Cr.inr _ _ (ih hExt)
-  | ref l =>
-      exact .ref l
-  | base b =>
-      exact .base b
+mutual
+  theorem cr_extends
+      {s1 : CPS.Closures} {s2 s2' : Closed.Closures}
+      {v : CPS.Val} {w : Closed.Val} :
+      (hCr : Cr s1 s2 v w) →
+      Extends s2 s2' →
+      Cr s1 s2' v w := by
+    intro hCr hExt
+    match hCr with
+    | .cont hLookup hEq hEnv hBound hStore =>
+        exact .cont hLookup hEq hEnv hBound (extends_trans hStore hExt)
+    | .unit =>
+        exact .unit
+    | .pair _ _ _ _ h1 h2 =>
+        exact Cr.pair _ _ _ _ (cr_extends h1 hExt) (cr_extends h2 hExt)
+    | .inl _ _ h =>
+        exact Cr.inl _ _ (cr_extends h hExt)
+    | .inr _ _ h =>
+        exact Cr.inr _ _ (cr_extends h hExt)
+    | .ref l =>
+        exact .ref l
+    | .base b =>
+        exact .base b
+
+  theorem crEnv_extends
+      {s1 : CPS.Closures} {s2 s2' : Closed.Closures}
+      {ue : CC.Full.Fvs} {eE : List Closed.Val} {Γ : List (CPS.Val × Nat)} :
+      (hEnv : CrEnv s1 s2 ue eE Γ) →
+      Extends s2 s2' →
+      CrEnv s1 s2' ue eE Γ := by
+    intro hEnv hExt
+    match hEnv with
+    | .nil =>
+        exact .nil
+    | .cons hLookup hCr hTail =>
+        exact .cons hLookup (cr_extends hCr hExt) (crEnv_extends hTail hExt)
+end
 
 theorem crr_extends
     {s1 : CPS.Closures} {s2 s2' : Closed.Closures}
@@ -2959,29 +3005,48 @@ theorem crr_extends
   | ex _ _ h =>
       exact CrR.ex _ _ (cr_extends h hExt)
 
-theorem cr_extend
-    {s1 s1' : CPS.Closures} {s2 s2' : Closed.Closures}
-    {v : CPS.Val} {w : Closed.Val} :
-    Cr s1 s2 v w →
-    CpsExtends s1 s1' →
-    Extends s2 s2' →
-    Cr s1' s2' v w := by
-  intro hCr hExt1 hExt2
-  induction hCr generalizing s1' s2' with
-  | cont hLookup hEq hEnv hBound hStore =>
-      exact .cont (hExt1 _ _ hLookup) hEq hEnv hBound (extends_trans hStore hExt2)
-  | unit =>
-      exact .unit
-  | pair _ _ _ _ h1 h2 ih1 ih2 =>
-      exact Cr.pair _ _ _ _ (ih1 hExt1 hExt2) (ih2 hExt1 hExt2)
-  | inl _ _ h ih =>
-      exact Cr.inl _ _ (ih hExt1 hExt2)
-  | inr _ _ h ih =>
-      exact Cr.inr _ _ (ih hExt1 hExt2)
-  | ref l =>
-      exact .ref l
-  | base b =>
-      exact .base b
+mutual
+  theorem cr_extend
+      {s1 s1' : CPS.Closures} {s2 s2' : Closed.Closures}
+      {v : CPS.Val} {w : Closed.Val} :
+      (hCr : Cr s1 s2 v w) →
+      CpsExtends s1 s1' →
+      Extends s2 s2' →
+      Cr s1' s2' v w := by
+    intro hCr hExt1 hExt2
+    match hCr with
+    | .cont hLookup hEq hEnv hBound hStore =>
+        exact .cont (hExt1 _ _ hLookup) hEq
+          (crEnv_extend hEnv hExt1 (extends_refl _))
+          hBound
+          (extends_trans hStore hExt2)
+    | .unit =>
+        exact .unit
+    | .pair _ _ _ _ h1 h2 =>
+        exact Cr.pair _ _ _ _ (cr_extend h1 hExt1 hExt2) (cr_extend h2 hExt1 hExt2)
+    | .inl _ _ h =>
+        exact Cr.inl _ _ (cr_extend h hExt1 hExt2)
+    | .inr _ _ h =>
+        exact Cr.inr _ _ (cr_extend h hExt1 hExt2)
+    | .ref l =>
+        exact .ref l
+    | .base b =>
+        exact .base b
+
+  theorem crEnv_extend
+      {s1 s1' : CPS.Closures} {s2 s2' : Closed.Closures}
+      {ue : CC.Full.Fvs} {eE : List Closed.Val} {Γ : List (CPS.Val × Nat)} :
+      (hEnv : CrEnv s1 s2 ue eE Γ) →
+      CpsExtends s1 s1' →
+      Extends s2 s2' →
+      CrEnv s1' s2' ue eE Γ := by
+    intro hEnv hExt1 hExt2
+    match hEnv with
+    | .nil =>
+        exact .nil
+    | .cons hLookup hCr hTail =>
+        exact .cons hLookup (cr_extend hCr hExt1 hExt2) (crEnv_extend hTail hExt1 hExt2)
+end
 
 theorem crr_extend
     {s1 s1' : CPS.Closures} {s2 s2' : Closed.Closures}
@@ -3010,6 +3075,25 @@ theorem varOkCr_lookup
   | some w =>
       exact ⟨w, by simp, by simpa [VarOkCr, VarRel, hLookup] using hRel⟩
 
+theorem crEnv_of_forall
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {ue : CC.Full.Fvs} {eE : List Closed.Val}
+    (Γ : List (CPS.Val × Nat)) :
+    (∀ v n, (v, n) ∈ Γ → VarOkCr s1 s2 ue eE v n) →
+    CrEnv s1 s2 ue eE Γ := by
+  intro hVar
+  induction Γ with
+  | nil =>
+      exact .nil
+  | cons p Γ ih =>
+      rcases p with ⟨v, n⟩
+      have hHead : VarOkCr s1 s2 ue eE v n := hVar v n (by simp)
+      rcases varOkCr_lookup hHead with ⟨w, hLookup, hCr⟩
+      refine CrEnv.cons hLookup hCr ?_
+      apply ih
+      intro v' n' hIn
+      exact hVar v' n' (by simp [hIn])
+
 theorem cr_cont_inv
     {s1 : CPS.Closures} {s2 : Closed.Closures}
     {l1 : Nat} {w : Closed.Val} :
@@ -3019,7 +3103,7 @@ theorem cr_cont_inv
       CPS.lookupClosure? s1 l1 = some f1 ∧
       (∀ F1 F2 x1 x2,
         CPS.ExpEquiv ((F1, F2) :: (x1, x2) :: Γ) (f1 F1 x1) (f2 F2 x2)) ∧
-      (∀ v n, (v, n) ∈ Γ → VarOkLoose (ccContMask G f2) eE v n) ∧
+      CrEnv s1 (ccContClosure G f2 er :: er.sE) (ccContMask G f2) eE Γ ∧
       (∀ v n, (v, n) ∈ Γ → n < G) ∧
       Extends (ccContClosure G f2 er :: er.sE) s2 := by
   intro hCr
@@ -3037,12 +3121,13 @@ theorem varOkCr_cont_inv
       CPS.lookupClosure? s1 l1 = some f1 ∧
       (∀ F1 F2 x1 x2,
         CPS.ExpEquiv ((F1, F2) :: (x1, x2) :: Γ) (f1 F1 x1) (f2 F2 x2)) ∧
-      (∀ v n, (v, n) ∈ Γ → VarOkLoose (ccContMask G f2) eE' v n) ∧
+      CrEnv s1 (ccContClosure G f2 er :: er.sE) (ccContMask G f2) eE' Γ ∧
       (∀ v n, (v, n) ∈ Γ → n < G) ∧
       Extends (ccContClosure G f2 er :: er.sE) s2 := by
   intro hRel
   rcases varOkCr_lookup hRel with ⟨w, hLookup, hCr⟩
-  rcases cr_cont_inv hCr with ⟨G, Γ, f1, f2, er, eE', rfl, hFun, hEq, hEnv, hBound, hStore⟩
+  rcases cr_cont_inv hCr with ⟨G, Γ, f1, f2, er, eE', hEqVal, hFun, hEq, hEnv, hBound, hStore⟩
+  cases hEqVal
   exact ⟨G, Γ, f1, f2, er, eE', hLookup, hFun, hEq, hEnv, hBound, hStore⟩
 
 theorem ccExp'_halt_sim
@@ -3135,7 +3220,7 @@ theorem ccExp'_call_payload_of_varOkCr
         CPS.lookupClosure? s1 l1 = some f1 →
         (∀ F1 F2 y1 y2,
           CPS.ExpEquiv ((F1, F2) :: (y1, y2) :: Γc) (f1 F1 y1) (f2 F2 y2)) →
-        (∀ v n, (v, n) ∈ Γc → VarOkLoose (ccContMask Gc f2) eE' v n) →
+        CrEnv s1 (ccContClosure Gc f2 er :: er.sE) (ccContMask Gc f2) eE' Γc →
         (∀ v n, (v, n) ∈ Γc → n < Gc) →
         Extends (ccContClosure Gc f2 er :: er.sE) s2' →
         CC.Full.oneE? x
@@ -3200,7 +3285,7 @@ theorem ccExp'_call_sim
         CPS.lookupClosure? s1 l1 = some f1 →
         (∀ F1 F2 y1 y2,
           CPS.ExpEquiv ((F1, F2) :: (y1, y2) :: Γc) (f1 F1 y1) (f2 F2 y2)) →
-        (∀ v n, (v, n) ∈ Γc → VarOkLoose (ccContMask Gc f2) eE' v n) →
+        CrEnv s1 (ccContClosure Gc f2 er :: er.sE) (ccContMask Gc f2) eE' Γc →
         (∀ v n, (v, n) ∈ Γc → n < Gc) →
         Extends (ccContClosure Gc f2 er :: er.sE) s2' →
         CC.Full.oneE? x
