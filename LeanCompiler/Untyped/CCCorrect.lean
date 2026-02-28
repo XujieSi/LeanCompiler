@@ -3447,6 +3447,46 @@ theorem cr_cont_inv
   | cont hLookup hEq hEnv hLen hBound hStore =>
       exact ⟨_, _, _, _, _, _, rfl, hLookup, hEq, hEnv, hLen, hBound, hStore⟩
 
+theorem cr_pair_inv
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {v1 v2 : CPS.Val} {w : Closed.Val} :
+    Cr s1 s2 (.VPair v1 v2) w →
+    ∃ w1 w2, w = .VPair w1 w2 ∧ Cr s1 s2 v1 w1 ∧ Cr s1 s2 v2 w2 := by
+  intro hCr
+  cases hCr with
+  | pair _ _ w1 w2 h1 h2 =>
+      exact ⟨w1, w2, rfl, h1, h2⟩
+
+theorem cr_ref_inv
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {l : Nat} {w : Closed.Val} :
+    Cr s1 s2 (.VRef l) w →
+    w = .VRef l := by
+  intro hCr
+  cases hCr with
+  | ref _ =>
+      rfl
+
+theorem cr_base_inv
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {b : LeanCompiler.Untyped.Base.Base} {w : Closed.Val} :
+    Cr s1 s2 (.VBase b) w →
+    w = .VBase b := by
+  intro hCr
+  cases hCr with
+  | base _ =>
+      rfl
+
+abbrev PrimopExactPost
+    (s1 : CPS.Closures) (h1 : CPS.Heap) (v1 : CPS.Val)
+    (pr : Pcl') (h2 : Closed.Heap) (eE : List Closed.Val) : Prop :=
+  ∃ h2' xv,
+    (∀ {k : Closed.Val → Closed.ExpV} {r : Closed.Result},
+      Closed.Eval pr.sP h2' (k xv) r →
+      Closed.Eval pr.sP h2 (pr.payloadP' eE k) r) ∧
+    Cr s1 pr.sP v1 xv ∧
+    HeapCr s1 pr.sP h1 h2'
+
 theorem varOkCr_cont_inv
     {s1 : CPS.Closures} {s2 : Closed.Closures}
     {ue : CC.Full.Fvs} {eE : List Closed.Val}
@@ -3842,6 +3882,351 @@ theorem ccPrimop'_abs_sim_exact
   have hHeap' : HeapCr (f1 :: s1) pr.sP h1 h2 :=
     heapCr_extend hHeap hCpsExt hExt
   exact ⟨hLift, hCr, hHeap'⟩
+
+theorem ccPrimop'_unit_sim_exact
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {h1 : CPS.Heap} {h2 : Closed.Heap}
+    {G fuel : Nat} {eE : List Closed.Val}
+    (hWf : CC.Full.wfP G CPS.Primop.Unit)
+    (hHeap : HeapCr s1 s2 h1 h2) :
+    PrimopExactPost s1 h1 .VUnit
+      (ccPrimop' (fuel + 1) G CPS.Primop.Unit s2 hWf)
+      h2
+      eE := by
+  refine ⟨h2, .VUnit, ?_, ?_, ?_⟩
+  · intro k r hEval
+    exact ccPrimop'_unit_payload_correct fuel G s2 hWf h2 eE k r hEval
+  · simpa [ccPrimop'] using (Cr.unit (s1 := s1) (s2 := s2))
+  · simpa [ccPrimop'] using hHeap
+
+theorem ccPrimop'_const_sim_exact
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {h1 : CPS.Heap} {h2 : Closed.Heap}
+    {G fuel : Nat} {eE : List Closed.Val}
+    {b : LeanCompiler.Untyped.Base.Base}
+    (hWf : CC.Full.wfP G (CPS.Primop.Const b))
+    (hHeap : HeapCr s1 s2 h1 h2) :
+    PrimopExactPost s1 h1 (.VBase b)
+      (ccPrimop' (fuel + 1) G (CPS.Primop.Const b) s2 hWf)
+      h2
+      eE := by
+  refine ⟨h2, .VBase b, ?_, ?_, ?_⟩
+  · intro k r hEval
+    exact ccPrimop'_const_payload_correct fuel G b s2 hWf h2 eE k r hEval
+  · simpa [ccPrimop'] using (Cr.base (s1 := s1) (s2 := s2) b)
+  · simpa [ccPrimop'] using hHeap
+
+theorem ccPrimop'_pair_sim_exact
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {h1 : CPS.Heap} {h2 : Closed.Heap}
+    {G fuel : Nat} {Γ : List (CPS.Val × Nat)}
+    {x1 y1 : CPS.Val} {x2 y2 : Nat}
+    {eE : List Closed.Val}
+    (hEq : CPS.PrimopEquiv Γ (.Pair x1 y1) (.Pair x2 y2))
+    (hWf : CC.Full.wfP G (CPS.Primop.Pair x2 y2))
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCr s1 s2
+            (CC.Full.mergeFvs (CC.Full.oneFvs x2 G) (CC.Full.oneFvs y2 G))
+            eE
+            v
+            n)
+    (hHeap : HeapCr s1 s2 h1 h2) :
+    PrimopExactPost s1 h1 (.VPair x1 y1)
+      (ccPrimop' (fuel + 1) G (CPS.Primop.Pair x2 y2) s2 hWf)
+      h2
+      eE := by
+  cases hEq with
+  | EqPair _ _ _ _ _ hIn1 hIn2 =>
+      rcases varOkCr_lookup (hVar _ _ hIn1) with ⟨w1, hLookup1, hCr1⟩
+      rcases varOkCr_lookup (hVar _ _ hIn2) with ⟨w2, hLookup2, hCr2⟩
+      refine ⟨h2, .VPair w1 w2, ?_, ?_, ?_⟩
+      · intro k r hEval
+        exact ccPrimop'_pair_payload_correct_of_merge
+          fuel G x2 y2 s2 hWf h2 eE k r w1 w2
+          hWf.1 hWf.2 hLookup1 hLookup2 hEval
+      · simpa [ccPrimop'] using (Cr.pair x1 y1 w1 w2 hCr1 hCr2)
+      · simpa [ccPrimop'] using hHeap
+
+theorem ccPrimop'_fst_sim_exact
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {h1 : CPS.Heap} {h2 : Closed.Heap}
+    {G fuel : Nat} {Γ : List (CPS.Val × Nat)}
+    {x1 y1 : CPS.Val} {x2 : Nat}
+    {eE : List Closed.Val}
+    (hEq : CPS.PrimopEquiv Γ (.EFst (.VPair x1 y1)) (.EFst x2))
+    (hWf : CC.Full.wfP G (CPS.Primop.EFst x2))
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCr s1 s2 (CC.Full.oneFvs x2 G) eE v n)
+    (hHeap : HeapCr s1 s2 h1 h2) :
+    PrimopExactPost s1 h1 x1
+      (ccPrimop' (fuel + 1) G (CPS.Primop.EFst x2) s2 hWf)
+      h2
+      eE := by
+  cases hEq with
+  | EqFst _ _ _ hIn =>
+      rcases varOkCr_lookup (hVar _ _ hIn) with ⟨w, hLookup, hCr⟩
+      rcases cr_pair_inv hCr with ⟨w1, w2, rfl, hCr1, _hCr2⟩
+      refine ⟨h2, w1, ?_, ?_, ?_⟩
+      · intro k r hEval
+        exact ccPrimop'_fst_payload_correct fuel G x2 s2 hWf h2 eE k r w1 w2 hLookup hEval
+      · simpa [ccPrimop'] using hCr1
+      · simpa [ccPrimop'] using hHeap
+
+theorem ccPrimop'_snd_sim_exact
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {h1 : CPS.Heap} {h2 : Closed.Heap}
+    {G fuel : Nat} {Γ : List (CPS.Val × Nat)}
+    {x1 y1 : CPS.Val} {x2 : Nat}
+    {eE : List Closed.Val}
+    (hEq : CPS.PrimopEquiv Γ (.ESnd (.VPair x1 y1)) (.ESnd x2))
+    (hWf : CC.Full.wfP G (CPS.Primop.ESnd x2))
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCr s1 s2 (CC.Full.oneFvs x2 G) eE v n)
+    (hHeap : HeapCr s1 s2 h1 h2) :
+    PrimopExactPost s1 h1 y1
+      (ccPrimop' (fuel + 1) G (CPS.Primop.ESnd x2) s2 hWf)
+      h2
+      eE := by
+  cases hEq with
+  | EqSnd _ _ _ hIn =>
+      rcases varOkCr_lookup (hVar _ _ hIn) with ⟨w, hLookup, hCr⟩
+      rcases cr_pair_inv hCr with ⟨w1, w2, rfl, _hCr1, hCr2⟩
+      refine ⟨h2, w2, ?_, ?_, ?_⟩
+      · intro k r hEval
+        exact ccPrimop'_snd_payload_correct fuel G x2 s2 hWf h2 eE k r w1 w2 hLookup hEval
+      · simpa [ccPrimop'] using hCr2
+      · simpa [ccPrimop'] using hHeap
+
+theorem ccPrimop'_inl_sim_exact
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {h1 : CPS.Heap} {h2 : Closed.Heap}
+    {G fuel : Nat} {Γ : List (CPS.Val × Nat)}
+    {x1 : CPS.Val} {x2 : Nat}
+    {eE : List Closed.Val}
+    (hEq : CPS.PrimopEquiv Γ (.EInl x1) (.EInl x2))
+    (hWf : CC.Full.wfP G (CPS.Primop.EInl x2))
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCr s1 s2 (CC.Full.oneFvs x2 G) eE v n)
+    (hHeap : HeapCr s1 s2 h1 h2) :
+    PrimopExactPost s1 h1 (.VInl x1)
+      (ccPrimop' (fuel + 1) G (CPS.Primop.EInl x2) s2 hWf)
+      h2
+      eE := by
+  cases hEq with
+  | EqInl _ _ _ hIn =>
+      rcases varOkCr_lookup (hVar _ _ hIn) with ⟨w, hLookup, hCr⟩
+      refine ⟨h2, .VInl w, ?_, ?_, ?_⟩
+      · intro k r hEval
+        exact ccPrimop'_inl_payload_correct fuel G x2 s2 hWf h2 eE k r w hLookup hEval
+      · simpa [ccPrimop'] using (Cr.inl x1 w hCr)
+      · simpa [ccPrimop'] using hHeap
+
+theorem ccPrimop'_inr_sim_exact
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {h1 : CPS.Heap} {h2 : Closed.Heap}
+    {G fuel : Nat} {Γ : List (CPS.Val × Nat)}
+    {x1 : CPS.Val} {x2 : Nat}
+    {eE : List Closed.Val}
+    (hEq : CPS.PrimopEquiv Γ (.EInr x1) (.EInr x2))
+    (hWf : CC.Full.wfP G (CPS.Primop.EInr x2))
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCr s1 s2 (CC.Full.oneFvs x2 G) eE v n)
+    (hHeap : HeapCr s1 s2 h1 h2) :
+    PrimopExactPost s1 h1 (.VInr x1)
+      (ccPrimop' (fuel + 1) G (CPS.Primop.EInr x2) s2 hWf)
+      h2
+      eE := by
+  cases hEq with
+  | EqInr _ _ _ hIn =>
+      rcases varOkCr_lookup (hVar _ _ hIn) with ⟨w, hLookup, hCr⟩
+      refine ⟨h2, .VInr w, ?_, ?_, ?_⟩
+      · intro k r hEval
+        exact ccPrimop'_inr_payload_correct fuel G x2 s2 hWf h2 eE k r w hLookup hEval
+      · simpa [ccPrimop'] using (Cr.inr x1 w hCr)
+      · simpa [ccPrimop'] using hHeap
+
+theorem ccPrimop'_new_sim_exact
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {h1 : CPS.Heap} {h2 : Closed.Heap}
+    {G fuel : Nat} {Γ : List (CPS.Val × Nat)}
+    {x1 : CPS.Val} {x2 : Nat}
+    {eE : List Closed.Val}
+    (hEq : CPS.PrimopEquiv Γ (.New x1) (.New x2))
+    (hWf : CC.Full.wfP G (CPS.Primop.New x2))
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCr s1 s2 (CC.Full.oneFvs x2 G) eE v n)
+    (hHeap : HeapCr s1 s2 h1 h2) :
+    PrimopExactPost s1 (x1 :: h1) (.VRef h1.length)
+      (ccPrimop' (fuel + 1) G (CPS.Primop.New x2) s2 hWf)
+      h2
+      eE := by
+  cases hEq with
+  | EqNew _ _ _ hIn =>
+      rcases varOkCr_lookup (hVar _ _ hIn) with ⟨w, hLookup, hCr⟩
+      refine ⟨w :: h2, .VRef h2.length, ?_, ?_, ?_⟩
+      · intro k r hEval
+        exact ccPrimop'_new_payload_correct fuel G x2 s2 hWf h2 eE k r w hLookup hEval
+      · simpa [ccPrimop'] using (cr_ref_of_heapCr hHeap)
+      · simpa [ccPrimop'] using (HeapCr.cons x1 w h1 h2 hCr hHeap)
+
+theorem ccPrimop'_read_sim_exact
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {h1 : CPS.Heap} {h2 : Closed.Heap}
+    {G fuel : Nat} {Γ : List (CPS.Val × Nat)}
+    {r : Nat} {v : CPS.Val} {x2 : Nat}
+    {eE : List Closed.Val}
+    (hEq : CPS.PrimopEquiv Γ (.Read (.VRef r)) (.Read x2))
+    (hWf : CC.Full.wfP G (CPS.Primop.Read x2))
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCr s1 s2 (CC.Full.oneFvs x2 G) eE v n)
+    (hHeap : HeapCr s1 s2 h1 h2)
+    (hRead : CPS.lookup? h1 r = some v) :
+    PrimopExactPost s1 h1 v
+      (ccPrimop' (fuel + 1) G (CPS.Primop.Read x2) s2 hWf)
+      h2
+      eE := by
+  cases hEq with
+  | EqRead _ _ _ hIn =>
+      rcases varOkCr_lookup (hVar _ _ hIn) with ⟨wRef, hLookupRef, hCrRef⟩
+      have hRefEq : wRef = .VRef r := cr_ref_inv hCrRef
+      subst hRefEq
+      rcases heapCr_lookup hHeap hRead with ⟨w, hClosedRead, hCr⟩
+      refine ⟨h2, w, ?_, ?_, ?_⟩
+      · intro k r' hEval
+        exact ccPrimop'_read_payload_correct fuel G x2 s2 hWf h2 eE k r' r w
+          hLookupRef hClosedRead hEval
+      · simpa [ccPrimop'] using hCr
+      · simpa [ccPrimop'] using hHeap
+
+theorem ccPrimop'_write_sim_exact
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {h1 : CPS.Heap} {h2 : Closed.Heap}
+    {G fuel : Nat} {Γ : List (CPS.Val × Nat)}
+    {r : Nat} {v1 : CPS.Val} {x2 y2 : Nat}
+    {eE : List Closed.Val}
+    (hEq : CPS.PrimopEquiv Γ (.Write (.VRef r) v1) (.Write x2 y2))
+    (hWf : CC.Full.wfP G (CPS.Primop.Write x2 y2))
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCr s1 s2
+            (CC.Full.mergeFvs (CC.Full.oneFvs x2 G) (CC.Full.oneFvs y2 G))
+            eE
+            v
+            n)
+    (hHeap : HeapCr s1 s2 h1 h2) :
+    PrimopExactPost s1 (CPS.updateAt h1 r v1) .VUnit
+      (ccPrimop' (fuel + 1) G (CPS.Primop.Write x2 y2) s2 hWf)
+      h2
+      eE := by
+  cases hEq with
+  | EqWrite _ _ _ _ _ hInRef hInVal =>
+      rcases varOkCr_lookup (hVar _ _ hInRef) with ⟨wRef, hLookupRef, hCrRef⟩
+      have hRefEq : wRef = .VRef r := cr_ref_inv hCrRef
+      subst hRefEq
+      rcases varOkCr_lookup (hVar _ _ hInVal) with ⟨w, hLookupVal, hCr⟩
+      refine ⟨Closed.updateAt h2 r w, .VUnit, ?_, ?_, ?_⟩
+      · intro k r' hEval
+        exact ccPrimop'_write_payload_correct_of_merge
+          fuel G x2 y2 s2 hWf h2 eE k r' r w
+          hWf.1 hWf.2 hLookupRef hLookupVal hEval
+      · simpa [ccPrimop'] using (Cr.unit (s1 := s1) (s2 := s2))
+      · simpa [ccPrimop'] using (heapCr_updateAt hHeap hCr)
+
+theorem ccPrimop'_eq_true_sim_exact
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {h1 : CPS.Heap} {h2 : Closed.Heap}
+    {G fuel : Nat} {Γ : List (CPS.Val × Nat)}
+    {b : LeanCompiler.Untyped.Base.Base} {x2 y2 : Nat}
+    {eE : List Closed.Val}
+    (hEq : CPS.PrimopEquiv Γ (.Eq (.VBase b) (.VBase b)) (.Eq x2 y2))
+    (hWf : CC.Full.wfP G (CPS.Primop.Eq x2 y2))
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCr s1 s2
+            (CC.Full.mergeFvs (CC.Full.oneFvs x2 G) (CC.Full.oneFvs y2 G))
+            eE
+            v
+            n)
+    (hHeap : HeapCr s1 s2 h1 h2) :
+    PrimopExactPost s1 h1 (.VInr .VUnit)
+      (ccPrimop' (fuel + 1) G (CPS.Primop.Eq x2 y2) s2 hWf)
+      h2
+      eE := by
+  cases hEq with
+  | EqEq _ _ _ _ _ hIn1 hIn2 =>
+      rcases varOkCr_lookup (hVar _ _ hIn1) with ⟨w1, hLookup1, hCr1⟩
+      rcases varOkCr_lookup (hVar _ _ hIn2) with ⟨w2, hLookup2, hCr2⟩
+      have hBase1 : w1 = .VBase b := cr_base_inv hCr1
+      have hBase2 : w2 = .VBase b := cr_base_inv hCr2
+      subst hBase1
+      subst hBase2
+      refine ⟨h2, .VInr .VUnit, ?_, ?_, ?_⟩
+      · intro k r hEval
+        exact ccPrimop'_eq_payload_correct_of_merge
+          fuel G x2 y2 s2 hWf h2 eE k r
+          (.VBase b) (.VBase b) (.VInr .VUnit)
+          hWf.1 hWf.2 hLookup1 hLookup2
+          (Closed.EvalP.EvalEqT (h := h2) b)
+          hEval
+      · simpa [ccPrimop'] using (Cr.inr (.VUnit) (.VUnit) (Cr.unit (s1 := s1) (s2 := s2)))
+      · simpa [ccPrimop'] using hHeap
+
+theorem ccPrimop'_eq_false_sim_exact
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {h1 : CPS.Heap} {h2 : Closed.Heap}
+    {G fuel : Nat} {Γ : List (CPS.Val × Nat)}
+    {b1 b2 : LeanCompiler.Untyped.Base.Base} {x2 y2 : Nat}
+    {eE : List Closed.Val}
+    (hNe : b1 ≠ b2)
+    (hEq : CPS.PrimopEquiv Γ (.Eq (.VBase b1) (.VBase b2)) (.Eq x2 y2))
+    (hWf : CC.Full.wfP G (CPS.Primop.Eq x2 y2))
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCr s1 s2
+            (CC.Full.mergeFvs (CC.Full.oneFvs x2 G) (CC.Full.oneFvs y2 G))
+            eE
+            v
+            n)
+    (hHeap : HeapCr s1 s2 h1 h2) :
+    PrimopExactPost s1 h1 (.VInl .VUnit)
+      (ccPrimop' (fuel + 1) G (CPS.Primop.Eq x2 y2) s2 hWf)
+      h2
+      eE := by
+  cases hEq with
+  | EqEq _ _ _ _ _ hIn1 hIn2 =>
+      rcases varOkCr_lookup (hVar _ _ hIn1) with ⟨w1, hLookup1, hCr1⟩
+      rcases varOkCr_lookup (hVar _ _ hIn2) with ⟨w2, hLookup2, hCr2⟩
+      have hBase1 : w1 = .VBase b1 := cr_base_inv hCr1
+      have hBase2 : w2 = .VBase b2 := cr_base_inv hCr2
+      subst hBase1
+      subst hBase2
+      refine ⟨h2, .VInl .VUnit, ?_, ?_, ?_⟩
+      · intro k r hEval
+        exact ccPrimop'_eq_payload_correct_of_merge
+          fuel G x2 y2 s2 hWf h2 eE k r
+          (.VBase b1) (.VBase b2) (.VInl .VUnit)
+          hWf.1 hWf.2 hLookup1 hLookup2
+          (Closed.EvalP.EvalEqF (h := h2) b1 b2 hNe)
+          hEval
+      · simpa [ccPrimop'] using (Cr.inl (.VUnit) (.VUnit) (Cr.unit (s1 := s1) (s2 := s2)))
+      · simpa [ccPrimop'] using hHeap
 
 theorem ccCont_body_varOkIfPresent
     {s1 : CPS.Closures} {s2 : Closed.Closures}
