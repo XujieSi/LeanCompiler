@@ -2784,6 +2784,176 @@ theorem varRel_oneFvs_unmerge2_of_merge
         oneE?_oneFvs_unmerge2_of_merge (ue1 := ue1) (eE := eE) hLt hLen hLookup
       exact varRel_of_some hLookup' (varRel_closure hRel hLookup)
 
+/--
+The body expression for a continuation-related source closure under a `Γ`-sized
+context. This mirrors the `f2 (S G) G` shape from the Coq proof.
+-/
+def ccContBody (G : Nat) (f : Nat → Nat → CPS.Exp Nat) : CPS.Exp Nat :=
+  f (G + 1) G
+
+/--
+The captured-environment mask for a closure translated from a CPS `Abs` body.
+-/
+def ccContMask (G : Nat) (f : Nat → Nat → CPS.Exp Nat) : CC.Full.Fvs :=
+  (CC.Full.usedE (G + 2) (ccContBody G f)).drop 2
+
+/--
+Canonical enough-fuel `ccExp'` witness used by the closure-sensitive simulation
+relation for translated continuations.
+-/
+noncomputable def ccContEr
+    (G : Nat) (f : Nat → Nat → CPS.Exp Nat)
+    (s : Closed.Closures)
+    (hWf : CC.Full.wfE (G + 2) (ccContBody G f)) : Ecl' :=
+  ccExp' (enoughExpFuelWitness (G + 2) (ccContBody G f)) (G + 2) (ccContBody G f) s hWf
+
+/--
+The runtime Closed closure inserted for a CPS `Abs`, factored out for the
+closure-sensitive simulation relation.
+-/
+def ccContClosure
+    (G : Nat) (f : Nat → Nat → CPS.Exp Nat) (er : Ecl') : Closed.Closure :=
+  fun F p =>
+    Closed.Exp.Bind (Closed.Primop.EFst p) (fun veE =>
+      Closed.Exp.Bind (Closed.Primop.ESnd p) (fun arg =>
+        Closed.Exp.Bind (Closed.Primop.Pair veE F) (fun F' =>
+          CC.Full.supplyEnv (ccContMask G f) veE (fun eEnv =>
+            let bodyUsed := CC.Full.usedE (G + 2) (ccContBody G f)
+            let eWithArg := CC.Full.pushEnv arg (CC.Full.headFlag (bodyUsed.drop 1)) eEnv
+            let eWithF := CC.Full.pushEnv F' (CC.Full.headFlag bodyUsed) eWithArg
+            er.payloadE' eWithF))))
+
+/--
+The runtime Closed value corresponding to a CPS continuation closure plus its
+captured environment.
+-/
+def ccContVal
+    (G : Nat) (f : Nat → Nat → CPS.Exp Nat) (er : Ecl') (eE : List Closed.Val) :
+    Closed.Val :=
+  Closed.Val.VPair
+    (envTuple (ccContMask G f) eE)
+    (Closed.Val.VCont er.sE.length)
+
+/--
+Closure-sensitive CPS→Closed value relation (Coq `cr`-aligned) used inside the
+eventual `ccExp'_correct` proof. Unlike `CompLoose`, continuation values are
+tracked as concrete closure pairs produced by `ccExp'`.
+-/
+inductive Cr (s1 : CPS.Closures) (s2 : Closed.Closures) : CPS.Val → Closed.Val → Prop where
+  | cont :
+      ∀ {l1 G : Nat}
+        {Γ : List (CPS.Val × Nat)}
+        {f1 : CPS.Closure} {f2 : Nat → Nat → CPS.Exp Nat} {er : Ecl'}
+        {eE : List Closed.Val},
+        CPS.lookupClosure? s1 l1 = some f1 →
+        (∀ F1 F2 x1 x2,
+          CPS.ExpEquiv ((F1, F2) :: (x1, x2) :: Γ) (f1 F1 x1) (f2 F2 x2)) →
+        (∀ v n, (v, n) ∈ Γ → VarOkLoose (ccContMask G f2) eE v n) →
+        (∀ v n, (v, n) ∈ Γ → n < G) →
+        Extends (ccContClosure G f2 er :: er.sE) s2 →
+        Cr s1 s2 (.VCont l1) (ccContVal G f2 er eE)
+  | unit :
+      Cr s1 s2 .VUnit .VUnit
+  | pair :
+      ∀ v1 v2 w1 w2,
+      Cr s1 s2 v1 w1 →
+      Cr s1 s2 v2 w2 →
+      Cr s1 s2 (.VPair v1 v2) (.VPair w1 w2)
+  | inl :
+      ∀ v w,
+      Cr s1 s2 v w →
+      Cr s1 s2 (.VInl v) (.VInl w)
+  | inr :
+      ∀ v w,
+      Cr s1 s2 v w →
+      Cr s1 s2 (.VInr v) (.VInr w)
+  | ref :
+      ∀ l,
+      Cr s1 s2 (.VRef l) (.VRef l)
+  | base :
+      ∀ b,
+      Cr s1 s2 (.VBase b) (.VBase b)
+
+inductive CrR (s1 : CPS.Closures) (s2 : Closed.Closures) : CPS.Result → Closed.Result → Prop where
+  | ans :
+      ∀ v w,
+      Cr s1 s2 v w →
+      CrR s1 s2 (.Ans v) (.Ans w)
+  | ex :
+      ∀ v w,
+      Cr s1 s2 v w →
+      CrR s1 s2 (.Ex v) (.Ex w)
+
+theorem compLoose_of_cr
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {v : CPS.Val} {w : Closed.Val} :
+    Cr s1 s2 v w →
+    CompLoose v w := by
+  intro hCr
+  induction hCr with
+  | cont =>
+      exact CompLoose.CompCont _ _
+  | unit =>
+      exact CompLoose.CompUnit
+  | pair _ _ _ _ _ _ ih1 ih2 =>
+      exact CompLoose.CompPair _ _ _ _ ih1 ih2
+  | inl _ _ _ ih =>
+      exact CompLoose.CompInl _ _ ih
+  | inr _ _ _ ih =>
+      exact CompLoose.CompInr _ _ ih
+  | ref l =>
+      exact CompLoose.CompRef l _
+  | base b =>
+      exact CompLoose.CompBase b
+
+theorem compRLoose_of_crR
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {r1 : CPS.Result} {r2 : Closed.Result} :
+    CrR s1 s2 r1 r2 →
+    CompRLoose r1 r2 := by
+  intro hCr
+  cases hCr with
+  | ans _ _ h =>
+      exact CompRLoose.CompAns _ _ (compLoose_of_cr h)
+  | ex _ _ h =>
+      exact CompRLoose.CompEx _ _ (compLoose_of_cr h)
+
+theorem cr_extends
+    {s1 : CPS.Closures} {s2 s2' : Closed.Closures}
+    {v : CPS.Val} {w : Closed.Val} :
+    Cr s1 s2 v w →
+    Extends s2 s2' →
+    Cr s1 s2' v w := by
+  intro hCr hExt
+  induction hCr generalizing s2' with
+  | cont hLookup hEq hEnv hBound hStore =>
+      exact .cont hLookup hEq hEnv hBound (extends_trans hStore hExt)
+  | unit =>
+      exact .unit
+  | pair _ _ _ _ h1 h2 ih1 ih2 =>
+      exact Cr.pair _ _ _ _ (ih1 hExt) (ih2 hExt)
+  | inl _ _ h ih =>
+      exact Cr.inl _ _ (ih hExt)
+  | inr _ _ h ih =>
+      exact Cr.inr _ _ (ih hExt)
+  | ref l =>
+      exact .ref l
+  | base b =>
+      exact .base b
+
+theorem crr_extends
+    {s1 : CPS.Closures} {s2 s2' : Closed.Closures}
+    {r1 : CPS.Result} {r2 : Closed.Result} :
+    CrR s1 s2 r1 r2 →
+    Extends s2 s2' →
+    CrR s1 s2' r1 r2 := by
+  intro hCr hExt
+  cases hCr with
+  | ans _ _ h =>
+      exact CrR.ans _ _ (cr_extends h hExt)
+  | ex _ _ h =>
+      exact CrR.ex _ _ (cr_extends h hExt)
+
 theorem compLoose_of_comp :
     ∀ {v : CPS.Val} {w : Closed.Val},
       Comp v w →
