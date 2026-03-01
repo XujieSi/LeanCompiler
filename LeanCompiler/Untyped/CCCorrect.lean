@@ -3664,6 +3664,26 @@ theorem cr_pair_inv
   | pair _ _ w1 w2 h1 h2 =>
       exact ⟨w1, w2, rfl, h1, h2⟩
 
+theorem cr_inl_inv
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {v : CPS.Val} {w : Closed.Val} :
+    Cr s1 s2 (.VInl v) w →
+    ∃ w', w = .VInl w' ∧ Cr s1 s2 v w' := by
+  intro hCr
+  cases hCr with
+  | inl _ w' h =>
+      exact ⟨w', rfl, h⟩
+
+theorem cr_inr_inv
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {v : CPS.Val} {w : Closed.Val} :
+    Cr s1 s2 (.VInr v) w →
+    ∃ w', w = .VInr w' ∧ Cr s1 s2 v w' := by
+  intro hCr
+  cases hCr with
+  | inr _ w' h =>
+      exact ⟨w', rfl, h⟩
+
 theorem cr_ref_inv
     {s1 : CPS.Closures} {s2 : Closed.Closures}
     {l : Nat} {w : Closed.Val} :
@@ -5151,9 +5171,700 @@ theorem ccExp'_bind_case_sim_exact_of_primop
           (hVar := hVar)
           (hLen := hLen)
           (hBound := hBound)
-          (hHeap := hHeap))
+        (hHeap := hHeap))
         (hBody := fun hCrX hHeap' hEqBody' hVarBody hBoundBody =>
           hBody hCrX hHeap' hEqBody' hVarBody hBoundBody)
+
+theorem ccCase_left_body_varOkIfPresent
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {G : Nat} {Γ : List (CPS.Val × Nat)}
+    {x : Nat} {e1 e2 : Nat → CPS.Exp Nat}
+    {eE : List Closed.Val} {x1 : CPS.Val} {yv : Closed.Val}
+    (hCrY : Cr s1 s2 x1 yv)
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCr s1 s2
+            (CC.Full.mergeFvs
+              (CC.Full.oneFvs x G)
+              (CC.Full.mergeFvs
+                ((CC.Full.usedE (G + 1) (e1 G)).drop 1)
+                ((CC.Full.usedE (G + 1) (e2 G)).drop 1)))
+            eE
+            v
+            n)
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G) :
+    ∀ v n,
+      (v, n) ∈ ((x1, G) :: Γ) →
+      VarOkCrIfPresent s1 s2
+        (CC.Full.usedE (G + 1) (e1 G))
+        (let ue1Body := CC.Full.usedE (G + 1) (e1 G)
+         let ue2Body := CC.Full.usedE (G + 1) (e2 G)
+         let ue1 := ue1Body.drop 1
+         let ue2 := ue2Body.drop 1
+         let ueRest := CC.Full.mergeFvs ue1 ue2
+         let eRest := CC.Full.unmerge2 (CC.Full.oneFvs x G) ueRest eE
+         let eL0 := CC.Full.unmerge1 ue1 ue2 eRest
+         CC.Full.pushEnv yv (CC.Full.headFlag ue1Body) eL0)
+        v
+        n := by
+  let ue1Body := CC.Full.usedE (G + 1) (e1 G)
+  let ue2Body := CC.Full.usedE (G + 1) (e2 G)
+  let ue1 := ue1Body.drop 1
+  let ue2 := ue2Body.drop 1
+  let ueRest := CC.Full.mergeFvs ue1 ue2
+  let eRest := CC.Full.unmerge2 (CC.Full.oneFvs x G) ueRest eE
+  let eL0 := CC.Full.unmerge1 ue1 ue2 eRest
+  have hLen1Body : ue1Body.length = G + 1 := by
+    simpa [ue1Body] using (CC.Full.usedE_length (G + 1) (e1 G))
+  have hLen2Body : ue2Body.length = G + 1 := by
+    simpa [ue2Body] using (CC.Full.usedE_length (G + 1) (e2 G))
+  have hLen1 : ue1.length = G := by
+    simpa [ue1, hLen1Body] using List.length_drop 1 ue1Body
+  have hLen2 : ue2.length = G := by
+    simpa [ue2, hLen2Body] using List.length_drop 1 ue2Body
+  have hLenTail : ue1.length = ue2.length := by
+    simpa [hLen1, hLen2]
+  have hLenRest : ueRest.length = G := by
+    calc
+      ueRest.length = ue1.length := mergeFvs_length_eq (ue1 := ue1) (ue2 := ue2) hLenTail
+      _ = G := hLen1
+  have hLenMasks : (CC.Full.oneFvs x G).length = ueRest.length := by
+    simpa [hLenRest] using (oneFvs_length x G)
+  have hLeftVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+        VarOkCrIfPresent s1 s2 ue1 eL0 v n := by
+    intro v n hIn
+    have hRestVar :
+        VarOkCrIfPresent s1 s2 ueRest eRest v n := by
+      exact varRelIfPresent_unmerge2_of_merge
+        (ue1 := CC.Full.oneFvs x G)
+        (ue2 := ueRest)
+        (eE := eE)
+        hLenMasks
+        (varRel_ifPresent (hVar v n hIn))
+    exact varRelIfPresent_unmerge1_of_merge
+      (ue1 := ue1)
+      (ue2 := ue2)
+      (eE := eRest)
+      hLenTail
+      hRestVar
+  have hMask :
+      ue1Body = CC.Full.headFlag ue1Body :: ue1 := by
+    apply fvs_eq_headFlag_cons_drop
+    simpa [hLen1Body]
+  intro v n hIn
+  have hIn' : (v, n) ∈ ((x1, ue1.length) :: Γ) := by
+    simpa [hLen1] using hIn
+  have hPush :
+      VarOkCrIfPresent s1 s2
+        (CC.Full.headFlag ue1Body :: ue1)
+        (CC.Full.pushEnv yv (CC.Full.headFlag ue1Body) eL0)
+        v
+        n :=
+    varRelIfPresent_pushMember
+      (R := Cr s1 s2)
+      (ue := ue1)
+      (eE := eL0)
+      (Γ := Γ)
+      (x1 := x1)
+      (x2 := yv)
+      hCrY
+      hLeftVar
+      (by
+        intro v n hMem
+        simpa [hLen1] using hBound v n hMem)
+      hIn'
+  have hMask' :
+      CC.Full.usedE (G + 1) (e1 G) =
+        CC.Full.headFlag (CC.Full.usedE (G + 1) (e1 G)) ::
+          (CC.Full.usedE (G + 1) (e1 G)).drop 1 := by
+    simpa [ue1Body, ue1] using hMask
+  have hPush' :
+      VarOkCrIfPresent s1 s2
+        (CC.Full.headFlag (CC.Full.usedE (G + 1) (e1 G)) ::
+          (CC.Full.usedE (G + 1) (e1 G)).drop 1)
+        (CC.Full.pushEnv yv (CC.Full.headFlag (CC.Full.usedE (G + 1) (e1 G)))
+          (CC.Full.unmerge1 ((CC.Full.usedE (G + 1) (e1 G)).drop 1)
+            ((CC.Full.usedE (G + 1) (e2 G)).drop 1)
+            (CC.Full.unmerge2 (CC.Full.oneFvs x G)
+              (CC.Full.mergeFvs ((CC.Full.usedE (G + 1) (e1 G)).drop 1)
+                ((CC.Full.usedE (G + 1) (e2 G)).drop 1))
+              eE)))
+        v
+        n := by
+    simpa [ue1Body, ue2Body, ue1, ue2, ueRest, eRest, eL0] using hPush
+  rw [hMask']
+  exact hPush'
+
+theorem ccCase_right_body_varOkIfPresent
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {G : Nat} {Γ : List (CPS.Val × Nat)}
+    {x : Nat} {e1 e2 : Nat → CPS.Exp Nat}
+    {eE : List Closed.Val} {x1 : CPS.Val} {zv : Closed.Val}
+    (hCrZ : Cr s1 s2 x1 zv)
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCr s1 s2
+            (CC.Full.mergeFvs
+              (CC.Full.oneFvs x G)
+              (CC.Full.mergeFvs
+                ((CC.Full.usedE (G + 1) (e1 G)).drop 1)
+                ((CC.Full.usedE (G + 1) (e2 G)).drop 1)))
+            eE
+            v
+            n)
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G) :
+    ∀ v n,
+      (v, n) ∈ ((x1, G) :: Γ) →
+      VarOkCrIfPresent s1 s2
+        (CC.Full.usedE (G + 1) (e2 G))
+        (let ue1Body := CC.Full.usedE (G + 1) (e1 G)
+         let ue2Body := CC.Full.usedE (G + 1) (e2 G)
+         let ue1 := ue1Body.drop 1
+         let ue2 := ue2Body.drop 1
+         let ueRest := CC.Full.mergeFvs ue1 ue2
+         let eRest := CC.Full.unmerge2 (CC.Full.oneFvs x G) ueRest eE
+         let eR0 := CC.Full.unmerge2 ue1 ue2 eRest
+         CC.Full.pushEnv zv (CC.Full.headFlag ue2Body) eR0)
+        v
+        n := by
+  let ue1Body := CC.Full.usedE (G + 1) (e1 G)
+  let ue2Body := CC.Full.usedE (G + 1) (e2 G)
+  let ue1 := ue1Body.drop 1
+  let ue2 := ue2Body.drop 1
+  let ueRest := CC.Full.mergeFvs ue1 ue2
+  let eRest := CC.Full.unmerge2 (CC.Full.oneFvs x G) ueRest eE
+  let eR0 := CC.Full.unmerge2 ue1 ue2 eRest
+  have hLen1Body : ue1Body.length = G + 1 := by
+    simpa [ue1Body] using (CC.Full.usedE_length (G + 1) (e1 G))
+  have hLen2Body : ue2Body.length = G + 1 := by
+    simpa [ue2Body] using (CC.Full.usedE_length (G + 1) (e2 G))
+  have hLen1 : ue1.length = G := by
+    simpa [ue1, hLen1Body] using List.length_drop 1 ue1Body
+  have hLen2 : ue2.length = G := by
+    simpa [ue2, hLen2Body] using List.length_drop 1 ue2Body
+  have hLenTail : ue1.length = ue2.length := by
+    simpa [hLen1, hLen2]
+  have hLenRest : ueRest.length = G := by
+    calc
+      ueRest.length = ue1.length := mergeFvs_length_eq (ue1 := ue1) (ue2 := ue2) hLenTail
+      _ = G := hLen1
+  have hLenMasks : (CC.Full.oneFvs x G).length = ueRest.length := by
+    simpa [hLenRest] using (oneFvs_length x G)
+  have hRightVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+        VarOkCrIfPresent s1 s2 ue2 eR0 v n := by
+    intro v n hIn
+    have hRestVar :
+        VarOkCrIfPresent s1 s2 ueRest eRest v n := by
+      exact varRelIfPresent_unmerge2_of_merge
+        (ue1 := CC.Full.oneFvs x G)
+        (ue2 := ueRest)
+        (eE := eE)
+        hLenMasks
+        (varRel_ifPresent (hVar v n hIn))
+    exact varRelIfPresent_unmerge2_of_merge
+      (ue1 := ue1)
+      (ue2 := ue2)
+      (eE := eRest)
+      hLenTail
+      hRestVar
+  have hMask :
+      ue2Body = CC.Full.headFlag ue2Body :: ue2 := by
+    apply fvs_eq_headFlag_cons_drop
+    simpa [hLen2Body]
+  intro v n hIn
+  have hIn' : (v, n) ∈ ((x1, ue2.length) :: Γ) := by
+    simpa [hLen2] using hIn
+  have hPush :
+      VarOkCrIfPresent s1 s2
+        (CC.Full.headFlag ue2Body :: ue2)
+        (CC.Full.pushEnv zv (CC.Full.headFlag ue2Body) eR0)
+        v
+        n :=
+    varRelIfPresent_pushMember
+      (R := Cr s1 s2)
+      (ue := ue2)
+      (eE := eR0)
+      (Γ := Γ)
+      (x1 := x1)
+      (x2 := zv)
+      hCrZ
+      hRightVar
+      (by
+        intro v n hMem
+        simpa [hLen2] using hBound v n hMem)
+      hIn'
+  have hMask' :
+      CC.Full.usedE (G + 1) (e2 G) =
+        CC.Full.headFlag (CC.Full.usedE (G + 1) (e2 G)) ::
+          (CC.Full.usedE (G + 1) (e2 G)).drop 1 := by
+    simpa [ue2Body, ue2] using hMask
+  have hPush' :
+      VarOkCrIfPresent s1 s2
+        (CC.Full.headFlag (CC.Full.usedE (G + 1) (e2 G)) ::
+          (CC.Full.usedE (G + 1) (e2 G)).drop 1)
+        (CC.Full.pushEnv zv (CC.Full.headFlag (CC.Full.usedE (G + 1) (e2 G)))
+          (CC.Full.unmerge2 ((CC.Full.usedE (G + 1) (e1 G)).drop 1)
+            ((CC.Full.usedE (G + 1) (e2 G)).drop 1)
+            (CC.Full.unmerge2 (CC.Full.oneFvs x G)
+              (CC.Full.mergeFvs ((CC.Full.usedE (G + 1) (e1 G)).drop 1)
+                ((CC.Full.usedE (G + 1) (e2 G)).drop 1))
+              eE)))
+        v
+        n := by
+    simpa [ue1Body, ue2Body, ue1, ue2, ueRest, eRest, eR0] using hPush
+  rw [hMask']
+  exact hPush'
+
+theorem ccExp'_case_left_sim
+    {s1 : CPS.Closures} {s2 s2' : Closed.Closures}
+    {h : Closed.Heap}
+    {Γ : List (CPS.Val × Nat)}
+    {fuel G x : Nat} {x1 : CPS.Val}
+    {e1s e2s : CPS.Val → CPS.Exp CPS.Val} {e1 e2 : Nat → CPS.Exp Nat}
+    {eE : List Closed.Val} {r1 : CPS.Result}
+    (hEq : CPS.ExpEquiv Γ (.ECase (.VInl x1) e1s e2s) (.ECase x e1 e2))
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCr s1 s2'
+            (CC.Full.mergeFvs
+              (CC.Full.oneFvs x G)
+              (CC.Full.mergeFvs
+                ((CC.Full.usedE (G + 1) (e1 G)).drop 1)
+                ((CC.Full.usedE (G + 1) (e2 G)).drop 1)))
+            eE
+            v
+            n)
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
+    (hWf : CC.Full.wfE G (.ECase x e1 e2))
+    (hBody :
+      ∀ {yv : Closed.Val},
+        Cr s1 s2' x1 yv →
+        CPS.ExpEquiv ((x1, G) :: Γ) (e1s x1) (e1 G) →
+        (∀ v n,
+          (v, n) ∈ ((x1, G) :: Γ) →
+            VarOkCrIfPresent s1 s2'
+              (CC.Full.usedE (G + 1) (e1 G))
+              (let ue1Body := CC.Full.usedE (G + 1) (e1 G)
+               let ue2Body := CC.Full.usedE (G + 1) (e2 G)
+               let ue1 := ue1Body.drop 1
+               let ue2 := ue2Body.drop 1
+               let ueRest := CC.Full.mergeFvs ue1 ue2
+               let eRest := CC.Full.unmerge2 (CC.Full.oneFvs x G) ueRest eE
+               let eL0 := CC.Full.unmerge1 ue1 ue2 eRest
+               CC.Full.pushEnv yv (CC.Full.headFlag ue1Body) eL0)
+              v
+              n) →
+        (∀ v n,
+          (v, n) ∈ ((x1, G) :: Γ) →
+            n < G + 1) →
+        ∃ r2,
+          Closed.Eval s2' h
+            ((ccExp' fuel (G + 1) (e1 G) s2 hWf.2.1).payloadE'
+              (let ue1Body := CC.Full.usedE (G + 1) (e1 G)
+               let ue2Body := CC.Full.usedE (G + 1) (e2 G)
+               let ue1 := ue1Body.drop 1
+               let ue2 := ue2Body.drop 1
+               let ueRest := CC.Full.mergeFvs ue1 ue2
+               let eRest := CC.Full.unmerge2 (CC.Full.oneFvs x G) ueRest eE
+               let eL0 := CC.Full.unmerge1 ue1 ue2 eRest
+               CC.Full.pushEnv yv (CC.Full.headFlag ue1Body) eL0))
+            r2 ∧
+          CrR s1 s2' r1 r2) :
+    ∃ r2,
+      Closed.Eval s2' h
+        ((ccExp' (fuel + 1) G (.ECase x e1 e2) s2 hWf).payloadE' eE)
+        r2 ∧
+      CrR s1 s2' r1 r2 := by
+  cases hEq with
+  | EqCase _ _ _ _ _ _ _ hInX hEqL _hEqR =>
+      have hRelX :
+          VarOkCr s1 s2'
+            (CC.Full.mergeFvs
+              (CC.Full.oneFvs x G)
+              (CC.Full.mergeFvs
+                ((CC.Full.usedE (G + 1) (e1 G)).drop 1)
+                ((CC.Full.usedE (G + 1) (e2 G)).drop 1)))
+            eE
+            (.VInl x1)
+            x :=
+        hVar _ _ hInX
+      rcases varOkCr_lookup hRelX with ⟨wv, hLookupX, hCrScrut⟩
+      rcases cr_inl_inv hCrScrut with ⟨yv, rfl, hCrY⟩
+      let ueRest :=
+        CC.Full.mergeFvs
+          ((CC.Full.usedE (G + 1) (e1 G)).drop 1)
+          ((CC.Full.usedE (G + 1) (e2 G)).drop 1)
+      have hLen1 : ((CC.Full.usedE (G + 1) (e1 G)).drop 1).length = G := by
+        have hLenBody : (CC.Full.usedE (G + 1) (e1 G)).length = G + 1 := CC.Full.usedE_length (G + 1) (e1 G)
+        simpa [hLenBody] using List.length_drop 1 (CC.Full.usedE (G + 1) (e1 G))
+      have hLen2 : ((CC.Full.usedE (G + 1) (e2 G)).drop 1).length = G := by
+        have hLenBody : (CC.Full.usedE (G + 1) (e2 G)).length = G + 1 := CC.Full.usedE_length (G + 1) (e2 G)
+        simpa [hLenBody] using List.length_drop 1 (CC.Full.usedE (G + 1) (e2 G))
+      have hLenRest : ueRest.length = G := by
+        have hLenTail : ((CC.Full.usedE (G + 1) (e1 G)).drop 1).length =
+            ((CC.Full.usedE (G + 1) (e2 G)).drop 1).length := by
+          rw [hLen1, hLen2]
+        calc
+          ueRest.length = ((CC.Full.usedE (G + 1) (e1 G)).drop 1).length := by
+            dsimp [ueRest]
+            exact mergeFvs_length_eq
+              (ue1 := (CC.Full.usedE (G + 1) (e1 G)).drop 1)
+              (ue2 := (CC.Full.usedE (G + 1) (e2 G)).drop 1)
+              hLenTail
+          _ = G := hLen1
+      have hLtX : x < G := hBound _ _ hInX
+      have hLookupX1 :
+          CC.Full.oneE? x (CC.Full.oneFvs x G)
+            (CC.Full.unmerge1 (CC.Full.oneFvs x G) ueRest eE) = some (.VInl yv) := by
+        exact oneE?_oneFvs_unmerge1_of_merge
+          (x := x)
+          (G := G)
+          (ue2 := ueRest)
+          (eE := eE)
+          (v := .VInl yv)
+          hLtX
+          hLenRest
+          hLookupX
+      have hVarBody :
+          ∀ v n,
+            (v, n) ∈ ((x1, G) :: Γ) →
+              VarOkCrIfPresent s1 s2'
+                (CC.Full.usedE (G + 1) (e1 G))
+                (let ue1Body := CC.Full.usedE (G + 1) (e1 G)
+                 let ue2Body := CC.Full.usedE (G + 1) (e2 G)
+                 let ue1 := ue1Body.drop 1
+                 let ue2 := ue2Body.drop 1
+                 let ueRest := CC.Full.mergeFvs ue1 ue2
+                 let eRest := CC.Full.unmerge2 (CC.Full.oneFvs x G) ueRest eE
+                 let eL0 := CC.Full.unmerge1 ue1 ue2 eRest
+                 CC.Full.pushEnv yv (CC.Full.headFlag ue1Body) eL0)
+                v
+                n :=
+        ccCase_left_body_varOkIfPresent
+          (hCrY := hCrY)
+          (hVar := hVar)
+          (hBound := hBound)
+      have hBoundBody :
+          ∀ v n,
+            (v, n) ∈ ((x1, G) :: Γ) →
+            n < G + 1 :=
+        ccBind_body_bound (G := G) (Γ := Γ) (x1 := x1) hBound
+      rcases hBody hCrY (hEqL x1 G) hVarBody hBoundBody with ⟨r2, hEvalBody, hCrR⟩
+      have hEvalCase :
+          Closed.Eval s2' h
+            (Closed.Exp.ECase (.VInl yv)
+              (fun y =>
+                let ue1Body := CC.Full.usedE (G + 1) (e1 G)
+                let ue2Body := CC.Full.usedE (G + 1) (e2 G)
+                let ue1 := ue1Body.drop 1
+                let ue2 := ue2Body.drop 1
+                let ueRest := CC.Full.mergeFvs ue1 ue2
+                let eRest := CC.Full.unmerge2 (CC.Full.oneFvs x G) ueRest eE
+                let eL0 := CC.Full.unmerge1 ue1 ue2 eRest
+                let eL := CC.Full.pushEnv y (CC.Full.headFlag ue1Body) eL0
+                (ccExp' fuel (G + 1) (e1 G) s2 hWf.2.1).payloadE' eL)
+              (fun z =>
+                let ue1Body := CC.Full.usedE (G + 1) (e1 G)
+                let ue2Body := CC.Full.usedE (G + 1) (e2 G)
+                let ue1 := ue1Body.drop 1
+                let ue2 := ue2Body.drop 1
+                let ueRest := CC.Full.mergeFvs ue1 ue2
+                let eRest := CC.Full.unmerge2 (CC.Full.oneFvs x G) ueRest eE
+                let eR0 := CC.Full.unmerge2 ue1 ue2 eRest
+                let eR := CC.Full.pushEnv z (CC.Full.headFlag ue2Body) eR0
+                (ccExp' fuel (G + 1) (e2 G) (ccExp' fuel (G + 1) (e1 G) s2 hWf.2.1).sE
+                  hWf.2.2).payloadE' eR))
+            r2 :=
+        Closed.Eval.EvalCaseL (s := s2') (h1 := h) (v := yv) (e1 := fun y =>
+          let ue1Body := CC.Full.usedE (G + 1) (e1 G)
+          let ue2Body := CC.Full.usedE (G + 1) (e2 G)
+          let ue1 := ue1Body.drop 1
+          let ue2 := ue2Body.drop 1
+          let ueRest := CC.Full.mergeFvs ue1 ue2
+          let eRest := CC.Full.unmerge2 (CC.Full.oneFvs x G) ueRest eE
+          let eL0 := CC.Full.unmerge1 ue1 ue2 eRest
+          let eL := CC.Full.pushEnv y (CC.Full.headFlag ue1Body) eL0
+          (ccExp' fuel (G + 1) (e1 G) s2 hWf.2.1).payloadE' eL)
+          (e2 := fun z =>
+            let ue1Body := CC.Full.usedE (G + 1) (e1 G)
+            let ue2Body := CC.Full.usedE (G + 1) (e2 G)
+            let ue1 := ue1Body.drop 1
+            let ue2 := ue2Body.drop 1
+            let ueRest := CC.Full.mergeFvs ue1 ue2
+            let eRest := CC.Full.unmerge2 (CC.Full.oneFvs x G) ueRest eE
+            let eR0 := CC.Full.unmerge2 ue1 ue2 eRest
+            let eR := CC.Full.pushEnv z (CC.Full.headFlag ue2Body) eR0
+            (ccExp' fuel (G + 1) (e2 G) (ccExp' fuel (G + 1) (e1 G) s2 hWf.2.1).sE
+              hWf.2.2).payloadE' eR)
+          (r := r2)
+          hEvalBody
+      refine ⟨r2, ?_, hCrR⟩
+      have hEvalPayload :
+          Closed.Eval s2' h
+            (CC.Full.withOneE x
+              (CC.Full.oneFvs x G)
+              (CC.Full.unmerge1
+                (CC.Full.oneFvs x G)
+                (CC.Full.mergeFvs
+                  ((CC.Full.usedE (G + 1) (e1 G)).drop 1)
+                  ((CC.Full.usedE (G + 1) (e2 G)).drop 1))
+                eE)
+              (fun xv =>
+                Closed.Exp.ECase xv
+                  (fun y =>
+                    let ue1Body := CC.Full.usedE (G + 1) (e1 G)
+                    let ue2Body := CC.Full.usedE (G + 1) (e2 G)
+                    let ue1 := ue1Body.drop 1
+                    let ue2 := ue2Body.drop 1
+                    let ueRest := CC.Full.mergeFvs ue1 ue2
+                    let eRest := CC.Full.unmerge2 (CC.Full.oneFvs x G) ueRest eE
+                    let eL0 := CC.Full.unmerge1 ue1 ue2 eRest
+                    let eL := CC.Full.pushEnv y (CC.Full.headFlag ue1Body) eL0
+                    (ccExp' fuel (G + 1) (e1 G) s2 hWf.2.1).payloadE' eL)
+                  (fun z =>
+                    let ue1Body := CC.Full.usedE (G + 1) (e1 G)
+                    let ue2Body := CC.Full.usedE (G + 1) (e2 G)
+                    let ue1 := ue1Body.drop 1
+                    let ue2 := ue2Body.drop 1
+                    let ueRest := CC.Full.mergeFvs ue1 ue2
+                    let eRest := CC.Full.unmerge2 (CC.Full.oneFvs x G) ueRest eE
+                    let eR0 := CC.Full.unmerge2 ue1 ue2 eRest
+                    let eR := CC.Full.pushEnv z (CC.Full.headFlag ue2Body) eR0
+                    (ccExp' fuel (G + 1) (e2 G) (ccExp' fuel (G + 1) (e1 G) s2 hWf.2.1).sE
+                      hWf.2.2).payloadE' eR)))
+            r2 :=
+        withOneE_eval_of_some hLookupX1 hEvalCase
+      simpa [ccExp'] using hEvalPayload
+
+theorem ccExp'_case_right_sim
+    {s1 : CPS.Closures} {s2 s2' : Closed.Closures}
+    {h : Closed.Heap}
+    {Γ : List (CPS.Val × Nat)}
+    {fuel G x : Nat} {x1 : CPS.Val}
+    {e1s e2s : CPS.Val → CPS.Exp CPS.Val} {e1 e2 : Nat → CPS.Exp Nat}
+    {eE : List Closed.Val} {r1 : CPS.Result}
+    (hEq : CPS.ExpEquiv Γ (.ECase (.VInr x1) e1s e2s) (.ECase x e1 e2))
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCr s1 s2'
+            (CC.Full.mergeFvs
+              (CC.Full.oneFvs x G)
+              (CC.Full.mergeFvs
+                ((CC.Full.usedE (G + 1) (e1 G)).drop 1)
+                ((CC.Full.usedE (G + 1) (e2 G)).drop 1)))
+            eE
+            v
+            n)
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
+    (hWf : CC.Full.wfE G (.ECase x e1 e2))
+    (hBody :
+      ∀ {zv : Closed.Val},
+        Cr s1 s2' x1 zv →
+        CPS.ExpEquiv ((x1, G) :: Γ) (e2s x1) (e2 G) →
+        (∀ v n,
+          (v, n) ∈ ((x1, G) :: Γ) →
+            VarOkCrIfPresent s1 s2'
+              (CC.Full.usedE (G + 1) (e2 G))
+              (let ue1Body := CC.Full.usedE (G + 1) (e1 G)
+               let ue2Body := CC.Full.usedE (G + 1) (e2 G)
+               let ue1 := ue1Body.drop 1
+               let ue2 := ue2Body.drop 1
+               let ueRest := CC.Full.mergeFvs ue1 ue2
+               let eRest := CC.Full.unmerge2 (CC.Full.oneFvs x G) ueRest eE
+               let eR0 := CC.Full.unmerge2 ue1 ue2 eRest
+               CC.Full.pushEnv zv (CC.Full.headFlag ue2Body) eR0)
+              v
+              n) →
+        (∀ v n,
+          (v, n) ∈ ((x1, G) :: Γ) →
+            n < G + 1) →
+        ∃ r2,
+          Closed.Eval s2' h
+            ((ccExp' fuel (G + 1) (e2 G)
+                (ccExp' fuel (G + 1) (e1 G) s2 hWf.2.1).sE hWf.2.2).payloadE'
+              (let ue1Body := CC.Full.usedE (G + 1) (e1 G)
+               let ue2Body := CC.Full.usedE (G + 1) (e2 G)
+               let ue1 := ue1Body.drop 1
+               let ue2 := ue2Body.drop 1
+               let ueRest := CC.Full.mergeFvs ue1 ue2
+               let eRest := CC.Full.unmerge2 (CC.Full.oneFvs x G) ueRest eE
+               let eR0 := CC.Full.unmerge2 ue1 ue2 eRest
+               CC.Full.pushEnv zv (CC.Full.headFlag ue2Body) eR0))
+            r2 ∧
+          CrR s1 s2' r1 r2) :
+    ∃ r2,
+      Closed.Eval s2' h
+        ((ccExp' (fuel + 1) G (.ECase x e1 e2) s2 hWf).payloadE' eE)
+        r2 ∧
+      CrR s1 s2' r1 r2 := by
+  cases hEq with
+  | EqCase _ _ _ _ _ _ _ hInX _hEqL hEqR =>
+      have hRelX :
+          VarOkCr s1 s2'
+            (CC.Full.mergeFvs
+              (CC.Full.oneFvs x G)
+              (CC.Full.mergeFvs
+                ((CC.Full.usedE (G + 1) (e1 G)).drop 1)
+                ((CC.Full.usedE (G + 1) (e2 G)).drop 1)))
+            eE
+            (.VInr x1)
+            x :=
+        hVar _ _ hInX
+      rcases varOkCr_lookup hRelX with ⟨wv, hLookupX, hCrScrut⟩
+      rcases cr_inr_inv hCrScrut with ⟨zv, rfl, hCrZ⟩
+      let ueRest :=
+        CC.Full.mergeFvs
+          ((CC.Full.usedE (G + 1) (e1 G)).drop 1)
+          ((CC.Full.usedE (G + 1) (e2 G)).drop 1)
+      have hLen1 : ((CC.Full.usedE (G + 1) (e1 G)).drop 1).length = G := by
+        have hLenBody : (CC.Full.usedE (G + 1) (e1 G)).length = G + 1 := CC.Full.usedE_length (G + 1) (e1 G)
+        simpa [hLenBody] using List.length_drop 1 (CC.Full.usedE (G + 1) (e1 G))
+      have hLen2 : ((CC.Full.usedE (G + 1) (e2 G)).drop 1).length = G := by
+        have hLenBody : (CC.Full.usedE (G + 1) (e2 G)).length = G + 1 := CC.Full.usedE_length (G + 1) (e2 G)
+        simpa [hLenBody] using List.length_drop 1 (CC.Full.usedE (G + 1) (e2 G))
+      have hLenRest : ueRest.length = G := by
+        have hLenTail : ((CC.Full.usedE (G + 1) (e1 G)).drop 1).length =
+            ((CC.Full.usedE (G + 1) (e2 G)).drop 1).length := by
+          rw [hLen1, hLen2]
+        calc
+          ueRest.length = ((CC.Full.usedE (G + 1) (e1 G)).drop 1).length := by
+            dsimp [ueRest]
+            exact mergeFvs_length_eq
+              (ue1 := (CC.Full.usedE (G + 1) (e1 G)).drop 1)
+              (ue2 := (CC.Full.usedE (G + 1) (e2 G)).drop 1)
+              hLenTail
+          _ = G := hLen1
+      have hLtX : x < G := hBound _ _ hInX
+      have hLookupX1 :
+          CC.Full.oneE? x (CC.Full.oneFvs x G)
+            (CC.Full.unmerge1 (CC.Full.oneFvs x G) ueRest eE) = some (.VInr zv) := by
+        exact oneE?_oneFvs_unmerge1_of_merge
+          (x := x)
+          (G := G)
+          (ue2 := ueRest)
+          (eE := eE)
+          (v := .VInr zv)
+          hLtX
+          hLenRest
+          hLookupX
+      have hVarBody :
+          ∀ v n,
+            (v, n) ∈ ((x1, G) :: Γ) →
+              VarOkCrIfPresent s1 s2'
+                (CC.Full.usedE (G + 1) (e2 G))
+                (let ue1Body := CC.Full.usedE (G + 1) (e1 G)
+                 let ue2Body := CC.Full.usedE (G + 1) (e2 G)
+                 let ue1 := ue1Body.drop 1
+                 let ue2 := ue2Body.drop 1
+                 let ueRest := CC.Full.mergeFvs ue1 ue2
+                 let eRest := CC.Full.unmerge2 (CC.Full.oneFvs x G) ueRest eE
+                 let eR0 := CC.Full.unmerge2 ue1 ue2 eRest
+                 CC.Full.pushEnv zv (CC.Full.headFlag ue2Body) eR0)
+                v
+                n :=
+        ccCase_right_body_varOkIfPresent
+          (hCrZ := hCrZ)
+          (hVar := hVar)
+          (hBound := hBound)
+      have hBoundBody :
+          ∀ v n,
+            (v, n) ∈ ((x1, G) :: Γ) →
+            n < G + 1 :=
+        ccBind_body_bound (G := G) (Γ := Γ) (x1 := x1) hBound
+      rcases hBody hCrZ (hEqR x1 G) hVarBody hBoundBody with ⟨r2, hEvalBody, hCrR⟩
+      have hEvalCase :
+          Closed.Eval s2' h
+            (Closed.Exp.ECase (.VInr zv)
+              (fun y =>
+                let ue1Body := CC.Full.usedE (G + 1) (e1 G)
+                let ue2Body := CC.Full.usedE (G + 1) (e2 G)
+                let ue1 := ue1Body.drop 1
+                let ue2 := ue2Body.drop 1
+                let ueRest := CC.Full.mergeFvs ue1 ue2
+                let eRest := CC.Full.unmerge2 (CC.Full.oneFvs x G) ueRest eE
+                let eL0 := CC.Full.unmerge1 ue1 ue2 eRest
+                let eL := CC.Full.pushEnv y (CC.Full.headFlag ue1Body) eL0
+                (ccExp' fuel (G + 1) (e1 G) s2 hWf.2.1).payloadE' eL)
+              (fun z =>
+                let ue1Body := CC.Full.usedE (G + 1) (e1 G)
+                let ue2Body := CC.Full.usedE (G + 1) (e2 G)
+                let ue1 := ue1Body.drop 1
+                let ue2 := ue2Body.drop 1
+                let ueRest := CC.Full.mergeFvs ue1 ue2
+                let eRest := CC.Full.unmerge2 (CC.Full.oneFvs x G) ueRest eE
+                let eR0 := CC.Full.unmerge2 ue1 ue2 eRest
+                let eR := CC.Full.pushEnv z (CC.Full.headFlag ue2Body) eR0
+                (ccExp' fuel (G + 1) (e2 G) (ccExp' fuel (G + 1) (e1 G) s2 hWf.2.1).sE
+                  hWf.2.2).payloadE' eR))
+            r2 :=
+        Closed.Eval.EvalCaseR (s := s2') (h1 := h) (v := zv) (e1 := fun y =>
+          let ue1Body := CC.Full.usedE (G + 1) (e1 G)
+          let ue2Body := CC.Full.usedE (G + 1) (e2 G)
+          let ue1 := ue1Body.drop 1
+          let ue2 := ue2Body.drop 1
+          let ueRest := CC.Full.mergeFvs ue1 ue2
+          let eRest := CC.Full.unmerge2 (CC.Full.oneFvs x G) ueRest eE
+          let eL0 := CC.Full.unmerge1 ue1 ue2 eRest
+          let eL := CC.Full.pushEnv y (CC.Full.headFlag ue1Body) eL0
+          (ccExp' fuel (G + 1) (e1 G) s2 hWf.2.1).payloadE' eL)
+          (e2 := fun z =>
+            let ue1Body := CC.Full.usedE (G + 1) (e1 G)
+            let ue2Body := CC.Full.usedE (G + 1) (e2 G)
+            let ue1 := ue1Body.drop 1
+            let ue2 := ue2Body.drop 1
+            let ueRest := CC.Full.mergeFvs ue1 ue2
+            let eRest := CC.Full.unmerge2 (CC.Full.oneFvs x G) ueRest eE
+            let eR0 := CC.Full.unmerge2 ue1 ue2 eRest
+            let eR := CC.Full.pushEnv z (CC.Full.headFlag ue2Body) eR0
+            (ccExp' fuel (G + 1) (e2 G) (ccExp' fuel (G + 1) (e1 G) s2 hWf.2.1).sE
+              hWf.2.2).payloadE' eR)
+          (r := r2)
+          hEvalBody
+      refine ⟨r2, ?_, hCrR⟩
+      have hEvalPayload :
+          Closed.Eval s2' h
+            (CC.Full.withOneE x
+              (CC.Full.oneFvs x G)
+              (CC.Full.unmerge1
+                (CC.Full.oneFvs x G)
+                (CC.Full.mergeFvs
+                  ((CC.Full.usedE (G + 1) (e1 G)).drop 1)
+                  ((CC.Full.usedE (G + 1) (e2 G)).drop 1))
+                eE)
+              (fun xv =>
+                Closed.Exp.ECase xv
+                  (fun y =>
+                    let ue1Body := CC.Full.usedE (G + 1) (e1 G)
+                    let ue2Body := CC.Full.usedE (G + 1) (e2 G)
+                    let ue1 := ue1Body.drop 1
+                    let ue2 := ue2Body.drop 1
+                    let ueRest := CC.Full.mergeFvs ue1 ue2
+                    let eRest := CC.Full.unmerge2 (CC.Full.oneFvs x G) ueRest eE
+                    let eL0 := CC.Full.unmerge1 ue1 ue2 eRest
+                    let eL := CC.Full.pushEnv y (CC.Full.headFlag ue1Body) eL0
+                    (ccExp' fuel (G + 1) (e1 G) s2 hWf.2.1).payloadE' eL)
+                  (fun z =>
+                    let ue1Body := CC.Full.usedE (G + 1) (e1 G)
+                    let ue2Body := CC.Full.usedE (G + 1) (e2 G)
+                    let ue1 := ue1Body.drop 1
+                    let ue2 := ue2Body.drop 1
+                    let ueRest := CC.Full.mergeFvs ue1 ue2
+                    let eRest := CC.Full.unmerge2 (CC.Full.oneFvs x G) ueRest eE
+                    let eR0 := CC.Full.unmerge2 ue1 ue2 eRest
+                    let eR := CC.Full.pushEnv z (CC.Full.headFlag ue2Body) eR0
+                    (ccExp' fuel (G + 1) (e2 G) (ccExp' fuel (G + 1) (e1 G) s2 hWf.2.1).sE
+                      hWf.2.2).payloadE' eR)))
+            r2 :=
+        withOneE_eval_of_some hLookupX1 hEvalCase
+      simpa [ccExp'] using hEvalPayload
 
 theorem ccCont_body_varOkIfPresent
     {s1 : CPS.Closures} {s2 : Closed.Closures}
