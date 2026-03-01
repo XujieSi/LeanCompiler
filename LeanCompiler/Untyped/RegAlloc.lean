@@ -607,7 +607,6 @@ theorem setMem_foldl_assignColors_of_mem
                   simpa [hRx] using ih (acc := acc) (Or.inr hTail)
               | some c =>
                   simpa [hRx] using ih (acc := setAdd c acc) (Or.inr hTail)
-
 theorem mem_setAdd_of_mem {x y : Nat} {s : NSet} :
     x ∈ s →
       x ∈ setAdd y s := by
@@ -615,6 +614,35 @@ theorem mem_setAdd_of_mem {x y : Nat} {s : NSet} :
   exact (setMem_eq_true_iff_mem).1 <|
     setMem_setAdd_of_true (y := y) ((setMem_eq_true_iff_mem).2 hIn)
 
+theorem mem_setAdd_of_eq {x y : Nat} {s : NSet} (h : x = y) : x ∈ setAdd y s := by
+  rw [h]
+  exact (setMem_eq_true_iff_mem (x := y) (s := setAdd y s)).1 (setMem_setAdd_self y s)
+
+theorem foldl_setAdd_mem_acc {x : Nat} (s1 : NSet) {acc : NSet} (h : x ∈ acc) :
+    x ∈ s1.foldl (fun a y => setAdd y a) acc := by
+  induction s1 generalizing acc with
+  | nil => exact h
+  | cons y s1 ih =>
+    exact ih (mem_setAdd_of_mem h)
+
+theorem foldl_setAdd_mem_list {x : Nat} (s1 : NSet) {acc : NSet} (h : x ∈ s1) :
+    x ∈ s1.foldl (fun a y => setAdd y a) acc := by
+  induction s1 generalizing acc with
+  | nil => contradiction
+  | cons y s1 ih =>
+    cases h with
+    | head _ =>
+      exact foldl_setAdd_mem_acc s1 (mem_setAdd_of_eq rfl)
+    | tail _ hTail =>
+      exact ih hTail
+
+theorem mem_setUnion_left {x : Nat} {s1 s2 : NSet} : x ∈ s1 → x ∈ setUnion s1 s2 := by
+  intro h
+  exact foldl_setAdd_mem_list s1 h
+
+theorem mem_setUnion_right {x : Nat} {s1 s2 : NSet} : x ∈ s2 → x ∈ setUnion s1 s2 := by
+  intro h
+  exact foldl_setAdd_mem_acc s1 h
 theorem mem_neighborsStep_of_mem
     {sl nb : Nat} {acc : NSet} {e : Nat × Nat} :
     nb ∈ acc →
@@ -770,6 +798,74 @@ theorem chooseReg_ne_of_edge_symm
 
 @[simp] def chooseRegs (nslots : Nat) (interf : ESet) (ra0 : SlotAlloc) : SlotAlloc :=
   (List.range nslots).foldl (chooseRegsStep interf) ra0
+
+theorem chooseRegsStep_sound
+    {interf : ESet} {ra : SlotAlloc} {tgt sl sl' : Nat} :
+    edgeCanon sl sl' ∈ interf →
+    (∀ sl, edgeCanon sl sl ∉ interf) →
+    (∀ r1 r2, ra sl = some r1 → ra sl' = some r2 → r1 ≠ r2) →
+    ∀ r1 r2, chooseRegsStep interf ra tgt sl = some r1 →
+      chooseRegsStep interf ra tgt sl' = some r2 → r1 ≠ r2 := by
+  intro hEdge hNoSelf hRa r1 r2 hSl1 hSl2
+  simp only [chooseRegsStep] at hSl1 hSl2
+  cases hTgt : ra tgt
+  case none =>
+    simp only [hTgt, allocSet] at hSl1 hSl2
+    by_cases h1 : sl = tgt
+    · by_cases h2 : sl' = tgt
+      · rw [h1, h2] at hEdge
+        exact False.elim (hNoSelf _ hEdge)
+      · simp only [if_pos h1, if_neg h2] at hSl1 hSl2
+        have hEqR1 : r1 = chooseReg interf ra tgt := by cases hSl1; rfl
+        subst hEqR1
+        have hEdgeSym : edgeCanon sl' tgt ∈ interf := by
+          rw [h1] at hEdge
+          rwa [edgeCanon_sym sl' tgt]
+        exact chooseReg_ne_of_edge hEdgeSym hSl2
+    · by_cases h2 : sl' = tgt
+      · simp only [if_neg h1, if_pos h2] at hSl1 hSl2
+        have hEqR2 : r2 = chooseReg interf ra tgt := by cases hSl2; rfl
+        subst hEqR2
+        have hEdgeSym : edgeCanon tgt sl ∈ interf := by
+          rw [h2] at hEdge
+          rwa [edgeCanon_sym tgt sl]
+        have hNe := chooseReg_ne_of_edge_symm hEdgeSym hSl1
+        intro hEq
+        exact hNe hEq.symm
+      · simp only [if_neg h1, if_neg h2] at hSl1 hSl2
+        exact hRa r1 r2 hSl1 hSl2
+  case some r =>
+    simp only [hTgt] at hSl1 hSl2
+    exact hRa r1 r2 hSl1 hSl2
+
+theorem foldl_chooseRegsStep_sound
+    {xs : List Nat} {interf : ESet} {ra : SlotAlloc} {sl sl' : Nat} :
+    edgeCanon sl sl' ∈ interf →
+    (∀ sl, edgeCanon sl sl ∉ interf) →
+    (∀ r1 r2, ra sl = some r1 → ra sl' = some r2 → r1 ≠ r2) →
+    ∀ r1 r2, (xs.foldl (chooseRegsStep interf) ra) sl = some r1 →
+      (xs.foldl (chooseRegsStep interf) ra) sl' = some r2 → r1 ≠ r2 := by
+  intro hEdge hNoSelf hRa
+  induction xs generalizing ra with
+  | nil =>
+    intro r1 r2 h1 h2
+    exact hRa r1 r2 h1 h2
+  | cons tgt xs ih =>
+    intro r1 r2 h1 h2
+    apply ih (ra := chooseRegsStep interf ra tgt)
+    · exact chooseRegsStep_sound hEdge hNoSelf hRa
+    · exact h1
+    · exact h2
+
+theorem chooseRegs_sound
+    {nslots : Nat} {interf : ESet} {ra0 : SlotAlloc} {sl sl' : Nat} :
+    edgeCanon sl sl' ∈ interf →
+    (∀ sl, edgeCanon sl sl ∉ interf) →
+    (∀ r1 r2, ra0 sl = some r1 → ra0 sl' = some r2 → r1 ≠ r2) →
+    ∀ r1 r2, chooseRegs nslots interf ra0 sl = some r1 →
+      chooseRegs nslots interf ra0 sl' = some r2 → r1 ≠ r2 := by
+  intro hEdge hNoSelf hRa
+  exact foldl_chooseRegsStep_sound hEdge hNoSelf hRa
 
 @[simp] def raMax (nslots : Nat) (ra : SlotAlloc) : Nat :=
   (List.range nslots).foldl (fun m sl => Nat.max m (allocSlot ra sl + 1)) 0
