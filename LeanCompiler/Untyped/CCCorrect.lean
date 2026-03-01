@@ -4993,6 +4993,168 @@ theorem ccBind_primop_correct_exact
     (hBound := hBound)
     (hHeap := hHeap)
 
+theorem ccExp'_bind_case_sim_exact_of_post
+    {s1 s1' : CPS.Closures} {s2 : Closed.Closures}
+    {h1 h1' : CPS.Heap} {h2 : Closed.Heap}
+    {G : Nat} {Γ : List (CPS.Val × Nat)}
+    {fuel : Nat} {p1 : CPS.Primop CPS.Val} {p2 : CPS.Primop Nat}
+    {e1 : CPS.Val → CPS.Exp CPS.Val} {e2 : Nat → CPS.Exp Nat}
+    {eE : List Closed.Val} {x1 : CPS.Val} {r1 : CPS.Result}
+    (hEq : CPS.ExpEquiv Γ (.Bind p1 e1) (.Bind p2 e2))
+    (hEvalP : CPS.EvalP s1 h1 p1 s1' h1' x1)
+    (hWf : CC.Full.wfE G (.Bind p2 e2))
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCr s1 s2
+            (CC.Full.mergeFvs (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1))
+            eE
+            v
+            n)
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
+    (hPost :
+      PrimopExactPost s1' h1' x1
+        (ccPrimop' fuel G p2 s2 hWf.1)
+        h2
+        (CC.Full.unmerge1 (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1) eE))
+    (hBody :
+      ∀ {h2' : Closed.Heap} {xv : Closed.Val},
+        Cr s1' (ccPrimop' fuel G p2 s2 hWf.1).sP x1 xv →
+        HeapCr s1' (ccPrimop' fuel G p2 s2 hWf.1).sP h1' h2' →
+        CPS.ExpEquiv ((x1, G) :: Γ) (e1 x1) (e2 G) →
+        (∀ v n,
+          (v, n) ∈ ((x1, G) :: Γ) →
+            VarOkCrIfPresent s1' (ccPrimop' fuel G p2 s2 hWf.1).sP
+              (CC.Full.usedE (G + 1) (e2 G))
+              (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+               let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+               CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest)
+              v n) →
+        (∀ v n,
+          (v, n) ∈ ((x1, G) :: Γ) →
+            n < G + 1) →
+        ∃ r2,
+          Closed.Eval (ccPrimop' fuel G p2 s2 hWf.1).sP h2'
+            ((ccExp' fuel (G + 1) (e2 G) (ccPrimop' fuel G p2 s2 hWf.1).sP hWf.2).payloadE'
+              (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+               let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+               CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest))
+            r2 ∧
+          CrR s1' (ccPrimop' fuel G p2 s2 hWf.1).sP r1 r2) :
+    ∃ r2,
+      Closed.Eval (ccPrimop' fuel G p2 s2 hWf.1).sP h2
+        ((ccExp' (fuel + 1) G (.Bind p2 e2) s2 hWf).payloadE' eE)
+        r2 ∧
+      CrR s1' (ccPrimop' fuel G p2 s2 hWf.1).sP r1 r2 := by
+  rcases hPost with ⟨h2', xv, hLiftPrim, hCrX, hHeap'⟩
+  let pr := ccPrimop' fuel G p2 s2 hWf.1
+  let er := ccExp' fuel (G + 1) (e2 G) pr.sP hWf.2
+  have hPrim :
+      ∀ {r2 : Closed.Result},
+        Closed.Eval pr.sP h2'
+          (er.payloadE'
+            (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+             let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+             CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest))
+          r2 →
+        Closed.Eval pr.sP h2
+          ((ccExp' (fuel + 1) G (.Bind p2 e2) s2 hWf).payloadE' eE)
+          r2 := by
+    intro r2 hEvalBody
+    exact hLiftPrim
+      (k := fun x =>
+        er.payloadE'
+          (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+           let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+           CC.Full.pushEnv x (CC.Full.headFlag ueBody) eRest))
+      (r := r2)
+      (by simpa using hEvalBody)
+  exact ccExp'_bind_case_sim_exact
+    (hEq := hEq)
+    (hEvalP := hEvalP)
+    (hWf := hWf)
+    (xv := xv)
+    (hCrX := hCrX)
+    (hVar := hVar)
+    (hBound := hBound)
+    (hPrim := hPrim)
+    (hBody := fun hEqBody hVarBody hBoundBody =>
+      hBody hCrX hHeap' hEqBody hVarBody hBoundBody)
+
+theorem ccExp'_bind_case_sim_exact_of_primop
+    {s1 s1' : CPS.Closures} {s2 : Closed.Closures}
+    {h1 h1' : CPS.Heap} {h2 : Closed.Heap}
+    {G : Nat} {Γ : List (CPS.Val × Nat)}
+    {fuel : Nat} {p1 : CPS.Primop CPS.Val} {p2 : CPS.Primop Nat}
+    {e1 : CPS.Val → CPS.Exp CPS.Val} {e2 : Nat → CPS.Exp Nat}
+    {eE : List Closed.Val} {x1 : CPS.Val} {r1 : CPS.Result}
+    (hEq : CPS.ExpEquiv Γ (.Bind p1 e1) (.Bind p2 e2))
+    (hEvalP : CPS.EvalP s1 h1 p1 s1' h1' x1)
+    (hEnough : EnoughPrimopFuel G fuel p2)
+    (hWf : CC.Full.wfE G (.Bind p2 e2))
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCr s1 s2
+            (CC.Full.mergeFvs (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1))
+            eE
+            v
+            n)
+    (hLen :
+      eE.length =
+        CC.Full.envProd
+          (CC.Full.mergeFvs (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1)))
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
+    (hHeap : HeapCr s1 s2 h1 h2)
+    (hBody :
+      ∀ {h2' : Closed.Heap} {xv : Closed.Val},
+        Cr s1' (ccPrimop' fuel G p2 s2 hWf.1).sP x1 xv →
+        HeapCr s1' (ccPrimop' fuel G p2 s2 hWf.1).sP h1' h2' →
+        CPS.ExpEquiv ((x1, G) :: Γ) (e1 x1) (e2 G) →
+        (∀ v n,
+          (v, n) ∈ ((x1, G) :: Γ) →
+            VarOkCrIfPresent s1' (ccPrimop' fuel G p2 s2 hWf.1).sP
+              (CC.Full.usedE (G + 1) (e2 G))
+              (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+               let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+               CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest)
+              v n) →
+        (∀ v n,
+          (v, n) ∈ ((x1, G) :: Γ) →
+            n < G + 1) →
+        ∃ r2,
+          Closed.Eval (ccPrimop' fuel G p2 s2 hWf.1).sP h2'
+            ((ccExp' fuel (G + 1) (e2 G) (ccPrimop' fuel G p2 s2 hWf.1).sP hWf.2).payloadE'
+              (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+               let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+               CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest))
+            r2 ∧
+          CrR s1' (ccPrimop' fuel G p2 s2 hWf.1).sP r1 r2) :
+    ∃ r2,
+      Closed.Eval (ccPrimop' fuel G p2 s2 hWf.1).sP h2
+        ((ccExp' (fuel + 1) G (.Bind p2 e2) s2 hWf).payloadE' eE)
+        r2 ∧
+      CrR s1' (ccPrimop' fuel G p2 s2 hWf.1).sP r1 r2 := by
+  cases hEq with
+  | EqBind _ _ _ _ _ hEqPrim hEqBody =>
+      exact ccExp'_bind_case_sim_exact_of_post
+        (hEq := .EqBind Γ p1 p2 e1 e2 hEqPrim hEqBody)
+        (hEvalP := hEvalP)
+        (hWf := hWf)
+        (hVar := hVar)
+        (hBound := hBound)
+        (hPost := ccBind_primop_correct_exact
+          (hEvalP := hEvalP)
+          (hEnough := hEnough)
+          (hEq := hEqPrim)
+          (hWf := hWf.1)
+          (hVar := hVar)
+          (hLen := hLen)
+          (hBound := hBound)
+          (hHeap := hHeap))
+        (hBody := fun hCrX hHeap' hEqBody' hVarBody hBoundBody =>
+          hBody hCrX hHeap' hEqBody' hVarBody hBoundBody)
+
 theorem ccCont_body_varOkIfPresent
     {s1 : CPS.Closures} {s2 : Closed.Closures}
     {l1 G : Nat} {Γ : List (CPS.Val × Nat)}
