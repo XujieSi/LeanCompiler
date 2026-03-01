@@ -651,6 +651,36 @@ theorem withTwoE_bind_correct_of_some
   | succ G ih =>
       simpa [CC.Full.oneFvs, ih]
 
+@[simp] theorem envProd_oneFvs_of_ge
+    {x G : Nat} (hLe : G ≤ x) :
+    CC.Full.envProd (CC.Full.oneFvs x G) = 0 := by
+  induction G generalizing x with
+  | zero =>
+      simp [CC.Full.oneFvs, CC.Full.envProd]
+  | succ G ih =>
+      have hNe : x ≠ G := by
+        have hGt : G < x := Nat.lt_of_lt_of_le (Nat.lt_succ_self G) hLe
+        exact fun hEq => Nat.lt_irrefl _ (hEq ▸ hGt)
+      have hLe' : G ≤ x := Nat.le_trans (Nat.le_succ G) hLe
+      simp [CC.Full.oneFvs, CC.Full.envProd, hNe, ih hLe']
+
+@[simp] theorem envProd_oneFvs_self (x : Nat) :
+    CC.Full.envProd (CC.Full.oneFvs x x) = 0 :=
+  envProd_oneFvs_of_ge (x := x) (G := x) (Nat.le_refl x)
+
+@[simp] theorem envProd_oneFvs_of_lt
+    {x G : Nat} (hLt : x < G) :
+    CC.Full.envProd (CC.Full.oneFvs x G) = 1 := by
+  induction G generalizing x with
+  | zero =>
+      cases Nat.not_lt_zero x hLt
+  | succ G ih =>
+      by_cases hEq : x = G
+      · subst hEq
+        simp [CC.Full.oneFvs, CC.Full.envProd]
+      · have hLtG : x < G := Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hLt) hEq
+        simp [CC.Full.oneFvs, CC.Full.envProd, hEq, ih hLtG]
+
 theorem mergeFvs_length_eq :
     ∀ {ue1 ue2 : CC.Full.Fvs},
       ue1.length = ue2.length →
@@ -694,6 +724,110 @@ theorem mergeFvs_length_eq :
           simp [CC.Full.unmerge2]
       | cons b2 ue2 =>
           cases b1 <;> cases b2 <;> simp [CC.Full.unmerge2, ih]
+
+theorem unmerge1_length_of_envProd_merge
+    {α : Type} {ue1 ue2 : CC.Full.Fvs} {eE : List α} :
+    ue1.length = ue2.length →
+    eE.length = CC.Full.envProd (CC.Full.mergeFvs ue1 ue2) →
+    (CC.Full.unmerge1 (var := α) ue1 ue2 eE).length = CC.Full.envProd ue1 := by
+  intro hLen
+  induction ue1 generalizing ue2 eE with
+  | nil =>
+      cases ue2 with
+      | nil =>
+          intro hEnv
+          simp [CC.Full.unmerge1, CC.Full.envProd]
+      | cons b ue2 =>
+          simp at hLen
+  | cons b1 ue1 ih =>
+      cases ue2 with
+      | nil =>
+          simp at hLen
+      | cons b2 ue2 =>
+          have hLenTail : ue1.length = ue2.length := Nat.succ.inj hLen
+          intro hEnv
+          cases b1 <;> cases b2
+          · simpa [CC.Full.unmerge1, CC.Full.mergeFvs, CC.Full.envProd] using
+              ih hLenTail hEnv
+          · cases eE with
+            | nil =>
+                simp [CC.Full.mergeFvs, CC.Full.envProd] at hEnv
+            | cons x eE =>
+                have hEnvTail :
+                    eE.length = CC.Full.envProd (CC.Full.mergeFvs ue1 ue2) := by
+                  simpa [CC.Full.mergeFvs, CC.Full.envProd] using Nat.succ.inj hEnv
+                simpa [CC.Full.unmerge1, CC.Full.mergeFvs, CC.Full.envProd] using
+                  ih hLenTail hEnvTail
+          · cases eE with
+            | nil =>
+                simp [CC.Full.mergeFvs, CC.Full.envProd] at hEnv
+            | cons x eE =>
+                have hEnvTail :
+                    eE.length = CC.Full.envProd (CC.Full.mergeFvs ue1 ue2) := by
+                  simpa [CC.Full.mergeFvs, CC.Full.envProd] using Nat.succ.inj hEnv
+                simpa [CC.Full.unmerge1, CC.Full.mergeFvs, CC.Full.envProd] using
+                  ih hLenTail hEnvTail
+          · cases eE with
+            | nil =>
+                simp [CC.Full.mergeFvs, CC.Full.envProd] at hEnv
+            | cons x eE =>
+                have hEnvTail :
+                    eE.length = CC.Full.envProd (CC.Full.mergeFvs ue1 ue2) := by
+                  simpa [CC.Full.mergeFvs, CC.Full.envProd] using Nat.succ.inj hEnv
+                simpa [CC.Full.unmerge1, CC.Full.mergeFvs, CC.Full.envProd] using
+                  ih hLenTail hEnvTail
+
+theorem unmerge2_length_of_envProd_merge
+    {α : Type} {ue1 ue2 : CC.Full.Fvs} {eE : List α} :
+    ue1.length = ue2.length →
+    eE.length = CC.Full.envProd (CC.Full.mergeFvs ue1 ue2) →
+    (CC.Full.unmerge2 (var := α) ue1 ue2 eE).length = CC.Full.envProd ue2 := by
+  intro hLen
+  induction ue1 generalizing ue2 eE with
+  | nil =>
+      cases ue2 with
+      | nil =>
+          intro hEnv
+          simp [CC.Full.unmerge2, CC.Full.envProd]
+      | cons b ue2 =>
+          simp at hLen
+  | cons b1 ue1 ih =>
+      cases ue2 with
+      | nil =>
+          simp at hLen
+      | cons b2 ue2 =>
+          have hLenTail : ue1.length = ue2.length := Nat.succ.inj hLen
+          intro hEnv
+          cases b1 <;> cases b2
+          · simpa [CC.Full.unmerge2, CC.Full.mergeFvs, CC.Full.envProd] using
+              ih hLenTail hEnv
+          · cases eE with
+            | nil =>
+                simp [CC.Full.mergeFvs, CC.Full.envProd] at hEnv
+            | cons x eE =>
+                have hEnvTail :
+                    eE.length = CC.Full.envProd (CC.Full.mergeFvs ue1 ue2) := by
+                  simpa [CC.Full.mergeFvs, CC.Full.envProd] using Nat.succ.inj hEnv
+                simpa [CC.Full.unmerge2, CC.Full.mergeFvs, CC.Full.envProd] using
+                  ih hLenTail hEnvTail
+          · cases eE with
+            | nil =>
+                simp [CC.Full.mergeFvs, CC.Full.envProd] at hEnv
+            | cons x eE =>
+                have hEnvTail :
+                    eE.length = CC.Full.envProd (CC.Full.mergeFvs ue1 ue2) := by
+                  simpa [CC.Full.mergeFvs, CC.Full.envProd] using Nat.succ.inj hEnv
+                simpa [CC.Full.unmerge2, CC.Full.mergeFvs, CC.Full.envProd] using
+                  ih hLenTail hEnvTail
+          · cases eE with
+            | nil =>
+                simp [CC.Full.mergeFvs, CC.Full.envProd] at hEnv
+            | cons x eE =>
+                have hEnvTail :
+                    eE.length = CC.Full.envProd (CC.Full.mergeFvs ue1 ue2) := by
+                  simpa [CC.Full.mergeFvs, CC.Full.envProd] using Nat.succ.inj hEnv
+                simpa [CC.Full.unmerge2, CC.Full.mergeFvs, CC.Full.envProd] using
+                  ih hLenTail hEnvTail
 
 theorem oneE?_oneFvs_unmerge1_of_merge
     {x G : Nat} {ue2 : CC.Full.Fvs} {eE : List Closed.Val} {v : Closed.Val} :
@@ -968,6 +1102,71 @@ theorem oneE?_oneFvs_self_cons
             CC.Full.oneE? x (CC.Full.oneFvs x G) (v :: eE) = some v :=
           ih hLtG
         simp [CC.Full.oneE?, CC.Full.oneFvs, hEq, hNeLen, hRec]
+
+theorem oneE?_oneFvs_exists_of_env_length
+    {x G : Nat} {eE : List Closed.Val} :
+    x < G →
+    eE.length = CC.Full.envProd (CC.Full.oneFvs x G) →
+    ∃ w, CC.Full.oneE? x (CC.Full.oneFvs x G) eE = some w := by
+  intro hLt hLen
+  have hEnvOne : eE.length = 1 := by
+    simpa [envProd_oneFvs_of_lt hLt] using hLen
+  cases eE with
+  | nil =>
+      simp at hEnvOne
+  | cons w eTail =>
+      refine ⟨w, ?_⟩
+      simpa [List.length] using oneE?_oneFvs_self_cons (x := x) (G := G) (v := w) (eE := eTail) hLt
+
+theorem oneE?_merge_left_exists_of_env_length
+    {x1 x2 G : Nat} {eE : List Closed.Val} :
+    x1 < G →
+    eE.length =
+      CC.Full.envProd (CC.Full.mergeFvs (CC.Full.oneFvs x1 G) (CC.Full.oneFvs x2 G)) →
+    ∃ w,
+      CC.Full.oneE? x1
+        (CC.Full.mergeFvs (CC.Full.oneFvs x1 G) (CC.Full.oneFvs x2 G))
+        eE = some w := by
+  intro hLt1 hLen
+  let e1 := CC.Full.unmerge1 (CC.Full.oneFvs x1 G) (CC.Full.oneFvs x2 G) eE
+  have hLen1 : e1.length = CC.Full.envProd (CC.Full.oneFvs x1 G) := by
+    dsimp [e1]
+    exact unmerge1_length_of_envProd_merge
+      (ue1 := CC.Full.oneFvs x1 G)
+      (ue2 := CC.Full.oneFvs x2 G)
+      (eE := eE)
+      (by simp [oneFvs_length])
+      hLen
+  rcases oneE?_oneFvs_exists_of_env_length (x := x1) (G := G) (eE := e1) hLt1 hLen1 with
+    ⟨w, hLookup⟩
+  exact ⟨w, oneE?_merge_of_unmerge1 (ue1 := CC.Full.oneFvs x1 G)
+    (ue2 := CC.Full.oneFvs x2 G) (eE := eE) (x := x1) (v := w)
+    (by simp [oneFvs_length]) hLookup⟩
+
+theorem oneE?_merge_right_exists_of_env_length
+    {x1 x2 G : Nat} {eE : List Closed.Val} :
+    x2 < G →
+    eE.length =
+      CC.Full.envProd (CC.Full.mergeFvs (CC.Full.oneFvs x1 G) (CC.Full.oneFvs x2 G)) →
+    ∃ w,
+      CC.Full.oneE? x2
+        (CC.Full.mergeFvs (CC.Full.oneFvs x1 G) (CC.Full.oneFvs x2 G))
+        eE = some w := by
+  intro hLt2 hLen
+  let e2 := CC.Full.unmerge2 (CC.Full.oneFvs x1 G) (CC.Full.oneFvs x2 G) eE
+  have hLen2 : e2.length = CC.Full.envProd (CC.Full.oneFvs x2 G) := by
+    dsimp [e2]
+    exact unmerge2_length_of_envProd_merge
+      (ue1 := CC.Full.oneFvs x1 G)
+      (ue2 := CC.Full.oneFvs x2 G)
+      (eE := eE)
+      (by simp [oneFvs_length])
+      hLen
+  rcases oneE?_oneFvs_exists_of_env_length (x := x2) (G := G) (eE := e2) hLt2 hLen2 with
+    ⟨w, hLookup⟩
+  exact ⟨w, oneE?_merge_of_unmerge2 (ue1 := CC.Full.oneFvs x1 G)
+    (ue2 := CC.Full.oneFvs x2 G) (eE := eE) (x := x2) (v := w)
+    (by simp [oneFvs_length]) hLookup⟩
 
 theorem ccPrimop'_unit_payload_correct
     (fuel G : Nat)
@@ -2916,6 +3115,16 @@ theorem varRel_ifPresent
   intro hRel w hLookup
   exact varRel_closure hRel hLookup
 
+theorem varRelIfPresent_mono
+    {R S : CPS.Val → Closed.Val → Prop}
+    {ue : CC.Full.Fvs} {eE : List Closed.Val}
+    {v : CPS.Val} {n : Nat}
+    (hRS : ∀ v w, R v w → S v w) :
+    VarRelIfPresent R ue eE v n →
+    VarRelIfPresent S ue eE v n := by
+  intro hRel w hLookup
+  exact hRS _ _ (hRel w hLookup)
+
 theorem varRelIfPresent_unmerge1_of_merge
     {R : CPS.Val → Closed.Val → Prop}
     {ue1 ue2 : CC.Full.Fvs} {eE : List Closed.Val}
@@ -3097,9 +3306,8 @@ mutual
     | nil :
         CrEnv s1 s2 ue eE []
     | cons :
-        ∀ {v : CPS.Val} {n : Nat} {w : Closed.Val} {Γ : List (CPS.Val × Nat)},
-        CC.Full.oneE? n ue eE = some w →
-        Cr s1 s2 v w →
+        ∀ {v : CPS.Val} {n : Nat} {Γ : List (CPS.Val × Nat)},
+        (∀ w, CC.Full.oneE? n ue eE = some w → Cr s1 s2 v w) →
         CrEnv s1 s2 ue eE Γ →
         CrEnv s1 s2 ue eE ((v, n) :: Γ)
 end
@@ -3130,14 +3338,14 @@ theorem crEnv_mem
     {Γ : List (CPS.Val × Nat)} {v : CPS.Val} {n : Nat} :
     (hEnv : CrEnv s1 s2 ue eE Γ) →
     (hIn : (v, n) ∈ Γ) →
-    VarOkCr s1 s2 ue eE v n
+    VarOkCrIfPresent s1 s2 ue eE v n
   | .nil, hIn => by
       cases hIn
-  | @CrEnv.cons _ _ _ _ v' n' w' Γ' hLookup hCr hTail, hIn => by
+  | @CrEnv.cons _ _ _ _ v' n' Γ' hRel hTail, hIn => by
       simp at hIn
       rcases hIn with hEq | hIn
       · rcases hEq with ⟨rfl, rfl⟩
-        exact varRel_of_some (R := Cr s1 s2) hLookup hCr
+        exact hRel
       · exact crEnv_mem hTail hIn
 
 theorem crEnv_mem_ifPresent
@@ -3146,9 +3354,8 @@ theorem crEnv_mem_ifPresent
     {Γ : List (CPS.Val × Nat)} {v : CPS.Val} {n : Nat} :
     (hEnv : CrEnv s1 s2 ue eE Γ) →
     (hIn : (v, n) ∈ Γ) →
-    VarOkCrIfPresent s1 s2 ue eE v n := by
-  intro hEnv hIn
-  exact varRel_ifPresent (crEnv_mem hEnv hIn)
+    VarOkCrIfPresent s1 s2 ue eE v n :=
+  crEnv_mem
 
 theorem compLoose_of_cr
     {s1 : CPS.Closures} {s2 : Closed.Closures}
@@ -3216,8 +3423,8 @@ mutual
     match hEnv with
     | .nil =>
         exact .nil
-    | .cons hLookup hCr hTail =>
-        exact .cons hLookup (cr_extends hCr hExt) (crEnv_extends hTail hExt)
+    | .cons hRel hTail =>
+        exact .cons (fun _ hLookup => cr_extends (hRel _ hLookup) hExt) (crEnv_extends hTail hExt)
 end
 
 theorem crr_extends
@@ -3273,8 +3480,10 @@ mutual
     match hEnv with
     | .nil =>
         exact .nil
-    | .cons hLookup hCr hTail =>
-        exact .cons hLookup (cr_extend hCr hExt1 hExt2) (crEnv_extend hTail hExt1 hExt2)
+    | .cons hRel hTail =>
+        exact .cons
+          (fun _ hLookup => cr_extend (hRel _ hLookup) hExt1 hExt2)
+          (crEnv_extend hTail hExt1 hExt2)
 end
 
 theorem crr_extend
@@ -3414,7 +3623,7 @@ theorem crEnv_of_forall
     {s1 : CPS.Closures} {s2 : Closed.Closures}
     {ue : CC.Full.Fvs} {eE : List Closed.Val}
     (Γ : List (CPS.Val × Nat)) :
-    (∀ v n, (v, n) ∈ Γ → VarOkCr s1 s2 ue eE v n) →
+    (∀ v n, (v, n) ∈ Γ → VarOkCrIfPresent s1 s2 ue eE v n) →
     CrEnv s1 s2 ue eE Γ := by
   intro hVar
   induction Γ with
@@ -3422,9 +3631,7 @@ theorem crEnv_of_forall
       exact .nil
   | cons p Γ ih =>
       rcases p with ⟨v, n⟩
-      have hHead : VarOkCr s1 s2 ue eE v n := hVar v n (by simp)
-      rcases varOkCr_lookup hHead with ⟨w, hLookup, hCr⟩
-      refine CrEnv.cons hLookup hCr ?_
+      refine CrEnv.cons (hVar v n (by simp)) ?_
       apply ih
       intro v' n' hIn
       exact hVar v' n' (by simp [hIn])
@@ -3610,6 +3817,68 @@ theorem ccBind_body_bound
   · rcases hEq with ⟨rfl, rfl⟩
     simpa using (Nat.lt_succ_self G)
   · exact Nat.lt_trans (hBound _ _ hIn) (Nat.lt_succ_self G)
+
+theorem ccBind_primop_varOkIfPresent
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {G : Nat} {Γ : List (CPS.Val × Nat)}
+    {p : CPS.Primop Nat} {e : Nat → CPS.Exp Nat}
+    {eE : List Closed.Val}
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCr s1 s2
+            (CC.Full.mergeFvs (CC.Full.usedP G p) ((CC.Full.usedE (G + 1) (e G)).drop 1))
+            eE
+            v
+            n) :
+    ∀ v n,
+      (v, n) ∈ Γ →
+      VarOkCrIfPresent s1 s2
+        (CC.Full.usedP G p)
+        (CC.Full.unmerge1 (CC.Full.usedP G p) ((CC.Full.usedE (G + 1) (e G)).drop 1) eE)
+        v
+        n := by
+  let up := CC.Full.usedP G p
+  let ueTail := (CC.Full.usedE (G + 1) (e G)).drop 1
+  have hLenMasks : up.length = ueTail.length := by
+    have hLenBody : (CC.Full.usedE (G + 1) (e G)).length = G + 1 := CC.Full.usedE_length (G + 1) (e G)
+    have hLenTail : ueTail.length = G := by
+      simpa [ueTail, hLenBody] using List.length_drop 1 (CC.Full.usedE (G + 1) (e G))
+    calc
+      up.length = G := CC.Full.usedP_length G p
+      _ = ueTail.length := hLenTail.symm
+  intro v n hIn
+  exact varRelIfPresent_unmerge1_of_merge
+    (ue1 := up)
+    (ue2 := ueTail)
+    (eE := eE)
+    hLenMasks
+    (varRel_ifPresent (hVar v n hIn))
+
+theorem ccBind_primop_env_length
+    {G : Nat} {p : CPS.Primop Nat} {e : Nat → CPS.Exp Nat}
+    {eE : List Closed.Val}
+    (hLen :
+      eE.length =
+        CC.Full.envProd
+          (CC.Full.mergeFvs (CC.Full.usedP G p) ((CC.Full.usedE (G + 1) (e G)).drop 1))) :
+    (CC.Full.unmerge1 (CC.Full.usedP G p) ((CC.Full.usedE (G + 1) (e G)).drop 1) eE).length =
+      CC.Full.envProd (CC.Full.usedP G p) := by
+  let up := CC.Full.usedP G p
+  let ueTail := (CC.Full.usedE (G + 1) (e G)).drop 1
+  have hLenMasks : up.length = ueTail.length := by
+    have hLenBody : (CC.Full.usedE (G + 1) (e G)).length = G + 1 := CC.Full.usedE_length (G + 1) (e G)
+    have hLenTail : ueTail.length = G := by
+      simpa [ueTail, hLenBody] using List.length_drop 1 (CC.Full.usedE (G + 1) (e G))
+    calc
+      up.length = G := CC.Full.usedP_length G p
+      _ = ueTail.length := hLenTail.symm
+  exact unmerge1_length_of_envProd_merge
+    (ue1 := up)
+    (ue2 := ueTail)
+    (eE := eE)
+    hLenMasks
+    hLen
 
 theorem ccExp'_bind_sim
     {s1 s1' : CPS.Closures} {s2 s2' : Closed.Closures}
@@ -3838,7 +4107,7 @@ theorem ccPrimop'_abs_sim_exact
     (hVar :
       ∀ v n,
         (v, n) ∈ Γ →
-          VarOkCr s1 s2 (ccContMask G f2) eE v n)
+          VarOkCrIfPresent s1 s2 (ccContMask G f2) eE v n)
     (hLen : eE.length = CC.Full.envProd (ccContMask G f2))
     (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
     (hHeap : HeapCr s1 s2 h1 h2) :
@@ -3857,9 +4126,9 @@ theorem ccPrimop'_abs_sim_exact
   have hVar' :
       ∀ v n,
         (v, n) ∈ Γ →
-          VarOkCr (f1 :: s1) pr.sP (ccContMask G f2) eE v n := by
+          VarOkCrIfPresent (f1 :: s1) pr.sP (ccContMask G f2) eE v n := by
     intro v n hIn
-    exact varRel_mono
+    exact varRelIfPresent_mono
       (R := Cr s1 s2)
       (S := Cr (f1 :: s1) pr.sP)
       (fun _ _ hCr => cr_extend hCr hCpsExt hExt)
@@ -3897,7 +4166,7 @@ theorem ccPrimop'_abs_sim_exact_post
     (hVar :
       ∀ v n,
         (v, n) ∈ Γ →
-          VarOkCr s1 s2 (ccContMask G f2) eE v n)
+          VarOkCrIfPresent s1 s2 (ccContMask G f2) eE v n)
     (hLen : eE.length = CC.Full.envProd (ccContMask G f2))
     (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
     (hHeap : HeapCr s1 s2 h1 h2) :
@@ -3974,11 +4243,15 @@ theorem ccPrimop'_pair_sim_exact
     (hVar :
       ∀ v n,
         (v, n) ∈ Γ →
-          VarOkCr s1 s2
+          VarOkCrIfPresent s1 s2
             (CC.Full.mergeFvs (CC.Full.oneFvs x2 G) (CC.Full.oneFvs y2 G))
             eE
             v
             n)
+    (hLen :
+      eE.length =
+        CC.Full.envProd (CC.Full.mergeFvs (CC.Full.oneFvs x2 G) (CC.Full.oneFvs y2 G)))
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
     (hHeap : HeapCr s1 s2 h1 h2) :
     PrimopExactPost s1 h1 (.VPair x1 y1)
       (ccPrimop' (fuel + 1) G (CPS.Primop.Pair x2 y2) s2 hWf)
@@ -3986,8 +4259,14 @@ theorem ccPrimop'_pair_sim_exact
       eE := by
   cases hEq with
   | EqPair _ _ _ _ _ hIn1 hIn2 =>
-      rcases varOkCr_lookup (hVar _ _ hIn1) with ⟨w1, hLookup1, hCr1⟩
-      rcases varOkCr_lookup (hVar _ _ hIn2) with ⟨w2, hLookup2, hCr2⟩
+      have hLt1 : x2 < G := hBound _ _ hIn1
+      have hLt2 : y2 < G := hBound _ _ hIn2
+      rcases oneE?_merge_left_exists_of_env_length (x1 := x2) (x2 := y2) (G := G) (eE := eE)
+          hLt1 hLen with ⟨w1, hLookup1⟩
+      rcases oneE?_merge_right_exists_of_env_length (x1 := x2) (x2 := y2) (G := G) (eE := eE)
+          hLt2 hLen with ⟨w2, hLookup2⟩
+      have hCr1 : Cr s1 s2 x1 w1 := hVar _ _ hIn1 w1 hLookup1
+      have hCr2 : Cr s1 s2 y1 w2 := hVar _ _ hIn2 w2 hLookup2
       refine ⟨h2, .VPair w1 w2, ?_, ?_, ?_⟩
       · intro k r hEval
         exact ccPrimop'_pair_payload_correct_of_merge
@@ -4007,7 +4286,9 @@ theorem ccPrimop'_fst_sim_exact
     (hVar :
       ∀ v n,
         (v, n) ∈ Γ →
-          VarOkCr s1 s2 (CC.Full.oneFvs x2 G) eE v n)
+          VarOkCrIfPresent s1 s2 (CC.Full.oneFvs x2 G) eE v n)
+    (hLen : eE.length = CC.Full.envProd (CC.Full.oneFvs x2 G))
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
     (hHeap : HeapCr s1 s2 h1 h2) :
     PrimopExactPost s1 h1 x1
       (ccPrimop' (fuel + 1) G (CPS.Primop.EFst x2) s2 hWf)
@@ -4015,7 +4296,10 @@ theorem ccPrimop'_fst_sim_exact
       eE := by
   cases hEq with
   | EqFst _ _ _ hIn =>
-      rcases varOkCr_lookup (hVar _ _ hIn) with ⟨w, hLookup, hCr⟩
+      have hLt : x2 < G := hBound _ _ hIn
+      rcases oneE?_oneFvs_exists_of_env_length (x := x2) (G := G) (eE := eE) hLt hLen with
+        ⟨w, hLookup⟩
+      have hCr : Cr s1 s2 (.VPair x1 y1) w := hVar _ _ hIn w hLookup
       rcases cr_pair_inv hCr with ⟨w1, w2, rfl, hCr1, _hCr2⟩
       refine ⟨h2, w1, ?_, ?_, ?_⟩
       · intro k r hEval
@@ -4034,7 +4318,9 @@ theorem ccPrimop'_snd_sim_exact
     (hVar :
       ∀ v n,
         (v, n) ∈ Γ →
-          VarOkCr s1 s2 (CC.Full.oneFvs x2 G) eE v n)
+          VarOkCrIfPresent s1 s2 (CC.Full.oneFvs x2 G) eE v n)
+    (hLen : eE.length = CC.Full.envProd (CC.Full.oneFvs x2 G))
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
     (hHeap : HeapCr s1 s2 h1 h2) :
     PrimopExactPost s1 h1 y1
       (ccPrimop' (fuel + 1) G (CPS.Primop.ESnd x2) s2 hWf)
@@ -4042,7 +4328,10 @@ theorem ccPrimop'_snd_sim_exact
       eE := by
   cases hEq with
   | EqSnd _ _ _ hIn =>
-      rcases varOkCr_lookup (hVar _ _ hIn) with ⟨w, hLookup, hCr⟩
+      have hLt : x2 < G := hBound _ _ hIn
+      rcases oneE?_oneFvs_exists_of_env_length (x := x2) (G := G) (eE := eE) hLt hLen with
+        ⟨w, hLookup⟩
+      have hCr : Cr s1 s2 (.VPair x1 y1) w := hVar _ _ hIn w hLookup
       rcases cr_pair_inv hCr with ⟨w1, w2, rfl, _hCr1, hCr2⟩
       refine ⟨h2, w2, ?_, ?_, ?_⟩
       · intro k r hEval
@@ -4061,7 +4350,9 @@ theorem ccPrimop'_inl_sim_exact
     (hVar :
       ∀ v n,
         (v, n) ∈ Γ →
-          VarOkCr s1 s2 (CC.Full.oneFvs x2 G) eE v n)
+          VarOkCrIfPresent s1 s2 (CC.Full.oneFvs x2 G) eE v n)
+    (hLen : eE.length = CC.Full.envProd (CC.Full.oneFvs x2 G))
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
     (hHeap : HeapCr s1 s2 h1 h2) :
     PrimopExactPost s1 h1 (.VInl x1)
       (ccPrimop' (fuel + 1) G (CPS.Primop.EInl x2) s2 hWf)
@@ -4069,7 +4360,10 @@ theorem ccPrimop'_inl_sim_exact
       eE := by
   cases hEq with
   | EqInl _ _ _ hIn =>
-      rcases varOkCr_lookup (hVar _ _ hIn) with ⟨w, hLookup, hCr⟩
+      have hLt : x2 < G := hBound _ _ hIn
+      rcases oneE?_oneFvs_exists_of_env_length (x := x2) (G := G) (eE := eE) hLt hLen with
+        ⟨w, hLookup⟩
+      have hCr : Cr s1 s2 x1 w := hVar _ _ hIn w hLookup
       refine ⟨h2, .VInl w, ?_, ?_, ?_⟩
       · intro k r hEval
         exact ccPrimop'_inl_payload_correct fuel G x2 s2 hWf h2 eE k r w hLookup hEval
@@ -4087,7 +4381,9 @@ theorem ccPrimop'_inr_sim_exact
     (hVar :
       ∀ v n,
         (v, n) ∈ Γ →
-          VarOkCr s1 s2 (CC.Full.oneFvs x2 G) eE v n)
+          VarOkCrIfPresent s1 s2 (CC.Full.oneFvs x2 G) eE v n)
+    (hLen : eE.length = CC.Full.envProd (CC.Full.oneFvs x2 G))
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
     (hHeap : HeapCr s1 s2 h1 h2) :
     PrimopExactPost s1 h1 (.VInr x1)
       (ccPrimop' (fuel + 1) G (CPS.Primop.EInr x2) s2 hWf)
@@ -4095,7 +4391,10 @@ theorem ccPrimop'_inr_sim_exact
       eE := by
   cases hEq with
   | EqInr _ _ _ hIn =>
-      rcases varOkCr_lookup (hVar _ _ hIn) with ⟨w, hLookup, hCr⟩
+      have hLt : x2 < G := hBound _ _ hIn
+      rcases oneE?_oneFvs_exists_of_env_length (x := x2) (G := G) (eE := eE) hLt hLen with
+        ⟨w, hLookup⟩
+      have hCr : Cr s1 s2 x1 w := hVar _ _ hIn w hLookup
       refine ⟨h2, .VInr w, ?_, ?_, ?_⟩
       · intro k r hEval
         exact ccPrimop'_inr_payload_correct fuel G x2 s2 hWf h2 eE k r w hLookup hEval
@@ -4113,7 +4412,9 @@ theorem ccPrimop'_new_sim_exact
     (hVar :
       ∀ v n,
         (v, n) ∈ Γ →
-          VarOkCr s1 s2 (CC.Full.oneFvs x2 G) eE v n)
+          VarOkCrIfPresent s1 s2 (CC.Full.oneFvs x2 G) eE v n)
+    (hLen : eE.length = CC.Full.envProd (CC.Full.oneFvs x2 G))
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
     (hHeap : HeapCr s1 s2 h1 h2) :
     PrimopExactPost s1 (x1 :: h1) (.VRef h1.length)
       (ccPrimop' (fuel + 1) G (CPS.Primop.New x2) s2 hWf)
@@ -4121,7 +4422,10 @@ theorem ccPrimop'_new_sim_exact
       eE := by
   cases hEq with
   | EqNew _ _ _ hIn =>
-      rcases varOkCr_lookup (hVar _ _ hIn) with ⟨w, hLookup, hCr⟩
+      have hLt : x2 < G := hBound _ _ hIn
+      rcases oneE?_oneFvs_exists_of_env_length (x := x2) (G := G) (eE := eE) hLt hLen with
+        ⟨w, hLookup⟩
+      have hCr : Cr s1 s2 x1 w := hVar _ _ hIn w hLookup
       refine ⟨w :: h2, .VRef h2.length, ?_, ?_, ?_⟩
       · intro k r hEval
         exact ccPrimop'_new_payload_correct fuel G x2 s2 hWf h2 eE k r w hLookup hEval
@@ -4139,7 +4443,9 @@ theorem ccPrimop'_read_sim_exact
     (hVar :
       ∀ v n,
         (v, n) ∈ Γ →
-          VarOkCr s1 s2 (CC.Full.oneFvs x2 G) eE v n)
+          VarOkCrIfPresent s1 s2 (CC.Full.oneFvs x2 G) eE v n)
+    (hLen : eE.length = CC.Full.envProd (CC.Full.oneFvs x2 G))
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
     (hHeap : HeapCr s1 s2 h1 h2)
     (hRead : CPS.lookup? h1 r = some v) :
     PrimopExactPost s1 h1 v
@@ -4148,7 +4454,10 @@ theorem ccPrimop'_read_sim_exact
       eE := by
   cases hEq with
   | EqRead _ _ _ hIn =>
-      rcases varOkCr_lookup (hVar _ _ hIn) with ⟨wRef, hLookupRef, hCrRef⟩
+      have hLt : x2 < G := hBound _ _ hIn
+      rcases oneE?_oneFvs_exists_of_env_length (x := x2) (G := G) (eE := eE) hLt hLen with
+        ⟨wRef, hLookupRef⟩
+      have hCrRef : Cr s1 s2 (.VRef r) wRef := hVar _ _ hIn wRef hLookupRef
       have hRefEq : wRef = .VRef r := cr_ref_inv hCrRef
       subst hRefEq
       rcases heapCr_lookup hHeap hRead with ⟨w, hClosedRead, hCr⟩
@@ -4170,11 +4479,15 @@ theorem ccPrimop'_write_sim_exact
     (hVar :
       ∀ v n,
         (v, n) ∈ Γ →
-          VarOkCr s1 s2
+          VarOkCrIfPresent s1 s2
             (CC.Full.mergeFvs (CC.Full.oneFvs x2 G) (CC.Full.oneFvs y2 G))
             eE
             v
             n)
+    (hLen :
+      eE.length =
+        CC.Full.envProd (CC.Full.mergeFvs (CC.Full.oneFvs x2 G) (CC.Full.oneFvs y2 G)))
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
     (hHeap : HeapCr s1 s2 h1 h2) :
     PrimopExactPost s1 (CPS.updateAt h1 r v1) .VUnit
       (ccPrimop' (fuel + 1) G (CPS.Primop.Write x2 y2) s2 hWf)
@@ -4182,10 +4495,16 @@ theorem ccPrimop'_write_sim_exact
       eE := by
   cases hEq with
   | EqWrite _ _ _ _ _ hInRef hInVal =>
-      rcases varOkCr_lookup (hVar _ _ hInRef) with ⟨wRef, hLookupRef, hCrRef⟩
+      have hLtRef : x2 < G := hBound _ _ hInRef
+      have hLtVal : y2 < G := hBound _ _ hInVal
+      rcases oneE?_merge_left_exists_of_env_length (x1 := x2) (x2 := y2) (G := G) (eE := eE)
+          hLtRef hLen with ⟨wRef, hLookupRef⟩
+      have hCrRef : Cr s1 s2 (.VRef r) wRef := hVar _ _ hInRef wRef hLookupRef
       have hRefEq : wRef = .VRef r := cr_ref_inv hCrRef
       subst hRefEq
-      rcases varOkCr_lookup (hVar _ _ hInVal) with ⟨w, hLookupVal, hCr⟩
+      rcases oneE?_merge_right_exists_of_env_length (x1 := x2) (x2 := y2) (G := G) (eE := eE)
+          hLtVal hLen with ⟨w, hLookupVal⟩
+      have hCr : Cr s1 s2 v1 w := hVar _ _ hInVal w hLookupVal
       refine ⟨Closed.updateAt h2 r w, .VUnit, ?_, ?_, ?_⟩
       · intro k r' hEval
         exact ccPrimop'_write_payload_correct_of_merge
@@ -4205,11 +4524,15 @@ theorem ccPrimop'_eq_true_sim_exact
     (hVar :
       ∀ v n,
         (v, n) ∈ Γ →
-          VarOkCr s1 s2
+          VarOkCrIfPresent s1 s2
             (CC.Full.mergeFvs (CC.Full.oneFvs x2 G) (CC.Full.oneFvs y2 G))
             eE
             v
             n)
+    (hLen :
+      eE.length =
+        CC.Full.envProd (CC.Full.mergeFvs (CC.Full.oneFvs x2 G) (CC.Full.oneFvs y2 G)))
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
     (hHeap : HeapCr s1 s2 h1 h2) :
     PrimopExactPost s1 h1 (.VInr .VUnit)
       (ccPrimop' (fuel + 1) G (CPS.Primop.Eq x2 y2) s2 hWf)
@@ -4217,8 +4540,14 @@ theorem ccPrimop'_eq_true_sim_exact
       eE := by
   cases hEq with
   | EqEq _ _ _ _ _ hIn1 hIn2 =>
-      rcases varOkCr_lookup (hVar _ _ hIn1) with ⟨w1, hLookup1, hCr1⟩
-      rcases varOkCr_lookup (hVar _ _ hIn2) with ⟨w2, hLookup2, hCr2⟩
+      have hLt1 : x2 < G := hBound _ _ hIn1
+      have hLt2 : y2 < G := hBound _ _ hIn2
+      rcases oneE?_merge_left_exists_of_env_length (x1 := x2) (x2 := y2) (G := G) (eE := eE)
+          hLt1 hLen with ⟨w1, hLookup1⟩
+      rcases oneE?_merge_right_exists_of_env_length (x1 := x2) (x2 := y2) (G := G) (eE := eE)
+          hLt2 hLen with ⟨w2, hLookup2⟩
+      have hCr1 : Cr s1 s2 (.VBase b) w1 := hVar _ _ hIn1 w1 hLookup1
+      have hCr2 : Cr s1 s2 (.VBase b) w2 := hVar _ _ hIn2 w2 hLookup2
       have hBase1 : w1 = .VBase b := cr_base_inv hCr1
       have hBase2 : w2 = .VBase b := cr_base_inv hCr2
       subst hBase1
@@ -4246,11 +4575,15 @@ theorem ccPrimop'_eq_false_sim_exact
     (hVar :
       ∀ v n,
         (v, n) ∈ Γ →
-          VarOkCr s1 s2
+          VarOkCrIfPresent s1 s2
             (CC.Full.mergeFvs (CC.Full.oneFvs x2 G) (CC.Full.oneFvs y2 G))
             eE
             v
             n)
+    (hLen :
+      eE.length =
+        CC.Full.envProd (CC.Full.mergeFvs (CC.Full.oneFvs x2 G) (CC.Full.oneFvs y2 G)))
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
     (hHeap : HeapCr s1 s2 h1 h2) :
     PrimopExactPost s1 h1 (.VInl .VUnit)
       (ccPrimop' (fuel + 1) G (CPS.Primop.Eq x2 y2) s2 hWf)
@@ -4258,8 +4591,14 @@ theorem ccPrimop'_eq_false_sim_exact
       eE := by
   cases hEq with
   | EqEq _ _ _ _ _ hIn1 hIn2 =>
-      rcases varOkCr_lookup (hVar _ _ hIn1) with ⟨w1, hLookup1, hCr1⟩
-      rcases varOkCr_lookup (hVar _ _ hIn2) with ⟨w2, hLookup2, hCr2⟩
+      have hLt1 : x2 < G := hBound _ _ hIn1
+      have hLt2 : y2 < G := hBound _ _ hIn2
+      rcases oneE?_merge_left_exists_of_env_length (x1 := x2) (x2 := y2) (G := G) (eE := eE)
+          hLt1 hLen with ⟨w1, hLookup1⟩
+      rcases oneE?_merge_right_exists_of_env_length (x1 := x2) (x2 := y2) (G := G) (eE := eE)
+          hLt2 hLen with ⟨w2, hLookup2⟩
+      have hCr1 : Cr s1 s2 (.VBase b1) w1 := hVar _ _ hIn1 w1 hLookup1
+      have hCr2 : Cr s1 s2 (.VBase b2) w2 := hVar _ _ hIn2 w2 hLookup2
       have hBase1 : w1 = .VBase b1 := cr_base_inv hCr1
       have hBase2 : w2 = .VBase b2 := cr_base_inv hCr2
       subst hBase1
@@ -4288,7 +4627,7 @@ theorem ccPrimop'_correct_exact
     (hVar :
       ∀ v n,
         (v, n) ∈ Γ →
-          VarOkCr s1 s2 (CC.Full.usedP G p2) eE v n)
+          VarOkCrIfPresent s1 s2 (CC.Full.usedP G p2) eE v n)
     (hLen : eE.length = CC.Full.envProd (CC.Full.usedP G p2))
     (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
     (hHeap : HeapCr s1 s2 h1 h2) :
@@ -4356,6 +4695,9 @@ theorem ccPrimop'_correct_exact
                 (hVar := by
                   intro v n hIn
                   simpa [CC.Full.usedP] using hVar v n hIn)
+                (hLen := by
+                  simpa [CC.Full.usedP] using hLen)
+                (hBound := hBound)
                 (hHeap := hHeap)
   | EvalFst x1 y1 =>
       cases hEq with
@@ -4378,6 +4720,9 @@ theorem ccPrimop'_correct_exact
                 (hVar := by
                   intro v n hIn
                   simpa [CC.Full.usedP] using hVar v n hIn)
+                (hLen := by
+                  simpa [CC.Full.usedP] using hLen)
+                (hBound := hBound)
                 (hHeap := hHeap)
   | EvalSnd x1 y1 =>
       cases hEq with
@@ -4400,6 +4745,9 @@ theorem ccPrimop'_correct_exact
                 (hVar := by
                   intro v n hIn
                   simpa [CC.Full.usedP] using hVar v n hIn)
+                (hLen := by
+                  simpa [CC.Full.usedP] using hLen)
+                (hBound := hBound)
                 (hHeap := hHeap)
   | EvalInl x1 =>
       cases hEq with
@@ -4421,6 +4769,9 @@ theorem ccPrimop'_correct_exact
                 (hVar := by
                   intro v n hIn
                   simpa [CC.Full.usedP] using hVar v n hIn)
+                (hLen := by
+                  simpa [CC.Full.usedP] using hLen)
+                (hBound := hBound)
                 (hHeap := hHeap)
   | EvalInr x1 =>
       cases hEq with
@@ -4442,6 +4793,9 @@ theorem ccPrimop'_correct_exact
                 (hVar := by
                   intro v n hIn
                   simpa [CC.Full.usedP] using hVar v n hIn)
+                (hLen := by
+                  simpa [CC.Full.usedP] using hLen)
+                (hBound := hBound)
                 (hHeap := hHeap)
   | EvalNew x1 =>
       cases hEq with
@@ -4463,6 +4817,9 @@ theorem ccPrimop'_correct_exact
                 (hVar := by
                   intro v n hIn
                   simpa [CC.Full.usedP] using hVar v n hIn)
+                (hLen := by
+                  simpa [CC.Full.usedP] using hLen)
+                (hBound := hBound)
                 (hHeap := hHeap)
   | EvalRead r v hRead =>
       cases hEq with
@@ -4485,6 +4842,9 @@ theorem ccPrimop'_correct_exact
                 (hVar := by
                   intro v' n hIn
                   simpa [CC.Full.usedP] using hVar v' n hIn)
+                (hLen := by
+                  simpa [CC.Full.usedP] using hLen)
+                (hBound := hBound)
                 (hHeap := hHeap)
                 (hRead := hRead)
   | EvalWrite r v =>
@@ -4509,6 +4869,9 @@ theorem ccPrimop'_correct_exact
                 (hVar := by
                   intro v' n hIn
                   simpa [CC.Full.usedP] using hVar v' n hIn)
+                (hLen := by
+                  simpa [CC.Full.usedP] using hLen)
+                (hBound := hBound)
                 (hHeap := hHeap)
   | EvalConst b =>
       cases hEq with
@@ -4546,6 +4909,9 @@ theorem ccPrimop'_correct_exact
                 (hVar := by
                   intro v' n hIn
                   simpa [CC.Full.usedP] using hVar v' n hIn)
+                (hLen := by
+                  simpa [CC.Full.usedP] using hLen)
+                (hBound := hBound)
                 (hHeap := hHeap)
   | EvalEqF b1 b2 hNe =>
       cases hEq with
@@ -4570,7 +4936,62 @@ theorem ccPrimop'_correct_exact
                 (by
                   intro v' n hIn
                   simpa [CC.Full.usedP] using hVar v' n hIn)
+                (by
+                  simpa [CC.Full.usedP] using hLen)
+                hBound
                 hHeap
+
+theorem ccBind_primop_correct_exact
+    {s1 s1' : CPS.Closures} {s2 : Closed.Closures}
+    {h1 h1' : CPS.Heap} {h2 : Closed.Heap}
+    {G : Nat} {Γ : List (CPS.Val × Nat)}
+    {fuel : Nat} {p1 : CPS.Primop CPS.Val} {p2 : CPS.Primop Nat}
+    {e2 : Nat → CPS.Exp Nat} {eE : List Closed.Val} {v1 : CPS.Val}
+    (hEvalP : CPS.EvalP s1 h1 p1 s1' h1' v1)
+    (hEnough : EnoughPrimopFuel G fuel p2)
+    (hEq : CPS.PrimopEquiv Γ p1 p2)
+    (hWf : CC.Full.wfP G p2)
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCr s1 s2
+            (CC.Full.mergeFvs (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1))
+            eE
+            v
+            n)
+    (hLen :
+      eE.length =
+        CC.Full.envProd
+          (CC.Full.mergeFvs (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1)))
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
+    (hHeap : HeapCr s1 s2 h1 h2) :
+    PrimopExactPost s1' h1' v1
+      (ccPrimop' fuel G p2 s2 hWf)
+      h2
+      (CC.Full.unmerge1 (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1) eE) := by
+  have hPrimVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCrIfPresent s1 s2
+            (CC.Full.usedP G p2)
+            (CC.Full.unmerge1 (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1) eE)
+            v
+            n :=
+    ccBind_primop_varOkIfPresent (p := p2) (e := e2) hVar
+  have hPrimLen :
+      (CC.Full.unmerge1 (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1) eE).length =
+        CC.Full.envProd (CC.Full.usedP G p2) :=
+    ccBind_primop_env_length (p := p2) (e := e2) hLen
+  exact ccPrimop'_correct_exact
+    (hEvalP := hEvalP)
+    (hEnough := hEnough)
+    (hEq := hEq)
+    (hWf := hWf)
+    (eE := CC.Full.unmerge1 (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1) eE)
+    (hVar := hPrimVar)
+    (hLen := hPrimLen)
+    (hBound := hBound)
+    (hHeap := hHeap)
 
 theorem ccCont_body_varOkIfPresent
     {s1 : CPS.Closures} {s2 : Closed.Closures}
