@@ -35,6 +35,27 @@ abbrev ESet := List (Nat × Nat)
 @[simp] def edgeUnion (es1 es2 : ESet) : ESet :=
   es1.foldl (fun acc e => if edgeMem e acc then acc else e :: acc) es2
 
+theorem setMem_eq_true_iff_mem {x : Nat} {s : NSet} :
+    setMem x s = true ↔ x ∈ s := by
+  simp [setMem, List.any_eq_true]
+
+theorem setMem_eq_false_iff_not_mem {x : Nat} {s : NSet} :
+    setMem x s = false ↔ x ∉ s := by
+  constructor
+  · intro hFalse hIn
+    have hTrue : setMem x s = true := (setMem_eq_true_iff_mem).2 hIn
+    cases hFalse.symm.trans hTrue
+  · intro hNot
+    cases hMem : setMem x s with
+    | false =>
+        rfl
+    | true =>
+        exact False.elim (hNot ((setMem_eq_true_iff_mem).1 hMem))
+
+theorem edgeMem_eq_true_iff_mem {e : Nat × Nat} {es : ESet} :
+    edgeMem e es = true ↔ e ∈ es := by
+  simp [edgeMem, List.any_eq_true]
+
 @[simp] theorem foldl_keep_init {α β : Type} (xs : List α) (init : β) :
     xs.foldl (fun acc _ => acc) init = init := by
   induction xs generalizing init with
@@ -376,15 +397,15 @@ structure AllocResult : Type where
 instance : Inhabited AllocResult where
   default := { live := [], interf := [], build := fun _ => default }
 
+@[simp] def neighborsStep (sl : Nat) (acc : NSet) (e : Nat × Nat) : NSet :=
+  match e with
+  | (a, b) =>
+      if a == sl then setAdd b acc
+      else if b == sl then setAdd a acc
+      else acc
+
 @[simp] def neighbors (interf : ESet) (sl : Nat) : NSet :=
-  interf.foldl
-    (fun acc e =>
-      match e with
-      | (a, b) =>
-          if a == sl then setAdd b acc
-          else if b == sl then setAdd a acc
-          else acc)
-    []
+  interf.foldl (neighborsStep sl) []
 
 @[simp] def pickColor (used : NSet) : Nat :=
   let rec go (c fuel : Nat) : Nat :=
@@ -398,23 +419,357 @@ instance : Inhabited AllocResult where
     pickColor [] = 0 := by
   native_decide
 
+theorem pickColor_go_ge_start (used : NSet) (c fuel : Nat) :
+    c ≤ pickColor.go used c fuel := by
+  induction fuel generalizing c with
+  | zero =>
+      exact Nat.le_refl c
+  | succ fuel ih =>
+      by_cases hMem : setMem c used = true
+      · have hRec : c + 1 ≤ pickColor.go used (c + 1) fuel := ih (c := c + 1)
+        have hLe : c ≤ pickColor.go used (c + 1) fuel := Nat.le_trans (Nat.le_succ c) hRec
+        simpa only [pickColor.go, hMem] using hLe
+      · have hFalse : setMem c used = false := by
+          cases h : setMem c used with
+          | false =>
+              simpa using h
+          | true =>
+              cases hMem h
+        simpa only [pickColor.go, hFalse] using (Nat.le_refl c)
+
+theorem setMem_erase_eq_of_ne {x y : Nat} {s : NSet} :
+    x ≠ y →
+      setMem x (s.erase y) = setMem x s := by
+  intro hNe
+  cases hMem : setMem x s with
+  | false =>
+      have hNot : x ∉ s := (setMem_eq_false_iff_not_mem).1 hMem
+      have hNotErase : x ∉ s.erase y := by
+        simpa [List.mem_erase_of_ne hNe] using hNot
+      have hErase : setMem x (s.erase y) = false := (setMem_eq_false_iff_not_mem).2 hNotErase
+      simp only [hMem, hErase]
+  | true =>
+      have hIn : x ∈ s := (setMem_eq_true_iff_mem).1 hMem
+      have hInErase : x ∈ s.erase y := by
+        simpa [List.mem_erase_of_ne hNe] using hIn
+      have hErase : setMem x (s.erase y) = true := (setMem_eq_true_iff_mem).2 hInErase
+      simp only [hMem, hErase]
+
+theorem pickColor_go_erase_eq_of_lt_start
+    (used : NSet) (removed start fuel : Nat) :
+    removed < start →
+      pickColor.go used start fuel =
+        pickColor.go (used.erase removed) start fuel := by
+  intro hLt
+  induction fuel generalizing start with
+  | zero =>
+      rfl
+  | succ fuel ih =>
+      have hNe : start ≠ removed := Nat.ne_of_gt hLt
+      have hMemEq :
+          setMem start (used.erase removed) = setMem start used :=
+        setMem_erase_eq_of_ne (s := used) hNe
+      cases hMem : setMem start used with
+      | false =>
+          have hErase : setMem start (used.erase removed) = false := by
+            rw [hMemEq]
+            exact hMem
+          rw [pickColor.go, hMem, pickColor.go, hErase]
+          simp
+      | true =>
+          have hErase : setMem start (used.erase removed) = true := by
+            rw [hMemEq]
+            exact hMem
+          have hLt' : removed < start + 1 := Nat.lt_trans hLt (Nat.lt_succ_self start)
+          rw [pickColor.go, hMem, pickColor.go, hErase]
+          simp
+          exact ih (start := start + 1) hLt'
+
+theorem pickColor_not_mem (used : NSet) (c : Nat) :
+    setMem (pickColor.go used c (used.length + 1)) used = false := by
+  by_cases hMem : setMem c used = true
+  · have hIn : c ∈ used := (setMem_eq_true_iff_mem).1 hMem
+    have hLen : (used.erase c).length + 1 = used.length := by
+      rw [List.length_erase_of_mem hIn]
+      have hPos : 0 < used.length := List.length_pos_of_mem hIn
+      omega
+    have hEq :
+        pickColor.go used c (used.length + 1) =
+          pickColor.go (used.erase c) (c + 1) ((used.erase c).length + 1) := by
+      calc
+        pickColor.go used c (used.length + 1)
+            = pickColor.go used (c + 1) used.length := by
+                rw [pickColor.go, hMem]
+                simp
+        _ = pickColor.go (used.erase c) (c + 1) used.length := by
+              exact pickColor_go_erase_eq_of_lt_start used c (c + 1) used.length
+                (Nat.lt_succ_self c)
+        _ = pickColor.go (used.erase c) (c + 1) ((used.erase c).length + 1) := by
+              simp [hLen]
+    have hRec :
+        setMem (pickColor.go (used.erase c) (c + 1) ((used.erase c).length + 1))
+          (used.erase c) = false := pickColor_not_mem (used.erase c) (c + 1)
+    have hGe :
+        c + 1 ≤ pickColor.go (used.erase c) (c + 1) ((used.erase c).length + 1) :=
+      pickColor_go_ge_start (used.erase c) (c + 1) ((used.erase c).length + 1)
+    have hNe :
+        pickColor.go (used.erase c) (c + 1) ((used.erase c).length + 1) ≠ c := by
+      omega
+    have hRec' :
+        setMem (pickColor.go (used.erase c) (c + 1) ((used.erase c).length + 1)) used = false := by
+      rw [setMem_erase_eq_of_ne (s := used) hNe] at hRec
+      exact hRec
+    simpa [hEq] using hRec'
+  · have hFalse : setMem c used = false := by
+      cases h : setMem c used with
+      | false =>
+          simpa using h
+      | true =>
+          cases hMem h
+    have hGo : pickColor.go used c (used.length + 1) = c := by
+      rw [pickColor.go, hFalse]
+      simp
+    simpa [hGo] using hFalse
+termination_by used.length
+decreasing_by
+  rw [List.length_erase_of_mem hIn]
+  omega
+
+theorem pickColor_not_mem_base (used : NSet) :
+    setMem (pickColor used) used = false := by
+  simpa [pickColor] using pickColor_not_mem used 0
+
+theorem setMem_setAdd_self (x : Nat) (s : NSet) :
+    setMem x (setAdd x s) = true := by
+  by_cases hMem : setMem x s = true
+  · apply (setMem_eq_true_iff_mem).2
+    have hIn : x ∈ s := (setMem_eq_true_iff_mem).1 hMem
+    simpa only [setAdd, hMem] using hIn
+  · have hFalse : setMem x s = false := by
+      cases h : setMem x s with
+      | false =>
+          simpa using h
+      | true =>
+          cases hMem h
+    apply (setMem_eq_true_iff_mem).2
+    simpa only [setAdd, hFalse] using (List.mem_cons.2 (Or.inl rfl) : x ∈ x :: s)
+
+theorem setMem_setAdd_of_true {x y : Nat} {s : NSet} :
+    setMem x s = true →
+      setMem x (setAdd y s) = true := by
+  intro hMem
+  have hIn : x ∈ s := (setMem_eq_true_iff_mem).1 hMem
+  by_cases hAdd : setMem y s = true
+  · apply (setMem_eq_true_iff_mem).2
+    simpa only [setAdd, hAdd] using hIn
+  · apply (setMem_eq_true_iff_mem).2
+    simpa only [setAdd, hAdd] using (List.mem_cons.2 (Or.inr hIn) : x ∈ y :: s)
+
+theorem setMem_foldl_assignColors_of_mem
+    {xs : List Nat} {ra : SlotAlloc} {sl r : Nat} {acc : NSet} :
+    (setMem r acc = true ∨ sl ∈ xs) →
+    ra sl = some r →
+      setMem r
+        (xs.foldl
+          (fun acc sl' =>
+            match ra sl' with
+            | some c => setAdd c acc
+            | none => acc)
+          acc) = true := by
+  intro hSeed hRa
+  induction xs generalizing acc with
+  | nil =>
+      cases hSeed with
+      | inl hAcc =>
+          simpa using hAcc
+      | inr hMem =>
+          cases hMem
+  | cons x xs ih =>
+      cases hSeed with
+      | inl hAcc =>
+          cases hRx : ra x with
+          | none =>
+              simpa [hRx] using ih (acc := acc) (Or.inl hAcc)
+          | some c =>
+              have hAcc' : setMem r (setAdd c acc) = true :=
+                setMem_setAdd_of_true (y := c) hAcc
+              simpa [hRx] using ih (acc := setAdd c acc) (Or.inl hAcc')
+      | inr hMem =>
+          cases List.mem_cons.1 hMem with
+          | inl hEq =>
+              subst hEq
+              have hHead : setMem r (setAdd r acc) = true :=
+                setMem_setAdd_self r acc
+              simpa [hRa] using ih (acc := setAdd r acc) (Or.inl hHead)
+          | inr hTail =>
+              cases hRx : ra x with
+              | none =>
+                  simpa [hRx] using ih (acc := acc) (Or.inr hTail)
+              | some c =>
+                  simpa [hRx] using ih (acc := setAdd c acc) (Or.inr hTail)
+
+theorem mem_setAdd_of_mem {x y : Nat} {s : NSet} :
+    x ∈ s →
+      x ∈ setAdd y s := by
+  intro hIn
+  exact (setMem_eq_true_iff_mem).1 <|
+    setMem_setAdd_of_true (y := y) ((setMem_eq_true_iff_mem).2 hIn)
+
+theorem mem_neighborsStep_of_mem
+    {sl nb : Nat} {acc : NSet} {e : Nat × Nat} :
+    nb ∈ acc →
+      nb ∈ neighborsStep sl acc e := by
+  intro hIn
+  cases e with
+  | mk a b =>
+      by_cases hA : a = sl
+      · subst hA
+        simpa [neighborsStep] using (mem_setAdd_of_mem (y := b) hIn)
+      · by_cases hB : b = sl
+        · subst hB
+          simpa [neighborsStep, hA] using (mem_setAdd_of_mem (y := a) hIn)
+        · simp [neighborsStep, hA, hB, hIn]
+
+@[simp] theorem edgeCanon_sym (a b : Nat) :
+    edgeCanon a b = edgeCanon b a := by
+  by_cases hAB : a ≤ b
+  · by_cases hBA : b ≤ a
+    · have hEq : a = b := Nat.le_antisymm hAB hBA
+      simp [edgeCanon, hAB, hBA, hEq]
+    · simp [edgeCanon, hAB, hBA]
+  · have hBA : b ≤ a := Nat.le_of_not_ge hAB
+    simp [edgeCanon, hAB, hBA]
+
+theorem mem_neighborsStep_of_edgeCanon
+    (sl nb : Nat) (acc : NSet) :
+    nb ∈ neighborsStep sl acc (edgeCanon nb sl) := by
+  by_cases h : nb ≤ sl
+  · have hEq : edgeCanon nb sl = (nb, sl) := by
+      simp [edgeCanon, h]
+    rw [hEq, neighborsStep]
+    by_cases hEq' : nb = sl
+    · subst hEq'
+      simpa using (setMem_eq_true_iff_mem).1 (setMem_setAdd_self nb acc)
+    · simpa [hEq'] using (setMem_eq_true_iff_mem).1 (setMem_setAdd_self nb acc)
+  · have hLt : sl < nb := by omega
+    have hEq : edgeCanon nb sl = (sl, nb) := by
+      simp [edgeCanon, Nat.not_le.mpr hLt]
+    rw [hEq, neighborsStep]
+    simpa using (setMem_eq_true_iff_mem).1 (setMem_setAdd_self nb acc)
+
+theorem mem_foldl_neighborsStep_of_seed
+    {es : ESet} {sl nb : Nat} {acc : NSet} :
+    (nb ∈ acc ∨ edgeCanon nb sl ∈ es) →
+      nb ∈ es.foldl (neighborsStep sl) acc := by
+  intro hSeed
+  induction es generalizing acc with
+  | nil =>
+      cases hSeed with
+      | inl hAcc =>
+          simpa using hAcc
+      | inr hMem =>
+          cases hMem
+  | cons e es ih =>
+      cases hSeed with
+      | inl hAcc =>
+          have hAcc' : nb ∈ neighborsStep sl acc e :=
+            mem_neighborsStep_of_mem (sl := sl) (e := e) hAcc
+          simpa using ih (acc := neighborsStep sl acc e) (Or.inl hAcc')
+      | inr hMem =>
+          cases List.mem_cons.1 hMem with
+          | inl hHead =>
+              subst hHead
+              have hHeadMem : nb ∈ neighborsStep sl acc (edgeCanon nb sl) :=
+                mem_neighborsStep_of_edgeCanon sl nb acc
+              simpa using
+                ih (acc := neighborsStep sl acc (edgeCanon nb sl)) (Or.inl hHeadMem)
+          | inr hTail =>
+              simpa using ih (acc := neighborsStep sl acc e) (Or.inr hTail)
+
+theorem mem_neighbors_of_edgeCanon
+    {interf : ESet} {a b : Nat} :
+    edgeCanon a b ∈ interf →
+      a ∈ neighbors interf b := by
+  intro hMem
+  simpa [neighbors] using
+    mem_foldl_neighborsStep_of_seed (es := interf) (sl := b) (nb := a)
+      (acc := []) (Or.inr hMem)
+
+theorem mem_neighbors_of_edgeCanon_symm
+    {interf : ESet} {a b : Nat} :
+    edgeCanon a b ∈ interf →
+      b ∈ neighbors interf a := by
+  intro hMem
+  have hMem' : edgeCanon b a ∈ interf := by
+    rw [edgeCanon_sym b a]
+    exact hMem
+  exact mem_neighbors_of_edgeCanon (interf := interf) (a := b) (b := a) hMem'
+
+@[simp] def chooseRegUsed (interf : ESet) (ra : SlotAlloc) (sl : Nat) : NSet :=
+  (neighbors interf sl).foldl
+    (fun acc sl' =>
+      match ra sl' with
+      | some r => setAdd r acc
+      | none => acc)
+    []
+
 @[simp] def chooseReg (interf : ESet) (ra : SlotAlloc) (sl : Nat) : Nat :=
-  let used :=
-    (neighbors interf sl).foldl
-      (fun acc sl' =>
-        match ra sl' with
-        | some r => setAdd r acc
-        | none => acc)
-      []
-  pickColor used
+  pickColor (chooseRegUsed interf ra sl)
+
+theorem chooseRegUsed_mem_of_neighbor
+    {interf : ESet} {ra : SlotAlloc} {sl nb r : Nat} :
+    nb ∈ neighbors interf sl →
+    ra nb = some r →
+      setMem r (chooseRegUsed interf ra sl) = true := by
+  intro hMem hRa
+  exact setMem_foldl_assignColors_of_mem
+    (xs := neighbors interf sl) (ra := ra) (sl := nb) (r := r)
+    (acc := []) (Or.inr hMem) hRa
+
+theorem chooseReg_ne_of_neighbor
+    {interf : ESet} {ra : SlotAlloc} {sl nb r : Nat} :
+    nb ∈ neighbors interf sl →
+    ra nb = some r →
+      chooseReg interf ra sl ≠ r := by
+  intro hNbr hRa hEq
+  have hUsed : setMem r (chooseRegUsed interf ra sl) = true :=
+    chooseRegUsed_mem_of_neighbor (interf := interf) (ra := ra) (sl := sl) hNbr hRa
+  have hFresh0 : setMem (chooseReg interf ra sl) (chooseRegUsed interf ra sl) = false := by
+    simpa [chooseReg] using pickColor_not_mem_base (chooseRegUsed interf ra sl)
+  have hFresh : setMem r (chooseRegUsed interf ra sl) = false := by
+    rw [hEq] at hFresh0
+    exact hFresh0
+  cases hFresh.symm.trans hUsed
+
+theorem chooseReg_ne_of_edge
+    {interf : ESet} {ra : SlotAlloc} {a b r : Nat} :
+    edgeCanon a b ∈ interf →
+    ra a = some r →
+      chooseReg interf ra b ≠ r := by
+  intro hEdge hRa
+  exact chooseReg_ne_of_neighbor
+    (interf := interf) (ra := ra) (sl := b) (nb := a)
+    (mem_neighbors_of_edgeCanon (interf := interf) (a := a) (b := b) hEdge)
+    hRa
+
+theorem chooseReg_ne_of_edge_symm
+    {interf : ESet} {ra : SlotAlloc} {a b r : Nat} :
+    edgeCanon a b ∈ interf →
+    ra b = some r →
+      chooseReg interf ra a ≠ r := by
+  intro hEdge hRa
+  exact chooseReg_ne_of_neighbor
+    (interf := interf) (ra := ra) (sl := a) (nb := b)
+    (mem_neighbors_of_edgeCanon_symm (interf := interf) (a := a) (b := b) hEdge)
+    hRa
+
+@[simp] def chooseRegsStep (interf : ESet) (ra : SlotAlloc) (sl : Nat) : SlotAlloc :=
+  match ra sl with
+  | some _ => ra
+  | none => allocSet ra sl (chooseReg interf ra sl)
 
 @[simp] def chooseRegs (nslots : Nat) (interf : ESet) (ra0 : SlotAlloc) : SlotAlloc :=
-  (List.range nslots).foldl
-    (fun ra sl =>
-      match ra sl with
-      | some _ => ra
-      | none => allocSet ra sl (chooseReg interf ra sl))
-    ra0
+  (List.range nslots).foldl (chooseRegsStep interf) ra0
 
 @[simp] def raMax (nslots : Nat) (ra : SlotAlloc) : Nat :=
   (List.range nslots).foldl (fun m sl => Nat.max m (allocSlot ra sl + 1)) 0
@@ -495,6 +850,77 @@ theorem allocSlot_lt_raMax
         (List.range nslots).foldl (fun acc sl => Nat.max acc (allocSlot ra sl + 1)) 0 := by
     exact allocSlot_succ_le_foldl_of_mem ra hMem
   exact Nat.lt_of_lt_of_le (Nat.lt_succ_self (allocSlot ra n)) (by simpa [raMax] using hLe)
+
+theorem chooseRegsStep_preserves_some
+    {interf : ESet} {ra : SlotAlloc} {sl tgt r : Nat} :
+    ra tgt = some r →
+      chooseRegsStep interf ra sl tgt = some r := by
+  intro hTgt
+  cases hSl : ra sl with
+  | none =>
+      by_cases hEq : tgt = sl
+      · subst hEq
+        rw [hTgt] at hSl
+        cases hSl
+      · simp [chooseRegsStep, hSl, allocSet, hEq, hTgt]
+  | some reg =>
+      simp [chooseRegsStep, hSl, hTgt]
+
+theorem foldl_chooseRegsStep_preserves_some
+    {xs : List Nat} {interf : ESet} {ra : SlotAlloc} {tgt r : Nat} :
+    ra tgt = some r →
+      (xs.foldl (chooseRegsStep interf) ra) tgt = some r := by
+  intro hTgt
+  induction xs generalizing ra with
+  | nil =>
+      simpa using hTgt
+  | cons x xs ih =>
+      apply ih
+      exact chooseRegsStep_preserves_some (interf := interf) (sl := x) hTgt
+
+theorem chooseRegs_preserves_some
+    {nslots : Nat} {interf : ESet} {ra0 : SlotAlloc} {sl r : Nat} :
+    ra0 sl = some r →
+      chooseRegs nslots interf ra0 sl = some r := by
+  intro h
+  exact foldl_chooseRegsStep_preserves_some
+    (xs := List.range nslots) (interf := interf) (ra := ra0) h
+
+theorem chooseRegsStep_complete_self
+    {interf : ESet} {ra : SlotAlloc} {sl : Nat} :
+    ∃ r, chooseRegsStep interf ra sl sl = some r := by
+  cases hSl : ra sl with
+  | none =>
+      exact ⟨chooseReg interf ra sl, by simp [chooseRegsStep, hSl, allocSet]⟩
+  | some r =>
+      exact ⟨r, by simp [chooseRegsStep, hSl]⟩
+
+theorem foldl_chooseRegsStep_complete_of_mem
+    {xs : List Nat} {interf : ESet} {ra : SlotAlloc} {sl : Nat} :
+    sl ∈ xs →
+      ∃ r, (xs.foldl (chooseRegsStep interf) ra) sl = some r := by
+  intro hMem
+  induction xs generalizing ra with
+  | nil =>
+      cases hMem
+  | cons x xs ih =>
+      simp at hMem
+      cases hMem with
+      | inl hEq =>
+          subst hEq
+          rcases chooseRegsStep_complete_self (interf := interf) (ra := ra) (sl := sl) with ⟨r, hHead⟩
+          exact ⟨r, foldl_chooseRegsStep_preserves_some
+            (xs := xs) (interf := interf) (ra := chooseRegsStep interf ra sl) hHead⟩
+      | inr hTail =>
+          exact ih (ra := chooseRegsStep interf ra x) hTail
+
+theorem chooseRegs_complete_of_lt
+    {nslots : Nat} {interf : ESet} {ra0 : SlotAlloc} {sl : Nat} :
+    sl < nslots →
+      ∃ r, chooseRegs nslots interf ra0 sl = some r := by
+  intro hLt
+  exact foldl_chooseRegsStep_complete_of_mem
+    (xs := List.range nslots) (interf := interf) (ra := ra0) ((List.mem_range).2 hLt)
 
 def allocExp : Flat.Exp → AllocResult
   | .EHalt x =>
