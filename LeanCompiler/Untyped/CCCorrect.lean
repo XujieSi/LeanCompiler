@@ -552,6 +552,68 @@ theorem ccPrimop'_abs_payload_correct
       hPair
   simpa [ccPrimop'] using hMake
 
+theorem ccPrimop'_abs_payload_correct_at
+    (fuel G : Nat)
+    (e : Nat → Nat → CPS.Exp Nat)
+    (sAbs sEval : Closed.Closures)
+    (hWfAbs : CC.Full.wfP G (CPS.Primop.Abs e))
+    (h : Closed.Heap)
+    (eE : List Closed.Val)
+    (k : Closed.Val → Closed.ExpV)
+    (r : Closed.Result) :
+    let er := ccExp' fuel (G + 2) (e (G + 1) G) sAbs hWfAbs
+    let ue := (CC.Full.usedE (G + 2) (e (G + 1) G)).drop 2
+    Closed.Eval
+      sEval
+      h
+      (k (Closed.Val.VPair (envTuple ue eE) (Closed.Val.VCont er.sE.length)))
+      r →
+    Closed.Eval
+      sEval
+      h
+      ((ccPrimop' (fuel + 1) G (CPS.Primop.Abs e) sAbs hWfAbs).payloadP' eE k)
+      r := by
+  intro er ue hEvalK
+  have hPair :
+      Closed.Eval
+        sEval
+        h
+        (Closed.Exp.Bind
+          (Closed.Primop.Pair (envTuple ue eE) (Closed.Val.VCont er.sE.length))
+          k)
+        r := by
+    exact Closed.Eval.EvalBind
+      (s := sEval)
+      (h1 := h)
+      (p := Closed.Primop.Pair (envTuple ue eE) (Closed.Val.VCont er.sE.length))
+      (e := k)
+      (h2 := h)
+      (v1 := Closed.Val.VPair (envTuple ue eE) (Closed.Val.VCont er.sE.length))
+      (v2 := r)
+      (Closed.EvalP.EvalPair (h := h) (envTuple ue eE) (Closed.Val.VCont er.sE.length))
+      hEvalK
+  have hMake :
+      Closed.Eval
+        sEval
+        h
+        (CC.Full.makeEnv ue eE (fun veE =>
+          Closed.Exp.Bind
+            (Closed.Primop.Pair veE (Closed.Val.VCont er.sE.length))
+            k))
+        r := by
+    exact makeEnv_correct
+      sEval
+      h
+      r
+      ue
+      eE
+      (fun veE =>
+        Closed.Exp.Bind
+          (Closed.Primop.Pair veE (Closed.Val.VCont er.sE.length))
+          k)
+      hPair
+  simpa [ccPrimop'] using hMake
+
 theorem withOneE_eval_of_some
     {s : Closed.Closures} {h : Closed.Heap} {r : Closed.Result}
     {x : Nat} {ue : CC.Full.Fvs} {eE : List Closed.Val}
@@ -3806,6 +3868,17 @@ abbrev PrimopExactPost
     Cr s1 pr.sP v1 xv ∧
     HeapCr s1 pr.sP h1 h2'
 
+abbrev PrimopPost
+    (s1 : CPS.Closures) (s2 : Closed.Closures)
+    (h1 : CPS.Heap) (v1 : CPS.Val)
+    (pr : Pcl') (h2 : Closed.Heap) (eE : List Closed.Val) : Prop :=
+  ∃ h2' xv,
+    (∀ {k : Closed.Val → Closed.ExpV} {r : Closed.Result},
+      Closed.Eval s2 h2' (k xv) r →
+      Closed.Eval s2 h2 (pr.payloadP' eE k) r) ∧
+    Cr s1 s2 v1 xv ∧
+    HeapCr s1 s2 h1 h2'
+
 theorem varOkCr_cont_inv
     {s1 : CPS.Closures} {s2 : Closed.Closures}
     {ue : CC.Full.Fvs} {eE : List Closed.Val}
@@ -4866,56 +4939,54 @@ theorem ccPrimop'_correct_exact
                   simpa [CC.Full.usedP] using hLen)
                 (hBound := hBound)
                 (hHeap := hHeap)
-  | EvalFst x1 y1 =>
+  | EvalFst _ _ =>
       cases hEq with
       | EqFst _ _ x2 hIn =>
           cases hEnough with
           | fst =>
-              exact ccPrimop'_fst_sim_exact
-                (s1 := s1)
-                (s2 := s2)
-                (h1 := h1)
-                (h2 := h2)
-                (G := G)
-                (Γ := Γ)
-                (x1 := v1)
-                (y1 := y1)
-                (x2 := x2)
-                (eE := eE)
-                (hEq := .EqFst Γ (.VPair v1 y1) x2 hIn)
-                (hWf := hWf)
-                (hVar := by
-                  intro v n hIn
-                  simpa [CC.Full.usedP] using hVar v n hIn)
-                (hLen := by
-                  simpa [CC.Full.usedP] using hLen)
-                (hBound := hBound)
-                (hHeap := hHeap)
-  | EvalSnd x1 y1 =>
+              simpa [CC.Full.usedP] using
+                (ccPrimop'_fst_sim_exact
+                  (s1 := s1)
+                  (s2 := s2)
+                  (h1 := h1)
+                  (h2 := h2)
+                  (G := G)
+                  (Γ := Γ)
+                  (x2 := x2)
+                  (eE := eE)
+                  (hEq := .EqFst Γ (.VPair _ _) x2 hIn)
+                  (hWf := hWf)
+                  (hVar := by
+                    intro v n hIn
+                    simpa [CC.Full.usedP] using hVar v n hIn)
+                  (hLen := by
+                    simpa [CC.Full.usedP] using hLen)
+                  (hBound := hBound)
+                  (hHeap := hHeap))
+  | EvalSnd _ _ =>
       cases hEq with
       | EqSnd _ _ x2 hIn =>
           cases hEnough with
           | snd =>
-              exact ccPrimop'_snd_sim_exact
-                (s1 := s1)
-                (s2 := s2)
-                (h1 := h1)
-                (h2 := h2)
-                (G := G)
-                (Γ := Γ)
-                (x1 := x1)
-                (y1 := v1)
-                (x2 := x2)
-                (eE := eE)
-                (hEq := .EqSnd Γ (.VPair x1 v1) x2 hIn)
-                (hWf := hWf)
-                (hVar := by
-                  intro v n hIn
-                  simpa [CC.Full.usedP] using hVar v n hIn)
-                (hLen := by
-                  simpa [CC.Full.usedP] using hLen)
-                (hBound := hBound)
-                (hHeap := hHeap)
+              simpa [CC.Full.usedP] using
+                (ccPrimop'_snd_sim_exact
+                  (s1 := s1)
+                  (s2 := s2)
+                  (h1 := h1)
+                  (h2 := h2)
+                  (G := G)
+                  (Γ := Γ)
+                  (x2 := x2)
+                  (eE := eE)
+                  (hEq := .EqSnd Γ (.VPair _ _) x2 hIn)
+                  (hWf := hWf)
+                  (hVar := by
+                    intro v n hIn
+                    simpa [CC.Full.usedP] using hVar v n hIn)
+                  (hLen := by
+                    simpa [CC.Full.usedP] using hLen)
+                  (hBound := hBound)
+                  (hHeap := hHeap))
   | EvalInl x1 =>
       cases hEq with
       | EqInl _ _ x2 hIn =>
@@ -5108,6 +5179,636 @@ theorem ccPrimop'_correct_exact
                 hBound
                 hHeap
 
+theorem ccPrimop'_correct
+    {s1 s1' : CPS.Closures} {s2 s2' : Closed.Closures}
+    {h1 h1' : CPS.Heap} {h2 : Closed.Heap}
+    {G fuel : Nat} {Γ : List (CPS.Val × Nat)}
+    {p1 : CPS.Primop CPS.Val} {p2 : CPS.Primop Nat}
+    {eE : List Closed.Val} {v1 : CPS.Val}
+    (hEvalP : CPS.EvalP s1 h1 p1 s1' h1' v1)
+    (hEnough : EnoughPrimopFuel G fuel p2)
+    (hEq : CPS.PrimopEquiv Γ p1 p2)
+    (hWf : CC.Full.wfP G p2)
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCrIfPresent s1 s2 (CC.Full.usedP G p2) eE v n)
+    (hLen : eE.length = CC.Full.envProd (CC.Full.usedP G p2))
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
+    (hHeap : HeapCr s1 s2 h1 h2)
+    (hExt : Extends (ccPrimop' fuel G p2 s2 hWf).sP s2') :
+    PrimopPost s1' s2' h1' v1
+      (ccPrimop' fuel G p2 s2 hWf)
+      h2
+      eE := by
+  cases hEvalP with
+  | EvalAbs f1 =>
+      cases hEq with
+      | EqAbs _ _ f2 hEqBody =>
+          cases hEnough with
+          | @abs _ fuel0 _ hEnoughBody =>
+              let pr := ccPrimop' (fuel0 + 1) G (.Abs f2) s2 hWf
+              let er := ccExp' fuel0 (G + 2) (f2 (G + 1) G) s2 hWf
+              let xv := ccContVal G f2 er eE
+              have hLookup :
+                  CPS.lookupClosure? (f1 :: s1) s1.length = some f1 := by
+                simp [CPS.lookupClosure?]
+              have hBaseExt :
+                  Extends s2 pr.sP := by
+                simpa [pr] using ccPrimop'_monotone (fuel0 + 1) G (.Abs f2) s2 hWf
+              have hPrExt : Extends pr.sP s2' := by
+                simpa [pr] using hExt
+              have hFullExt :
+                  Extends s2 s2' :=
+                extends_trans hBaseExt hPrExt
+              have hCpsExt : CpsExtends s1 (f1 :: s1) := cpsExtends_cons s1 f1
+              have hVar' :
+                  ∀ v n,
+                    (v, n) ∈ Γ →
+                      VarOkCrIfPresent (f1 :: s1) pr.sP (ccContMask G f2) eE v n := by
+                intro v n hIn
+                exact varRelIfPresent_mono
+                  (R := Cr s1 s2)
+                  (S := Cr (f1 :: s1) pr.sP)
+                  (fun _ _ hCr => cr_extend hCr hCpsExt hBaseExt)
+                  (by simpa [CC.Full.usedP, ccContMask, ccContBody] using hVar v n hIn)
+              have hEnv : CrEnv (f1 :: s1) pr.sP (ccContMask G f2) eE Γ :=
+                crEnv_of_forall Γ hVar'
+              have hLift :
+                  ∀ {k : Closed.Val → Closed.ExpV} {r : Closed.Result},
+                    Closed.Eval s2' h2 (k xv) r →
+                    Closed.Eval s2' h2 (pr.payloadP' eE k) r := by
+                intro k r hEval
+                simpa [pr, er, xv, ccContVal, ccContMask, ccContClosure] using
+                  (ccPrimop'_abs_payload_correct_at fuel0 G f2 s2 s2' hWf h2 eE k r hEval)
+              have hCr :
+                  Cr (f1 :: s1) s2' (.VCont s1.length) xv :=
+                .cont hLookup hEnoughBody hEqBody hEnv
+                  (by simpa [CC.Full.usedP, ccContMask, ccContBody] using hLen)
+                  hBound
+                  hPrExt
+              have hHeap' : HeapCr (f1 :: s1) s2' h1 h2 :=
+                heapCr_extend hHeap hCpsExt hFullExt
+              exact ⟨h2, xv, hLift, hCr, hHeap'⟩
+  | EvalUnit =>
+      cases hEq with
+      | EqUnit _ =>
+          cases hEnough with
+          | @unit _ fuel0 =>
+              have hExt' : Extends s2 s2' := by
+                simpa [ccPrimop'] using hExt
+              refine ⟨h2, .VUnit, ?_, ?_, ?_⟩
+              · intro k r hEval
+                exact ccPrimop'_unit_payload_correct fuel0 G s2' hWf h2 eE k r hEval
+              · exact Cr.unit
+              · exact heapCr_extends hHeap hExt'
+  | EvalPair x1 y1 =>
+      cases hEq with
+      | EqPair _ _ _ x2 y2 hIn1 hIn2 =>
+          cases hEnough with
+          | @pair _ fuel0 _ _ =>
+              have hExt' : Extends s2 s2' := by
+                simpa [ccPrimop'] using hExt
+              have hLt1 : x2 < G := hBound _ _ hIn1
+              have hLt2 : y2 < G := hBound _ _ hIn2
+              rcases oneE?_merge_left_exists_of_env_length
+                  (x1 := x2) (x2 := y2) (G := G) (eE := eE) hLt1 hLen with
+                ⟨w1, hLookup1⟩
+              rcases oneE?_merge_right_exists_of_env_length
+                  (x1 := x2) (x2 := y2) (G := G) (eE := eE) hLt2 hLen with
+                ⟨w2, hLookup2⟩
+              have hCr1 : Cr s1 s2 x1 w1 := hVar _ _ hIn1 _ hLookup1
+              have hCr2 : Cr s1 s2 y1 w2 := hVar _ _ hIn2 _ hLookup2
+              refine ⟨h2, .VPair w1 w2, ?_, ?_, ?_⟩
+              · intro k r hEval
+                exact ccPrimop'_pair_payload_correct_of_merge
+                  fuel0 G x2 y2 s2' hWf h2 eE k r w1 w2
+                  hLt1 hLt2 hLookup1 hLookup2 hEval
+              · exact Cr.pair _ _ _ _ (cr_extends hCr1 hExt') (cr_extends hCr2 hExt')
+              · exact heapCr_extends hHeap hExt'
+  | EvalFst _ _ =>
+      cases hEq with
+      | EqFst _ _ x2 hIn =>
+          cases hEnough with
+          | @fst _ fuel0 _ =>
+              have hExt' : Extends s2 s2' := by
+                simpa [ccPrimop'] using hExt
+              have hLt : x2 < G := hBound _ _ hIn
+              rcases oneE?_oneFvs_exists_of_env_length (x := x2) (G := G) (eE := eE) hLt hLen with
+                ⟨w, hLookup⟩
+              have hCr := hVar _ _ hIn _ hLookup
+              rcases cr_pair_inv hCr with ⟨w1, w2, rfl, hCr1, _⟩
+              refine ⟨h2, w1, ?_, ?_, ?_⟩
+              · intro k r hEval
+                exact ccPrimop'_fst_payload_correct fuel0 G x2 s2' hWf h2 eE k r w1 w2 hLookup hEval
+              · exact cr_extends hCr1 hExt'
+              · exact heapCr_extends hHeap hExt'
+  | EvalSnd _ _ =>
+      cases hEq with
+      | EqSnd _ _ x2 hIn =>
+          cases hEnough with
+          | @snd _ fuel0 _ =>
+              have hExt' : Extends s2 s2' := by
+                simpa [ccPrimop'] using hExt
+              have hLt : x2 < G := hBound _ _ hIn
+              rcases oneE?_oneFvs_exists_of_env_length (x := x2) (G := G) (eE := eE) hLt hLen with
+                ⟨w, hLookup⟩
+              have hCr := hVar _ _ hIn _ hLookup
+              rcases cr_pair_inv hCr with ⟨w1, w2, rfl, _, hCr2⟩
+              refine ⟨h2, w2, ?_, ?_, ?_⟩
+              · intro k r hEval
+                exact ccPrimop'_snd_payload_correct fuel0 G x2 s2' hWf h2 eE k r w1 w2 hLookup hEval
+              · exact cr_extends hCr2 hExt'
+              · exact heapCr_extends hHeap hExt'
+  | EvalInl x1 =>
+      cases hEq with
+      | EqInl _ _ x2 hIn =>
+          cases hEnough with
+          | @inl _ fuel0 _ =>
+              have hExt' : Extends s2 s2' := by
+                simpa [ccPrimop'] using hExt
+              have hLt : x2 < G := hBound _ _ hIn
+              rcases oneE?_oneFvs_exists_of_env_length (x := x2) (G := G) (eE := eE) hLt hLen with
+                ⟨w, hLookup⟩
+              have hCr : Cr s1 s2 x1 w := hVar _ _ hIn _ hLookup
+              refine ⟨h2, .VInl w, ?_, ?_, ?_⟩
+              · intro k r hEval
+                exact ccPrimop'_inl_payload_correct fuel0 G x2 s2' hWf h2 eE k r w hLookup hEval
+              · exact Cr.inl _ _ (cr_extends hCr hExt')
+              · exact heapCr_extends hHeap hExt'
+  | EvalInr x1 =>
+      cases hEq with
+      | EqInr _ _ x2 hIn =>
+          cases hEnough with
+          | @inr _ fuel0 _ =>
+              have hExt' : Extends s2 s2' := by
+                simpa [ccPrimop'] using hExt
+              have hLt : x2 < G := hBound _ _ hIn
+              rcases oneE?_oneFvs_exists_of_env_length (x := x2) (G := G) (eE := eE) hLt hLen with
+                ⟨w, hLookup⟩
+              have hCr : Cr s1 s2 x1 w := hVar _ _ hIn _ hLookup
+              refine ⟨h2, .VInr w, ?_, ?_, ?_⟩
+              · intro k r hEval
+                exact ccPrimop'_inr_payload_correct fuel0 G x2 s2' hWf h2 eE k r w hLookup hEval
+              · exact Cr.inr _ _ (cr_extends hCr hExt')
+              · exact heapCr_extends hHeap hExt'
+  | EvalNew x1 =>
+      cases hEq with
+      | EqNew _ _ x2 hIn =>
+          cases hEnough with
+          | @new _ fuel0 _ =>
+              have hExt' : Extends s2 s2' := by
+                simpa [ccPrimop'] using hExt
+              have hLt : x2 < G := hBound _ _ hIn
+              rcases oneE?_oneFvs_exists_of_env_length (x := x2) (G := G) (eE := eE) hLt hLen with
+                ⟨w, hLookup⟩
+              have hCr : Cr s1 s2 x1 w := hVar _ _ hIn _ hLookup
+              refine ⟨w :: h2, .VRef h2.length, ?_, ?_, ?_⟩
+              · intro k r hEval
+                exact ccPrimop'_new_payload_correct fuel0 G x2 s2' hWf h2 eE k r w hLookup hEval
+              · exact cr_extends (cr_ref_of_heapCr hHeap) hExt'
+              · exact heapCr_extends (HeapCr.cons x1 w h1 h2 hCr hHeap) hExt'
+  | EvalRead r v hRead =>
+      cases hEq with
+      | EqRead _ _ x2 hIn =>
+          cases hEnough with
+          | @read _ fuel0 _ =>
+              have hExt' : Extends s2 s2' := by
+                simpa [ccPrimop'] using hExt
+              have hLt : x2 < G := hBound _ _ hIn
+              rcases oneE?_oneFvs_exists_of_env_length (x := x2) (G := G) (eE := eE) hLt hLen with
+                ⟨wRef, hLookupRef⟩
+              have hCrRef : Cr s1 s2 (.VRef r) wRef := hVar _ _ hIn _ hLookupRef
+              have hRefEq : wRef = .VRef r := cr_ref_inv hCrRef
+              subst hRefEq
+              rcases heapCr_lookup hHeap hRead with ⟨w, hClosedRead, hCr⟩
+              refine ⟨h2, w, ?_, ?_, ?_⟩
+              · intro k r' hEval
+                exact ccPrimop'_read_payload_correct fuel0 G x2 s2' hWf h2 eE k r' r w
+                  hLookupRef hClosedRead hEval
+              · exact cr_extends hCr hExt'
+              · exact heapCr_extends hHeap hExt'
+  | EvalWrite r v =>
+      cases hEq with
+      | EqWrite _ _ _ x2 y2 hInRef hInVal =>
+          cases hEnough with
+          | @write _ fuel0 _ _ =>
+              have hExt' : Extends s2 s2' := by
+                simpa [ccPrimop'] using hExt
+              have hLtRef : x2 < G := hBound _ _ hInRef
+              have hLtVal : y2 < G := hBound _ _ hInVal
+              rcases oneE?_merge_left_exists_of_env_length
+                  (x1 := x2) (x2 := y2) (G := G) (eE := eE) hLtRef hLen with
+                ⟨wRef, hLookupRef⟩
+              have hCrRef : Cr s1 s2 (.VRef r) wRef := hVar _ _ hInRef _ hLookupRef
+              have hRefEq : wRef = .VRef r := cr_ref_inv hCrRef
+              subst hRefEq
+              rcases oneE?_merge_right_exists_of_env_length
+                  (x1 := x2) (x2 := y2) (G := G) (eE := eE) hLtVal hLen with
+                ⟨w, hLookupVal⟩
+              have hCr : Cr s1 s2 v w := hVar _ _ hInVal _ hLookupVal
+              refine ⟨Closed.updateAt h2 r w, .VUnit, ?_, ?_, ?_⟩
+              · intro k r' hEval
+                exact ccPrimop'_write_payload_correct_of_merge
+                  fuel0 G x2 y2 s2' hWf h2 eE k r' r w
+                  hLtRef hLtVal hLookupRef hLookupVal hEval
+              · exact Cr.unit
+              · exact heapCr_extends (heapCr_updateAt hHeap hCr) hExt'
+  | EvalConst b =>
+      cases hEq with
+      | EqConst _ _ =>
+          cases hEnough with
+          | @const _ fuel0 _ =>
+              have hExt' : Extends s2 s2' := by
+                simpa [ccPrimop'] using hExt
+              refine ⟨h2, .VBase b, ?_, ?_, ?_⟩
+              · intro k r hEval
+                exact ccPrimop'_const_payload_correct fuel0 G b s2' hWf h2 eE k r hEval
+              · exact Cr.base b
+              · exact heapCr_extends hHeap hExt'
+  | EvalEqT b =>
+      cases hEq with
+      | EqEq _ _ _ x2 y2 hIn1 hIn2 =>
+          cases hEnough with
+          | @eq _ fuel0 _ _ =>
+              have hExt' : Extends s2 s2' := by
+                simpa [ccPrimop'] using hExt
+              have hLt1 : x2 < G := hBound _ _ hIn1
+              have hLt2 : y2 < G := hBound _ _ hIn2
+              rcases oneE?_merge_left_exists_of_env_length
+                  (x1 := x2) (x2 := y2) (G := G) (eE := eE) hLt1 hLen with
+                ⟨w1, hLookup1⟩
+              rcases oneE?_merge_right_exists_of_env_length
+                  (x1 := x2) (x2 := y2) (G := G) (eE := eE) hLt2 hLen with
+                ⟨w2, hLookup2⟩
+              have hCr1 : Cr s1 s2 (.VBase b) w1 := hVar _ _ hIn1 _ hLookup1
+              have hCr2 : Cr s1 s2 (.VBase b) w2 := hVar _ _ hIn2 _ hLookup2
+              have hBase1 : w1 = .VBase b := cr_base_inv hCr1
+              have hBase2 : w2 = .VBase b := cr_base_inv hCr2
+              subst hBase1
+              subst hBase2
+              refine ⟨h2, .VInr .VUnit, ?_, ?_, ?_⟩
+              · intro k r hEval
+                exact ccPrimop'_eq_payload_correct_of_merge
+                  fuel0 G x2 y2 s2' hWf h2 eE k r
+                  (.VBase b) (.VBase b) (.VInr .VUnit)
+                  hLt1 hLt2 hLookup1 hLookup2
+                  (Closed.EvalP.EvalEqT (h := h2) b)
+                  hEval
+              · exact Cr.inr _ _ Cr.unit
+              · exact heapCr_extends hHeap hExt'
+  | EvalEqF b1 b2 hNe =>
+      cases hEq with
+      | EqEq _ _ _ x2 y2 hIn1 hIn2 =>
+          cases hEnough with
+          | @eq _ fuel0 _ _ =>
+              have hExt' : Extends s2 s2' := by
+                simpa [ccPrimop'] using hExt
+              have hLt1 : x2 < G := hBound _ _ hIn1
+              have hLt2 : y2 < G := hBound _ _ hIn2
+              rcases oneE?_merge_left_exists_of_env_length
+                  (x1 := x2) (x2 := y2) (G := G) (eE := eE) hLt1 hLen with
+                ⟨w1, hLookup1⟩
+              rcases oneE?_merge_right_exists_of_env_length
+                  (x1 := x2) (x2 := y2) (G := G) (eE := eE) hLt2 hLen with
+                ⟨w2, hLookup2⟩
+              have hCr1 : Cr s1 s2 (.VBase b1) w1 := hVar _ _ hIn1 _ hLookup1
+              have hCr2 : Cr s1 s2 (.VBase b2) w2 := hVar _ _ hIn2 _ hLookup2
+              have hBase1 : w1 = .VBase b1 := cr_base_inv hCr1
+              have hBase2 : w2 = .VBase b2 := cr_base_inv hCr2
+              subst hBase1
+              subst hBase2
+              refine ⟨h2, .VInl .VUnit, ?_, ?_, ?_⟩
+              · intro k r hEval
+                exact ccPrimop'_eq_payload_correct_of_merge
+                  fuel0 G x2 y2 s2' hWf h2 eE k r
+                  (.VBase b1) (.VBase b2) (.VInl .VUnit)
+                  hLt1 hLt2 hLookup1 hLookup2
+                  (Closed.EvalP.EvalEqF (h := h2) b1 b2 hNe)
+                  hEval
+              · exact Cr.inl _ _ Cr.unit
+              · exact heapCr_extends hHeap hExt'
+
+theorem ccPrimop'_correct_final_noAbs
+    {s1 s1' : CPS.Closures} {s2 s2' : Closed.Closures}
+    {h1 h1' : CPS.Heap} {h2 : Closed.Heap}
+    {G fuel : Nat} {Γ : List (CPS.Val × Nat)}
+    {p1 : CPS.Primop CPS.Val} {p2 : CPS.Primop Nat}
+    {eE : List Closed.Val} {v1 : CPS.Val}
+    (hEvalP : CPS.EvalP s1 h1 p1 s1' h1' v1)
+    (hNoAbs : NoAbsPrimop p2)
+    (hEnough : EnoughPrimopFuel G fuel p2)
+    (hEq : CPS.PrimopEquiv Γ p1 p2)
+    (hWf : CC.Full.wfP G p2)
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCrIfPresent s1 s2' (CC.Full.usedP G p2) eE v n)
+    (hLen : eE.length = CC.Full.envProd (CC.Full.usedP G p2))
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
+    (hHeap : HeapCr s1 s2' h1 h2) :
+    PrimopPost s1' s2' h1' v1
+      (ccPrimop' fuel G p2 s2 hWf)
+      h2
+      eE := by
+  cases hEvalP with
+  | EvalAbs =>
+      cases hEq with
+      | EqAbs _ _ _ _ =>
+          cases hNoAbs
+  | EvalUnit =>
+      cases hEq with
+      | EqUnit _ =>
+          cases hNoAbs with
+          | unit =>
+              cases hEnough with
+              | @unit _ fuel0 =>
+                  refine ⟨h2, .VUnit, ?_, ?_, ?_⟩
+                  · intro k r hEval
+                    exact ccPrimop'_unit_payload_correct fuel0 G s2' hWf h2 eE k r hEval
+                  · exact Cr.unit
+                  · exact hHeap
+  | EvalPair x1 y1 =>
+      cases hEq with
+      | EqPair _ _ _ x2 y2 hIn1 hIn2 =>
+          cases hNoAbs with
+          | pair =>
+              cases hEnough with
+              | @pair _ fuel0 _ _ =>
+                  have hLt1 : x2 < G := hBound _ _ hIn1
+                  have hLt2 : y2 < G := hBound _ _ hIn2
+                  rcases oneE?_merge_left_exists_of_env_length
+                      (x1 := x2) (x2 := y2) (G := G) (eE := eE) hLt1 hLen with
+                    ⟨w1, hLookup1⟩
+                  rcases oneE?_merge_right_exists_of_env_length
+                      (x1 := x2) (x2 := y2) (G := G) (eE := eE) hLt2 hLen with
+                    ⟨w2, hLookup2⟩
+                  have hCr1 : Cr s1 s2' x1 w1 := hVar _ _ hIn1 _ hLookup1
+                  have hCr2 : Cr s1 s2' y1 w2 := hVar _ _ hIn2 _ hLookup2
+                  refine ⟨h2, .VPair w1 w2, ?_, ?_, ?_⟩
+                  · intro k r hEval
+                    exact ccPrimop'_pair_payload_correct_of_merge
+                      fuel0 G x2 y2 s2' hWf h2 eE k r w1 w2
+                      hLt1 hLt2 hLookup1 hLookup2 hEval
+                  · exact Cr.pair _ _ _ _ hCr1 hCr2
+                  · exact hHeap
+  | EvalFst _ _ =>
+      cases hEq with
+      | EqFst _ _ x2 hIn =>
+          cases hNoAbs with
+          | fst =>
+              cases hEnough with
+              | @fst _ fuel0 _ =>
+                  have hLt : x2 < G := hBound _ _ hIn
+                  rcases oneE?_oneFvs_exists_of_env_length (x := x2) (G := G) (eE := eE) hLt hLen with
+                    ⟨w, hLookup⟩
+                  have hCr := hVar _ _ hIn _ hLookup
+                  rcases cr_pair_inv hCr with ⟨w1, w2, rfl, hCr1, _⟩
+                  refine ⟨h2, w1, ?_, ?_, ?_⟩
+                  · intro k r hEval
+                    exact ccPrimop'_fst_payload_correct fuel0 G x2 s2' hWf h2 eE k r w1 w2 hLookup hEval
+                  · exact hCr1
+                  · exact hHeap
+  | EvalSnd _ _ =>
+      cases hEq with
+      | EqSnd _ _ x2 hIn =>
+          cases hNoAbs with
+          | snd =>
+              cases hEnough with
+              | @snd _ fuel0 _ =>
+                  have hLt : x2 < G := hBound _ _ hIn
+                  rcases oneE?_oneFvs_exists_of_env_length (x := x2) (G := G) (eE := eE) hLt hLen with
+                    ⟨w, hLookup⟩
+                  have hCr := hVar _ _ hIn _ hLookup
+                  rcases cr_pair_inv hCr with ⟨w1, w2, rfl, _, hCr2⟩
+                  refine ⟨h2, w2, ?_, ?_, ?_⟩
+                  · intro k r hEval
+                    exact ccPrimop'_snd_payload_correct fuel0 G x2 s2' hWf h2 eE k r w1 w2 hLookup hEval
+                  · exact hCr2
+                  · exact hHeap
+  | EvalInl x1 =>
+      cases hEq with
+      | EqInl _ _ x2 hIn =>
+          cases hNoAbs with
+          | inl =>
+              cases hEnough with
+              | @inl _ fuel0 _ =>
+                  have hLt : x2 < G := hBound _ _ hIn
+                  rcases oneE?_oneFvs_exists_of_env_length (x := x2) (G := G) (eE := eE) hLt hLen with
+                    ⟨w, hLookup⟩
+                  have hCr : Cr s1 s2' x1 w := hVar _ _ hIn _ hLookup
+                  refine ⟨h2, .VInl w, ?_, ?_, ?_⟩
+                  · intro k r hEval
+                    exact ccPrimop'_inl_payload_correct fuel0 G x2 s2' hWf h2 eE k r w hLookup hEval
+                  · exact Cr.inl _ _ hCr
+                  · exact hHeap
+  | EvalInr x1 =>
+      cases hEq with
+      | EqInr _ _ x2 hIn =>
+          cases hNoAbs with
+          | inr =>
+              cases hEnough with
+              | @inr _ fuel0 _ =>
+                  have hLt : x2 < G := hBound _ _ hIn
+                  rcases oneE?_oneFvs_exists_of_env_length (x := x2) (G := G) (eE := eE) hLt hLen with
+                    ⟨w, hLookup⟩
+                  have hCr : Cr s1 s2' x1 w := hVar _ _ hIn _ hLookup
+                  refine ⟨h2, .VInr w, ?_, ?_, ?_⟩
+                  · intro k r hEval
+                    exact ccPrimop'_inr_payload_correct fuel0 G x2 s2' hWf h2 eE k r w hLookup hEval
+                  · exact Cr.inr _ _ hCr
+                  · exact hHeap
+  | EvalNew x1 =>
+      cases hEq with
+      | EqNew _ _ x2 hIn =>
+          cases hNoAbs with
+          | new =>
+              cases hEnough with
+              | @new _ fuel0 _ =>
+                  have hLt : x2 < G := hBound _ _ hIn
+                  rcases oneE?_oneFvs_exists_of_env_length (x := x2) (G := G) (eE := eE) hLt hLen with
+                    ⟨w, hLookup⟩
+                  have hCr : Cr s1 s2' x1 w := hVar _ _ hIn _ hLookup
+                  refine ⟨w :: h2, .VRef h2.length, ?_, ?_, ?_⟩
+                  · intro k r hEval
+                    exact ccPrimop'_new_payload_correct fuel0 G x2 s2' hWf h2 eE k r w hLookup hEval
+                  · exact cr_ref_of_heapCr hHeap
+                  · exact HeapCr.cons x1 w h1 h2 hCr hHeap
+  | EvalRead r v hRead =>
+      cases hEq with
+      | EqRead _ _ x2 hIn =>
+          cases hNoAbs with
+          | read =>
+              cases hEnough with
+              | @read _ fuel0 _ =>
+                  have hLt : x2 < G := hBound _ _ hIn
+                  rcases oneE?_oneFvs_exists_of_env_length (x := x2) (G := G) (eE := eE) hLt hLen with
+                    ⟨wRef, hLookupRef⟩
+                  have hCrRef : Cr s1 s2' (.VRef r) wRef := hVar _ _ hIn _ hLookupRef
+                  have hRefEq : wRef = .VRef r := cr_ref_inv hCrRef
+                  subst hRefEq
+                  rcases heapCr_lookup hHeap hRead with ⟨w, hClosedRead, hCr⟩
+                  refine ⟨h2, w, ?_, ?_, ?_⟩
+                  · intro k r' hEval
+                    exact ccPrimop'_read_payload_correct fuel0 G x2 s2' hWf h2 eE k r' r w
+                      hLookupRef hClosedRead hEval
+                  · exact hCr
+                  · exact hHeap
+  | EvalWrite r v =>
+      cases hEq with
+      | EqWrite _ _ _ x2 y2 hInRef hInVal =>
+          cases hNoAbs with
+          | write =>
+              cases hEnough with
+              | @write _ fuel0 _ _ =>
+                  have hLtRef : x2 < G := hBound _ _ hInRef
+                  have hLtVal : y2 < G := hBound _ _ hInVal
+                  rcases oneE?_merge_left_exists_of_env_length
+                      (x1 := x2) (x2 := y2) (G := G) (eE := eE) hLtRef hLen with
+                    ⟨wRef, hLookupRef⟩
+                  have hCrRef : Cr s1 s2' (.VRef r) wRef := hVar _ _ hInRef _ hLookupRef
+                  have hRefEq : wRef = .VRef r := cr_ref_inv hCrRef
+                  subst hRefEq
+                  rcases oneE?_merge_right_exists_of_env_length
+                      (x1 := x2) (x2 := y2) (G := G) (eE := eE) hLtVal hLen with
+                    ⟨w, hLookupVal⟩
+                  have hCr : Cr s1 s2' v w := hVar _ _ hInVal _ hLookupVal
+                  refine ⟨Closed.updateAt h2 r w, .VUnit, ?_, ?_, ?_⟩
+                  · intro k r' hEval
+                    exact ccPrimop'_write_payload_correct_of_merge
+                      fuel0 G x2 y2 s2' hWf h2 eE k r' r w
+                      hLtRef hLtVal hLookupRef hLookupVal hEval
+                  · exact Cr.unit
+                  · exact heapCr_updateAt hHeap hCr
+  | EvalConst b =>
+      cases hEq with
+      | EqConst _ _ =>
+          cases hNoAbs with
+          | const =>
+              cases hEnough with
+              | @const _ fuel0 _ =>
+                  refine ⟨h2, .VBase b, ?_, ?_, ?_⟩
+                  · intro k r hEval
+                    exact ccPrimop'_const_payload_correct fuel0 G b s2' hWf h2 eE k r hEval
+                  · exact Cr.base b
+                  · exact hHeap
+  | EvalEqT b =>
+      cases hEq with
+      | EqEq _ _ _ x2 y2 hIn1 hIn2 =>
+          cases hNoAbs with
+          | eq =>
+              cases hEnough with
+              | @eq _ fuel0 _ _ =>
+                  have hLt1 : x2 < G := hBound _ _ hIn1
+                  have hLt2 : y2 < G := hBound _ _ hIn2
+                  rcases oneE?_merge_left_exists_of_env_length
+                      (x1 := x2) (x2 := y2) (G := G) (eE := eE) hLt1 hLen with
+                    ⟨w1, hLookup1⟩
+                  rcases oneE?_merge_right_exists_of_env_length
+                      (x1 := x2) (x2 := y2) (G := G) (eE := eE) hLt2 hLen with
+                    ⟨w2, hLookup2⟩
+                  have hCr1 : Cr s1 s2' (.VBase b) w1 := hVar _ _ hIn1 _ hLookup1
+                  have hCr2 : Cr s1 s2' (.VBase b) w2 := hVar _ _ hIn2 _ hLookup2
+                  have hBase1 : w1 = .VBase b := cr_base_inv hCr1
+                  have hBase2 : w2 = .VBase b := cr_base_inv hCr2
+                  subst hBase1
+                  subst hBase2
+                  refine ⟨h2, .VInr .VUnit, ?_, ?_, ?_⟩
+                  · intro k r hEval
+                    exact ccPrimop'_eq_payload_correct_of_merge
+                      fuel0 G x2 y2 s2' hWf h2 eE k r
+                      (.VBase b) (.VBase b) (.VInr .VUnit)
+                      hLt1 hLt2 hLookup1 hLookup2
+                      (Closed.EvalP.EvalEqT (h := h2) b)
+                      hEval
+                  · exact Cr.inr _ _ Cr.unit
+                  · exact hHeap
+  | EvalEqF b1 b2 hNe =>
+      cases hEq with
+      | EqEq _ _ _ x2 y2 hIn1 hIn2 =>
+          cases hNoAbs with
+          | eq =>
+              cases hEnough with
+              | @eq _ fuel0 _ _ =>
+                  have hLt1 : x2 < G := hBound _ _ hIn1
+                  have hLt2 : y2 < G := hBound _ _ hIn2
+                  rcases oneE?_merge_left_exists_of_env_length
+                      (x1 := x2) (x2 := y2) (G := G) (eE := eE) hLt1 hLen with
+                    ⟨w1, hLookup1⟩
+                  rcases oneE?_merge_right_exists_of_env_length
+                      (x1 := x2) (x2 := y2) (G := G) (eE := eE) hLt2 hLen with
+                    ⟨w2, hLookup2⟩
+                  have hCr1 : Cr s1 s2' (.VBase b1) w1 := hVar _ _ hIn1 _ hLookup1
+                  have hCr2 : Cr s1 s2' (.VBase b2) w2 := hVar _ _ hIn2 _ hLookup2
+                  have hBase1 : w1 = .VBase b1 := cr_base_inv hCr1
+                  have hBase2 : w2 = .VBase b2 := cr_base_inv hCr2
+                  subst hBase1
+                  subst hBase2
+                  refine ⟨h2, .VInl .VUnit, ?_, ?_, ?_⟩
+                  · intro k r hEval
+                    exact ccPrimop'_eq_payload_correct_of_merge
+                      fuel0 G x2 y2 s2' hWf h2 eE k r
+                      (.VBase b1) (.VBase b2) (.VInl .VUnit)
+                      hLt1 hLt2 hLookup1 hLookup2
+                      (Closed.EvalP.EvalEqF (h := h2) b1 b2 hNe)
+                      hEval
+                  · exact Cr.inl _ _ Cr.unit
+                  · exact hHeap
+
+theorem ccBind_primop_correct
+    {s1 s1' : CPS.Closures} {s2 s2' : Closed.Closures}
+    {h1 h1' : CPS.Heap} {h2 : Closed.Heap}
+    {G : Nat} {Γ : List (CPS.Val × Nat)}
+    {fuel : Nat} {p1 : CPS.Primop CPS.Val} {p2 : CPS.Primop Nat}
+    {e2 : Nat → CPS.Exp Nat} {eE : List Closed.Val} {v1 : CPS.Val}
+    (hEvalP : CPS.EvalP s1 h1 p1 s1' h1' v1)
+    (hEnough : EnoughPrimopFuel G fuel p2)
+    (hEq : CPS.PrimopEquiv Γ p1 p2)
+    (hWf : CC.Full.wfP G p2)
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCrIfPresent s1 s2
+            (CC.Full.mergeFvs (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1))
+            eE
+            v
+            n)
+    (hLen :
+      eE.length =
+        CC.Full.envProd
+          (CC.Full.mergeFvs (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1)))
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
+    (hHeap : HeapCr s1 s2 h1 h2)
+    (hExt : Extends (ccPrimop' fuel G p2 s2 hWf).sP s2') :
+    PrimopPost s1' s2' h1' v1
+      (ccPrimop' fuel G p2 s2 hWf)
+      h2
+      (CC.Full.unmerge1 (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1) eE) := by
+  have hPrimVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCrIfPresent s1 s2
+            (CC.Full.usedP G p2)
+            (CC.Full.unmerge1 (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1) eE)
+            v
+            n :=
+    ccBind_primop_varOkIfPresent (p := p2) (e := e2) hVar
+  have hPrimLen :
+      (CC.Full.unmerge1 (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1) eE).length =
+        CC.Full.envProd (CC.Full.usedP G p2) :=
+    ccBind_primop_env_length (p := p2) (e := e2) hLen
+  exact ccPrimop'_correct
+    (hEvalP := hEvalP)
+    (hEnough := hEnough)
+    (hEq := hEq)
+    (hWf := hWf)
+    (eE := CC.Full.unmerge1 (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1) eE)
+    (hVar := hPrimVar)
+    (hLen := hPrimLen)
+    (hBound := hBound)
+    (hHeap := hHeap)
+    (hExt := hExt)
+
 theorem ccBind_primop_correct_exact
     {s1 s1' : CPS.Closures} {s2 : Closed.Closures}
     {h1 h1' : CPS.Heap} {h2 : Closed.Heap}
@@ -5159,6 +5860,397 @@ theorem ccBind_primop_correct_exact
     (hLen := hPrimLen)
     (hBound := hBound)
     (hHeap := hHeap)
+
+theorem ccBind_primop_correct_final_noAbs
+    {s1 s1' : CPS.Closures} {s2 s2' : Closed.Closures}
+    {h1 h1' : CPS.Heap} {h2 : Closed.Heap}
+    {G : Nat} {Γ : List (CPS.Val × Nat)}
+    {fuel : Nat} {p1 : CPS.Primop CPS.Val} {p2 : CPS.Primop Nat}
+    {e2 : Nat → CPS.Exp Nat} {eE : List Closed.Val} {v1 : CPS.Val}
+    (hEvalP : CPS.EvalP s1 h1 p1 s1' h1' v1)
+    (hNoAbs : NoAbsPrimop p2)
+    (hEnough : EnoughPrimopFuel G fuel p2)
+    (hEq : CPS.PrimopEquiv Γ p1 p2)
+    (hWf : CC.Full.wfP G p2)
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCrIfPresent s1 s2'
+            (CC.Full.mergeFvs (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1))
+            eE
+            v
+            n)
+    (hLen :
+      eE.length =
+        CC.Full.envProd
+          (CC.Full.mergeFvs (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1)))
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
+    (hHeap : HeapCr s1 s2' h1 h2) :
+    PrimopPost s1' s2' h1' v1
+      (ccPrimop' fuel G p2 s2 hWf)
+      h2
+      (CC.Full.unmerge1 (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1) eE) := by
+  have hPrimVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCrIfPresent s1 s2'
+            (CC.Full.usedP G p2)
+            (CC.Full.unmerge1 (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1) eE)
+            v
+            n :=
+    ccBind_primop_varOkIfPresent (p := p2) (e := e2) hVar
+  have hPrimLen :
+      (CC.Full.unmerge1 (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1) eE).length =
+        CC.Full.envProd (CC.Full.usedP G p2) :=
+    ccBind_primop_env_length (p := p2) (e := e2) hLen
+  exact ccPrimop'_correct_final_noAbs
+    (hEvalP := hEvalP)
+    (hNoAbs := hNoAbs)
+    (hEnough := hEnough)
+    (hEq := hEq)
+    (hWf := hWf)
+    (eE := CC.Full.unmerge1 (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1) eE)
+    (hVar := hPrimVar)
+    (hLen := hPrimLen)
+    (hBound := hBound)
+    (hHeap := hHeap)
+
+theorem ccExp'_bind_case_sim_of_post
+    {s1 s1' : CPS.Closures} {s2 s2' : Closed.Closures}
+    {h1 h1' : CPS.Heap} {h2 : Closed.Heap}
+    {G : Nat} {Γ : List (CPS.Val × Nat)}
+    {fuel : Nat} {p1 : CPS.Primop CPS.Val} {p2 : CPS.Primop Nat}
+    {e1 : CPS.Val → CPS.Exp CPS.Val} {e2 : Nat → CPS.Exp Nat}
+    {eE : List Closed.Val} {x1 : CPS.Val} {r1 : CPS.Result}
+    (hEq : CPS.ExpEquiv Γ (.Bind p1 e1) (.Bind p2 e2))
+    (hEvalP : CPS.EvalP s1 h1 p1 s1' h1' x1)
+    (hWf : CC.Full.wfE G (.Bind p2 e2))
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCrIfPresent s1 s2
+            (CC.Full.mergeFvs (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1))
+            eE
+            v
+            n)
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
+    (hExt : Extends (ccExp' (fuel + 1) G (.Bind p2 e2) s2 hWf).sE s2')
+    (hPost :
+      PrimopPost s1' s2' h1' x1
+        (ccPrimop' fuel G p2 s2 hWf.1)
+        h2
+        (CC.Full.unmerge1 (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1) eE))
+    (hBody :
+      ∀ {h2' : Closed.Heap} {xv : Closed.Val},
+        Cr s1' s2' x1 xv →
+        HeapCr s1' s2' h1' h2' →
+        CPS.ExpEquiv ((x1, G) :: Γ) (e1 x1) (e2 G) →
+        (∀ v n,
+          (v, n) ∈ ((x1, G) :: Γ) →
+            VarOkCrIfPresent s1' s2'
+              (CC.Full.usedE (G + 1) (e2 G))
+              (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+               let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+               CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest)
+              v n) →
+        (∀ v n,
+          (v, n) ∈ ((x1, G) :: Γ) →
+            n < G + 1) →
+        ∃ r2,
+          Closed.Eval s2' h2'
+            ((ccExp' fuel (G + 1) (e2 G) (ccPrimop' fuel G p2 s2 hWf.1).sP hWf.2).payloadE'
+              (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+               let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+               CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest))
+            r2 ∧
+          CrR s1' s2' r1 r2) :
+    ∃ r2,
+      Closed.Eval s2' h2
+        ((ccExp' (fuel + 1) G (.Bind p2 e2) s2 hWf).payloadE' eE)
+        r2 ∧
+      CrR s1' s2' r1 r2 := by
+  rcases hPost with ⟨h2', xv, hLiftPrim, hCrX, hHeap'⟩
+  have hBaseExt : Extends s2 s2' :=
+    ccExp'_monotone_trans (fuel + 1) G (.Bind p2 e2) s2 s2' hWf hExt
+  let pr := ccPrimop' fuel G p2 s2 hWf.1
+  let er := ccExp' fuel (G + 1) (e2 G) pr.sP hWf.2
+  have hPrim :
+      ∀ {r2 : Closed.Result},
+        Closed.Eval s2' h2'
+          (er.payloadE'
+            (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+             let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+             CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest))
+          r2 →
+        Closed.Eval s2' h2
+          ((ccExp' (fuel + 1) G (.Bind p2 e2) s2 hWf).payloadE' eE)
+          r2 := by
+    intro r2 hEvalBody
+    exact hLiftPrim
+      (k := fun x =>
+        er.payloadE'
+          (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+           let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+           CC.Full.pushEnv x (CC.Full.headFlag ueBody) eRest))
+      (r := r2)
+      (by simpa using hEvalBody)
+  exact ccExp'_bind_case_sim
+    (hEq := hEq)
+    (hEvalP := hEvalP)
+    (hWf := hWf)
+    (hExt := hBaseExt)
+    (hCrX := hCrX)
+    (hVar := hVar)
+    (hBound := hBound)
+    (hPrim := hPrim)
+    (hBody := fun hEqBody hVarBody hBoundBody =>
+      hBody hCrX hHeap' hEqBody hVarBody hBoundBody)
+
+theorem ccExp'_bind_case_sim_of_post_final
+    {s1 s1' : CPS.Closures} {s2 s2' : Closed.Closures}
+    {h1 h1' : CPS.Heap} {h2 : Closed.Heap}
+    {G : Nat} {Γ : List (CPS.Val × Nat)}
+    {fuel : Nat} {p1 : CPS.Primop CPS.Val} {p2 : CPS.Primop Nat}
+    {e1 : CPS.Val → CPS.Exp CPS.Val} {e2 : Nat → CPS.Exp Nat}
+    {eE : List Closed.Val} {x1 : CPS.Val} {r1 : CPS.Result}
+    (hEq : CPS.ExpEquiv Γ (.Bind p1 e1) (.Bind p2 e2))
+    (hEvalP : CPS.EvalP s1 h1 p1 s1' h1' x1)
+    (hWf : CC.Full.wfE G (.Bind p2 e2))
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCrIfPresent s1 s2'
+            (CC.Full.mergeFvs (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1))
+            eE
+            v
+            n)
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
+    (hPost :
+      PrimopPost s1' s2' h1' x1
+        (ccPrimop' fuel G p2 s2 hWf.1)
+        h2
+        (CC.Full.unmerge1 (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1) eE))
+    (hBody :
+      ∀ {h2' : Closed.Heap} {xv : Closed.Val},
+        Cr s1' s2' x1 xv →
+        HeapCr s1' s2' h1' h2' →
+        CPS.ExpEquiv ((x1, G) :: Γ) (e1 x1) (e2 G) →
+        (∀ v n,
+          (v, n) ∈ ((x1, G) :: Γ) →
+            VarOkCrIfPresent s1' s2'
+              (CC.Full.usedE (G + 1) (e2 G))
+              (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+               let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+               CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest)
+              v n) →
+        (∀ v n,
+          (v, n) ∈ ((x1, G) :: Γ) →
+            n < G + 1) →
+        ∃ r2,
+          Closed.Eval s2' h2'
+            ((ccExp' fuel (G + 1) (e2 G) (ccPrimop' fuel G p2 s2 hWf.1).sP hWf.2).payloadE'
+              (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+               let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+               CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest))
+            r2 ∧
+          CrR s1' s2' r1 r2) :
+    ∃ r2,
+      Closed.Eval s2' h2
+        ((ccExp' (fuel + 1) G (.Bind p2 e2) s2 hWf).payloadE' eE)
+        r2 ∧
+      CrR s1' s2' r1 r2 := by
+  rcases hPost with ⟨h2', xv, hLiftPrim, hCrX, hHeap'⟩
+  cases hEq with
+  | EqBind _ _ _ _ _ _ hEqBody =>
+      have hVarBody :
+          ∀ v n,
+            (v, n) ∈ ((x1, G) :: Γ) →
+              VarOkCrIfPresent s1' s2'
+                (CC.Full.usedE (G + 1) (e2 G))
+                (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+                 let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+                 CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest)
+                v
+                n :=
+        ccBind_body_varOkIfPresent
+          (hCpsExt := cpsEvalP_extends hEvalP)
+          (hExt := extends_refl s2')
+          (hCrX := hCrX)
+          (hVar := hVar)
+          (hBound := hBound)
+      have hBoundBody :
+          ∀ v n,
+            (v, n) ∈ ((x1, G) :: Γ) →
+              n < G + 1 :=
+        ccBind_body_bound hBound
+      rcases hBody hCrX hHeap' (hEqBody x1 G) hVarBody hBoundBody with ⟨r2, hEvalBody, hCrR⟩
+      refine ⟨r2, ?_, hCrR⟩
+      exact hLiftPrim
+        (k := fun x =>
+          (ccExp' fuel (G + 1) (e2 G) (ccPrimop' fuel G p2 s2 hWf.1).sP hWf.2).payloadE'
+            (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+             let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+             CC.Full.pushEnv x (CC.Full.headFlag ueBody) eRest))
+        (r := r2)
+        (by simpa using hEvalBody)
+
+theorem ccExp'_bind_case_sim_of_primop
+    {s1 s1' : CPS.Closures} {s2 s2' : Closed.Closures}
+    {h1 h1' : CPS.Heap} {h2 : Closed.Heap}
+    {G : Nat} {Γ : List (CPS.Val × Nat)}
+    {fuel : Nat} {p1 : CPS.Primop CPS.Val} {p2 : CPS.Primop Nat}
+    {e1 : CPS.Val → CPS.Exp CPS.Val} {e2 : Nat → CPS.Exp Nat}
+    {eE : List Closed.Val} {x1 : CPS.Val} {r1 : CPS.Result}
+    (hEq : CPS.ExpEquiv Γ (.Bind p1 e1) (.Bind p2 e2))
+    (hEvalP : CPS.EvalP s1 h1 p1 s1' h1' x1)
+    (hEnough : EnoughPrimopFuel G fuel p2)
+    (hWf : CC.Full.wfE G (.Bind p2 e2))
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCrIfPresent s1 s2
+            (CC.Full.mergeFvs (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1))
+            eE
+            v
+            n)
+    (hLen :
+      eE.length =
+        CC.Full.envProd
+          (CC.Full.mergeFvs (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1)))
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
+    (hExt : Extends (ccExp' (fuel + 1) G (.Bind p2 e2) s2 hWf).sE s2')
+    (hHeap : HeapCr s1 s2 h1 h2)
+    (hBody :
+      ∀ {h2' : Closed.Heap} {xv : Closed.Val},
+        Cr s1' s2' x1 xv →
+        HeapCr s1' s2' h1' h2' →
+        CPS.ExpEquiv ((x1, G) :: Γ) (e1 x1) (e2 G) →
+        (∀ v n,
+          (v, n) ∈ ((x1, G) :: Γ) →
+            VarOkCrIfPresent s1' s2'
+              (CC.Full.usedE (G + 1) (e2 G))
+              (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+               let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+               CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest)
+              v n) →
+        (∀ v n,
+          (v, n) ∈ ((x1, G) :: Γ) →
+            n < G + 1) →
+        ∃ r2,
+          Closed.Eval s2' h2'
+            ((ccExp' fuel (G + 1) (e2 G) (ccPrimop' fuel G p2 s2 hWf.1).sP hWf.2).payloadE'
+              (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+               let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+               CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest))
+            r2 ∧
+          CrR s1' s2' r1 r2) :
+    ∃ r2,
+      Closed.Eval s2' h2
+        ((ccExp' (fuel + 1) G (.Bind p2 e2) s2 hWf).payloadE' eE)
+        r2 ∧
+      CrR s1' s2' r1 r2 := by
+  cases hEq with
+  | EqBind _ _ _ _ _ hEqPrim hEqBody =>
+      have hPrimExt :
+          Extends (ccPrimop' fuel G p2 s2 hWf.1).sP s2' := by
+        exact extends_trans
+          (ccExp'_monotone fuel (G + 1) (e2 G) (ccPrimop' fuel G p2 s2 hWf.1).sP hWf.2)
+          hExt
+      exact ccExp'_bind_case_sim_of_post
+        (hEq := .EqBind Γ p1 p2 e1 e2 hEqPrim hEqBody)
+        (hEvalP := hEvalP)
+        (hWf := hWf)
+        (hVar := hVar)
+        (hBound := hBound)
+        (hExt := hExt)
+        (hPost := ccBind_primop_correct
+          (hEvalP := hEvalP)
+          (hEnough := hEnough)
+          (hEq := hEqPrim)
+          (hWf := hWf.1)
+          (hVar := hVar)
+          (hLen := hLen)
+          (hBound := hBound)
+          (hHeap := hHeap)
+          (hExt := hPrimExt))
+        (hBody := fun hCrX hHeap' hEqBody' hVarBody hBoundBody =>
+          hBody hCrX hHeap' hEqBody' hVarBody hBoundBody)
+
+theorem ccExp'_bind_case_sim_of_primop_final_noAbs
+    {s1 s1' : CPS.Closures} {s2 s2' : Closed.Closures}
+    {h1 h1' : CPS.Heap} {h2 : Closed.Heap}
+    {G : Nat} {Γ : List (CPS.Val × Nat)}
+    {fuel : Nat} {p1 : CPS.Primop CPS.Val} {p2 : CPS.Primop Nat}
+    {e1 : CPS.Val → CPS.Exp CPS.Val} {e2 : Nat → CPS.Exp Nat}
+    {eE : List Closed.Val} {x1 : CPS.Val} {r1 : CPS.Result}
+    (hEq : CPS.ExpEquiv Γ (.Bind p1 e1) (.Bind p2 e2))
+    (hEvalP : CPS.EvalP s1 h1 p1 s1' h1' x1)
+    (hNoAbs : NoAbsPrimop p2)
+    (hEnough : EnoughPrimopFuel G fuel p2)
+    (hWf : CC.Full.wfE G (.Bind p2 e2))
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCrIfPresent s1 s2'
+            (CC.Full.mergeFvs (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1))
+            eE
+            v
+            n)
+    (hLen :
+      eE.length =
+        CC.Full.envProd
+          (CC.Full.mergeFvs (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1)))
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
+    (hHeap : HeapCr s1 s2' h1 h2)
+    (hBody :
+      ∀ {h2' : Closed.Heap} {xv : Closed.Val},
+        Cr s1' s2' x1 xv →
+        HeapCr s1' s2' h1' h2' →
+        CPS.ExpEquiv ((x1, G) :: Γ) (e1 x1) (e2 G) →
+        (∀ v n,
+          (v, n) ∈ ((x1, G) :: Γ) →
+            VarOkCrIfPresent s1' s2'
+              (CC.Full.usedE (G + 1) (e2 G))
+              (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+               let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+               CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest)
+              v n) →
+        (∀ v n,
+          (v, n) ∈ ((x1, G) :: Γ) →
+            n < G + 1) →
+        ∃ r2,
+          Closed.Eval s2' h2'
+            ((ccExp' fuel (G + 1) (e2 G) (ccPrimop' fuel G p2 s2 hWf.1).sP hWf.2).payloadE'
+              (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+               let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+               CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest))
+            r2 ∧
+          CrR s1' s2' r1 r2) :
+    ∃ r2,
+      Closed.Eval s2' h2
+        ((ccExp' (fuel + 1) G (.Bind p2 e2) s2 hWf).payloadE' eE)
+        r2 ∧
+      CrR s1' s2' r1 r2 := by
+  cases hEq with
+  | EqBind _ _ _ _ _ hEqPrim hEqBody =>
+      exact ccExp'_bind_case_sim_of_post_final
+        (hEq := .EqBind Γ p1 p2 e1 e2 hEqPrim hEqBody)
+        (hEvalP := hEvalP)
+        (hWf := hWf)
+        (hVar := hVar)
+        (hBound := hBound)
+        (hPost := ccBind_primop_correct_final_noAbs
+          (hEvalP := hEvalP)
+          (hNoAbs := hNoAbs)
+          (hEnough := hEnough)
+          (hEq := hEqPrim)
+          (hWf := hWf.1)
+          (hVar := hVar)
+          (hLen := hLen)
+          (hBound := hBound)
+          (hHeap := hHeap))
+        (hBody := fun hCrX hHeap' hEqBody' hVarBody hBoundBody =>
+          hBody hCrX hHeap' hEqBody' hVarBody hBoundBody)
 
 theorem ccExp'_bind_case_sim_exact_of_post
     {s1 s1' : CPS.Closures} {s2 : Closed.Closures}
@@ -5321,6 +6413,113 @@ theorem ccExp'_bind_case_sim_exact_of_primop
         (hHeap := hHeap))
         (hBody := fun hCrX hHeap' hEqBody' hVarBody hBoundBody =>
           hBody hCrX hHeap' hEqBody' hVarBody hBoundBody)
+
+theorem ccExp'_bind_case_sim_exact_ext
+    {s1' : CPS.Closures} {s2 s2' : Closed.Closures}
+    {h2 : Closed.Heap}
+    {G : Nat}
+    {fuel : Nat} {p2 : CPS.Primop Nat}
+    {e2 : Nat → CPS.Exp Nat}
+    {eE : List Closed.Val} {r1 : CPS.Result}
+    (hWf : CC.Full.wfE G (.Bind p2 e2))
+    (hExt : Extends (ccExp' (fuel + 1) G (.Bind p2 e2) s2 hWf).sE s2')
+    (hSim :
+      ∃ r2,
+        Closed.Eval (ccPrimop' fuel G p2 s2 hWf.1).sP h2
+          ((ccExp' (fuel + 1) G (.Bind p2 e2) s2 hWf).payloadE' eE)
+          r2 ∧
+        CrR s1' (ccPrimop' fuel G p2 s2 hWf.1).sP r1 r2) :
+    ∃ r2,
+      Closed.Eval s2' h2
+        ((ccExp' (fuel + 1) G (.Bind p2 e2) s2 hWf).payloadE' eE)
+        r2 ∧
+      CrR s1' s2' r1 r2 := by
+  rcases hSim with ⟨r2, hEval, hCrR⟩
+  have hExt' :
+      Extends (ccPrimop' fuel G p2 s2 hWf.1).sP s2' := by
+    exact extends_trans
+      (ccExp'_monotone fuel (G + 1) (e2 G) (ccPrimop' fuel G p2 s2 hWf.1).sP hWf.2)
+      hExt
+  exact ⟨r2, eval_monotone hExt' hEval, crr_extends hCrR hExt'⟩
+
+theorem ccExp'_bind_case_sim_exact_of_primop_ext
+    {s1 s1' : CPS.Closures} {s2 s2' : Closed.Closures}
+    {h1 h1' : CPS.Heap} {h2 : Closed.Heap}
+    {G : Nat} {Γ : List (CPS.Val × Nat)}
+    {fuel : Nat} {p1 : CPS.Primop CPS.Val} {p2 : CPS.Primop Nat}
+    {e1 : CPS.Val → CPS.Exp CPS.Val} {e2 : Nat → CPS.Exp Nat}
+    {eE : List Closed.Val} {x1 : CPS.Val} {r1 : CPS.Result}
+    (hEq : CPS.ExpEquiv Γ (.Bind p1 e1) (.Bind p2 e2))
+    (hEvalP : CPS.EvalP s1 h1 p1 s1' h1' x1)
+    (hEnough : EnoughPrimopFuel G fuel p2)
+    (hWf : CC.Full.wfE G (.Bind p2 e2))
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCrIfPresent s1 s2
+            (CC.Full.mergeFvs (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1))
+            eE
+            v
+            n)
+    (hLen :
+      eE.length =
+        CC.Full.envProd
+          (CC.Full.mergeFvs (CC.Full.usedP G p2) ((CC.Full.usedE (G + 1) (e2 G)).drop 1)))
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
+    (hExt : Extends (ccExp' (fuel + 1) G (.Bind p2 e2) s2 hWf).sE s2')
+    (hHeap : HeapCr s1 s2 h1 h2)
+    (hBody :
+      ∀ {h2' : Closed.Heap} {xv : Closed.Val},
+        Cr s1' (ccPrimop' fuel G p2 s2 hWf.1).sP x1 xv →
+        HeapCr s1' (ccPrimop' fuel G p2 s2 hWf.1).sP h1' h2' →
+        CPS.ExpEquiv ((x1, G) :: Γ) (e1 x1) (e2 G) →
+        (∀ v n,
+          (v, n) ∈ ((x1, G) :: Γ) →
+            VarOkCrIfPresent s1' (ccPrimop' fuel G p2 s2 hWf.1).sP
+              (CC.Full.usedE (G + 1) (e2 G))
+              (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+               let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+               CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest)
+              v n) →
+        (∀ v n,
+          (v, n) ∈ ((x1, G) :: Γ) →
+            n < G + 1) →
+        ∃ r2,
+          Closed.Eval (ccPrimop' fuel G p2 s2 hWf.1).sP h2'
+            ((ccExp' fuel (G + 1) (e2 G) (ccPrimop' fuel G p2 s2 hWf.1).sP hWf.2).payloadE'
+              (let ueBody := CC.Full.usedE (G + 1) (e2 G)
+               let eRest := CC.Full.unmerge2 (CC.Full.usedP G p2) (ueBody.drop 1) eE
+               CC.Full.pushEnv xv (CC.Full.headFlag ueBody) eRest))
+            r2 ∧
+          CrR s1' (ccPrimop' fuel G p2 s2 hWf.1).sP r1 r2) :
+    ∃ r2,
+      Closed.Eval s2' h2
+        ((ccExp' (fuel + 1) G (.Bind p2 e2) s2 hWf).payloadE' eE)
+        r2 ∧
+      CrR s1' s2' r1 r2 := by
+  exact ccExp'_bind_case_sim_exact_ext
+    (s1' := s1')
+    (s2 := s2)
+    (s2' := s2')
+    (h2 := h2)
+    (G := G)
+    (fuel := fuel)
+    (p2 := p2)
+    (e2 := e2)
+    (eE := eE)
+    (r1 := r1)
+    (hWf := hWf)
+    (hExt := hExt)
+    (hSim := ccExp'_bind_case_sim_exact_of_primop
+      (hEq := hEq)
+      (hEvalP := hEvalP)
+      (hEnough := hEnough)
+      (hWf := hWf)
+      (hVar := hVar)
+      (hLen := hLen)
+      (hBound := hBound)
+      (hHeap := hHeap)
+      (hBody := hBody))
 
 theorem ccCase_left_body_varOkIfPresent
     {s1 : CPS.Closures} {s2 : Closed.Closures}
