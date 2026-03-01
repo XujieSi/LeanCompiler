@@ -3883,6 +3883,53 @@ theorem ccPrimop'_abs_sim_exact
     heapCr_extend hHeap hCpsExt hExt
   exact ⟨hLift, hCr, hHeap'⟩
 
+theorem ccPrimop'_abs_sim_exact_post
+    {s1 : CPS.Closures} {s2 : Closed.Closures}
+    {h1 : CPS.Heap} {h2 : Closed.Heap}
+    {G fuel : Nat}
+    {Γ : List (CPS.Val × Nat)}
+    {f1 : CPS.Closure} {f2 : Nat → Nat → CPS.Exp Nat}
+    {eE : List Closed.Val}
+    (hWf : CC.Full.wfP G (.Abs f2))
+    (hEq :
+      ∀ F1 F2 x1 x2,
+        CPS.ExpEquiv ((F1, F2) :: (x1, x2) :: Γ) (f1 F1 x1) (f2 F2 x2))
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCr s1 s2 (ccContMask G f2) eE v n)
+    (hLen : eE.length = CC.Full.envProd (ccContMask G f2))
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
+    (hHeap : HeapCr s1 s2 h1 h2) :
+    PrimopExactPost (f1 :: s1) h1 (.VCont s1.length)
+      (ccPrimop' (fuel + 1) G (.Abs f2) s2 hWf)
+      h2
+      eE := by
+  let xv := ccContVal G f2 (ccExp' fuel (G + 2) (f2 (G + 1) G) s2 hWf) eE
+  rcases ccPrimop'_abs_sim_exact
+      (s1 := s1)
+      (s2 := s2)
+      (h1 := h1)
+      (h2 := h2)
+      (G := G)
+      (fuel := fuel)
+      (Γ := Γ)
+      (f1 := f1)
+      (f2 := f2)
+      (eE := eE)
+      hWf
+      hEq
+      hVar
+      hLen
+      hBound
+      hHeap with
+    ⟨hLift, hCr, hHeap'⟩
+  refine ⟨h2, xv, ?_, ?_, ?_⟩
+  · intro k r hEval
+    exact hLift hEval
+  · exact hCr
+  · exact hHeap'
+
 theorem ccPrimop'_unit_sim_exact
     {s1 : CPS.Closures} {s2 : Closed.Closures}
     {h1 : CPS.Heap} {h2 : Closed.Heap}
@@ -4227,6 +4274,303 @@ theorem ccPrimop'_eq_false_sim_exact
           hEval
       · simpa [ccPrimop'] using (Cr.inl (.VUnit) (.VUnit) (Cr.unit (s1 := s1) (s2 := s2)))
       · simpa [ccPrimop'] using hHeap
+
+theorem ccPrimop'_correct_exact
+    {s1 s1' : CPS.Closures} {s2 : Closed.Closures}
+    {h1 h1' : CPS.Heap} {h2 : Closed.Heap}
+    {G fuel : Nat} {Γ : List (CPS.Val × Nat)}
+    {p1 : CPS.Primop CPS.Val} {p2 : CPS.Primop Nat}
+    {eE : List Closed.Val} {v1 : CPS.Val}
+    (hEvalP : CPS.EvalP s1 h1 p1 s1' h1' v1)
+    (hEnough : EnoughPrimopFuel G fuel p2)
+    (hEq : CPS.PrimopEquiv Γ p1 p2)
+    (hWf : CC.Full.wfP G p2)
+    (hVar :
+      ∀ v n,
+        (v, n) ∈ Γ →
+          VarOkCr s1 s2 (CC.Full.usedP G p2) eE v n)
+    (hLen : eE.length = CC.Full.envProd (CC.Full.usedP G p2))
+    (hBound : ∀ v n, (v, n) ∈ Γ → n < G)
+    (hHeap : HeapCr s1 s2 h1 h2) :
+    PrimopExactPost s1' h1' v1
+      (ccPrimop' fuel G p2 s2 hWf)
+      h2
+      eE := by
+  cases hEvalP with
+  | EvalAbs f1 =>
+      cases hEq with
+      | EqAbs _ _ f2 hEqBody =>
+          cases hEnough with
+          | abs hEnoughBody =>
+              exact ccPrimop'_abs_sim_exact_post
+                (s1 := s1)
+                (s2 := s2)
+                (h1 := h1)
+                (h2 := h2)
+                (G := G)
+                (Γ := Γ)
+                (f1 := f1)
+                (f2 := f2)
+                (eE := eE)
+                (hWf := hWf)
+                (hEq := hEqBody)
+                (hVar := by
+                  simpa [CC.Full.usedP, ccContMask, ccContBody] using hVar)
+                (hLen := by
+                  simpa [CC.Full.usedP, ccContMask, ccContBody] using hLen)
+                (hBound := hBound)
+                (hHeap := hHeap)
+  | EvalUnit =>
+      cases hEq with
+      | EqUnit _ =>
+          cases hEnough with
+          | unit =>
+              exact ccPrimop'_unit_sim_exact
+                (s1 := s1)
+                (s2 := s2)
+                (h1 := h1)
+                (h2 := h2)
+                (G := G)
+                (eE := eE)
+                (hWf := hWf)
+                (hHeap := hHeap)
+  | EvalPair x1 y1 =>
+      cases hEq with
+      | EqPair _ _ _ x2 y2 hIn1 hIn2 =>
+          cases hEnough with
+          | pair =>
+              exact ccPrimop'_pair_sim_exact
+                (s1 := s1)
+                (s2 := s2)
+                (h1 := h1)
+                (h2 := h2)
+                (G := G)
+                (Γ := Γ)
+                (x1 := x1)
+                (y1 := y1)
+                (x2 := x2)
+                (y2 := y2)
+                (eE := eE)
+                (hEq := .EqPair Γ x1 y1 x2 y2 hIn1 hIn2)
+                (hWf := hWf)
+                (hVar := by
+                  intro v n hIn
+                  simpa [CC.Full.usedP] using hVar v n hIn)
+                (hHeap := hHeap)
+  | EvalFst x1 y1 =>
+      cases hEq with
+      | EqFst _ _ x2 hIn =>
+          cases hEnough with
+          | fst =>
+              exact ccPrimop'_fst_sim_exact
+                (s1 := s1)
+                (s2 := s2)
+                (h1 := h1)
+                (h2 := h2)
+                (G := G)
+                (Γ := Γ)
+                (x1 := v1)
+                (y1 := y1)
+                (x2 := x2)
+                (eE := eE)
+                (hEq := .EqFst Γ (.VPair v1 y1) x2 hIn)
+                (hWf := hWf)
+                (hVar := by
+                  intro v n hIn
+                  simpa [CC.Full.usedP] using hVar v n hIn)
+                (hHeap := hHeap)
+  | EvalSnd x1 y1 =>
+      cases hEq with
+      | EqSnd _ _ x2 hIn =>
+          cases hEnough with
+          | snd =>
+              exact ccPrimop'_snd_sim_exact
+                (s1 := s1)
+                (s2 := s2)
+                (h1 := h1)
+                (h2 := h2)
+                (G := G)
+                (Γ := Γ)
+                (x1 := x1)
+                (y1 := v1)
+                (x2 := x2)
+                (eE := eE)
+                (hEq := .EqSnd Γ (.VPair x1 v1) x2 hIn)
+                (hWf := hWf)
+                (hVar := by
+                  intro v n hIn
+                  simpa [CC.Full.usedP] using hVar v n hIn)
+                (hHeap := hHeap)
+  | EvalInl x1 =>
+      cases hEq with
+      | EqInl _ _ x2 hIn =>
+          cases hEnough with
+          | inl =>
+              exact ccPrimop'_inl_sim_exact
+                (s1 := s1)
+                (s2 := s2)
+                (h1 := h1)
+                (h2 := h2)
+                (G := G)
+                (Γ := Γ)
+                (x1 := x1)
+                (x2 := x2)
+                (eE := eE)
+                (hEq := .EqInl Γ x1 x2 hIn)
+                (hWf := hWf)
+                (hVar := by
+                  intro v n hIn
+                  simpa [CC.Full.usedP] using hVar v n hIn)
+                (hHeap := hHeap)
+  | EvalInr x1 =>
+      cases hEq with
+      | EqInr _ _ x2 hIn =>
+          cases hEnough with
+          | inr =>
+              exact ccPrimop'_inr_sim_exact
+                (s1 := s1)
+                (s2 := s2)
+                (h1 := h1)
+                (h2 := h2)
+                (G := G)
+                (Γ := Γ)
+                (x1 := x1)
+                (x2 := x2)
+                (eE := eE)
+                (hEq := .EqInr Γ x1 x2 hIn)
+                (hWf := hWf)
+                (hVar := by
+                  intro v n hIn
+                  simpa [CC.Full.usedP] using hVar v n hIn)
+                (hHeap := hHeap)
+  | EvalNew x1 =>
+      cases hEq with
+      | EqNew _ _ x2 hIn =>
+          cases hEnough with
+          | new =>
+              exact ccPrimop'_new_sim_exact
+                (s1 := s1)
+                (s2 := s2)
+                (h1 := h1)
+                (h2 := h2)
+                (G := G)
+                (Γ := Γ)
+                (x1 := x1)
+                (x2 := x2)
+                (eE := eE)
+                (hEq := .EqNew Γ x1 x2 hIn)
+                (hWf := hWf)
+                (hVar := by
+                  intro v n hIn
+                  simpa [CC.Full.usedP] using hVar v n hIn)
+                (hHeap := hHeap)
+  | EvalRead r v hRead =>
+      cases hEq with
+      | EqRead _ _ x2 hIn =>
+          cases hEnough with
+          | read =>
+              exact ccPrimop'_read_sim_exact
+                (s1 := s1)
+                (s2 := s2)
+                (h1 := h1)
+                (h2 := h2)
+                (G := G)
+                (Γ := Γ)
+                (r := r)
+                (v := v1)
+                (x2 := x2)
+                (eE := eE)
+                (hEq := .EqRead Γ (.VRef r) x2 hIn)
+                (hWf := hWf)
+                (hVar := by
+                  intro v' n hIn
+                  simpa [CC.Full.usedP] using hVar v' n hIn)
+                (hHeap := hHeap)
+                (hRead := hRead)
+  | EvalWrite r v =>
+      cases hEq with
+      | EqWrite _ _ _ x2 y2 hInRef hInVal =>
+          cases hEnough with
+          | write =>
+              exact ccPrimop'_write_sim_exact
+                (s1 := s1)
+                (s2 := s2)
+                (h1 := h1)
+                (h2 := h2)
+                (G := G)
+                (Γ := Γ)
+                (r := r)
+                (v1 := v)
+                (x2 := x2)
+                (y2 := y2)
+                (eE := eE)
+                (hEq := .EqWrite Γ (.VRef r) v x2 y2 hInRef hInVal)
+                (hWf := hWf)
+                (hVar := by
+                  intro v' n hIn
+                  simpa [CC.Full.usedP] using hVar v' n hIn)
+                (hHeap := hHeap)
+  | EvalConst b =>
+      cases hEq with
+      | EqConst _ _ =>
+          cases hEnough with
+          | const =>
+              exact ccPrimop'_const_sim_exact
+                (s1 := s1)
+                (s2 := s2)
+                (h1 := h1)
+                (h2 := h2)
+                (G := G)
+                (eE := eE)
+                (b := b)
+                (hWf := hWf)
+                (hHeap := hHeap)
+  | EvalEqT b =>
+      cases hEq with
+      | EqEq _ _ _ x2 y2 hIn1 hIn2 =>
+          cases hEnough with
+          | eq =>
+              exact ccPrimop'_eq_true_sim_exact
+                (s1 := s1)
+                (s2 := s2)
+                (h1 := h1)
+                (h2 := h2)
+                (G := G)
+                (Γ := Γ)
+                (b := b)
+                (x2 := x2)
+                (y2 := y2)
+                (eE := eE)
+                (hEq := .EqEq Γ (.VBase b) (.VBase b) x2 y2 hIn1 hIn2)
+                (hWf := hWf)
+                (hVar := by
+                  intro v' n hIn
+                  simpa [CC.Full.usedP] using hVar v' n hIn)
+                (hHeap := hHeap)
+  | EvalEqF b1 b2 hNe =>
+      cases hEq with
+      | EqEq _ _ _ x2 y2 hIn1 hIn2 =>
+          cases hEnough with
+          | eq =>
+              exact ccPrimop'_eq_false_sim_exact
+                (s1 := s1)
+                (s2 := s2)
+                (h1 := h1)
+                (h2 := h2)
+                (G := G)
+                (Γ := Γ)
+                (b1 := b1)
+                (b2 := b2)
+                (x2 := x2)
+                (y2 := y2)
+                (eE := eE)
+                hNe
+                (.EqEq Γ (.VBase b1) (.VBase b2) x2 y2 hIn1 hIn2)
+                hWf
+                (by
+                  intro v' n hIn
+                  simpa [CC.Full.usedP] using hVar v' n hIn)
+                hHeap
 
 theorem ccCont_body_varOkIfPresent
     {s1 : CPS.Closures} {s2 : Closed.Closures}
