@@ -770,7 +770,9 @@ theorem cpsCc_full_loose_of_CpsExp_correct_of_core_wf
   exact cpsCc_full_loose_of_cpsify_wf_spec
     CPSifyCorrect.CpsExp_correct
     core_wf
-    (CCCorrect.cpsToClosedFullNilBridgeLoose_of_specs CCCorrect.CcProgFull_correct_nil_loose)
+    (CCCorrect.cpsToClosedFullNilBridgeLoose_of_expWf
+      CCCorrect.CcProgFull_correct_nil_of_expWf
+      core_wf)
     hWf
 
 theorem compileFull_correct_aux
