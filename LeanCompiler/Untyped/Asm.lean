@@ -125,4 +125,26 @@ partial def evalBlock {nRegs : Nat}
 def evalPr {nRegs : Nat} (p : Prog nRegs) : Heap nRegs × Result :=
   evalBlock p.1 (zeroRegs nRegs) #[] p.2
 
+inductive EvalB {nRegs : Nat} (bls : List (Block nRegs)) :
+    Regs nRegs → Heap nRegs → Block nRegs → Heap nRegs → Result → Prop where
+  | EvalHalt : ∀ rs h is rs' h' rv,
+      evalIs rs h is = (rs', h', none) →
+      EvalB bls rs h (is, .Halt rv) h' (.Ans (get rs' h' rv))
+  | EvalFail : ∀ rs h is rs' h' rv,
+      evalIs rs h is = (rs', h', none) →
+      EvalB bls rs h (is, .Fail rv) h' (.Ex (get rs' h' rv))
+  | EvalJmp : ∀ rs h is rs' h' rv b h'' r,
+      evalIs rs h is = (rs', h', none) →
+      bls[get rs' h' rv]? = some b →
+      EvalB bls rs' h' b h'' r →
+      EvalB bls rs h (is, .Jmp rv) h'' r
+  | EvalJnz : ∀ rs h is j rs' h' l b h'' r,
+      evalIs rs h is = (rs', h', some l) →
+      bls[l]? = some b →
+      EvalB bls rs' h' b h'' r →
+      EvalB bls rs h (is, j) h'' r
+
+def EvalPr {nRegs : Nat} (p : Prog nRegs) (h : Heap nRegs) (r : Result) : Prop :=
+  EvalB p.1 (zeroRegs nRegs) #[] p.2 h r
+
 end LeanCompiler.Untyped.Asm

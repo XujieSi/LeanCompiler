@@ -135,7 +135,7 @@ variable (nRegs : Nat)
       , .Inc (hptr nRegs) 2
       ]
 
-partial def genExp (fs : List Flat.Func) (l : Nat) (e : Flat.Exp) :
+def genExp (fs : List Flat.Func) (l : Nat) (e : Flat.Exp) :
     Asm.Block nRegs × List (Asm.Block nRegs) :=
   match e with
   | .EHalt x =>
