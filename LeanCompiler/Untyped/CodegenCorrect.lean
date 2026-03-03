@@ -961,6 +961,42 @@ theorem refOk_evalIs_call {nRegs fs scratch h1 rs h2 refs rs_3 h2_3} :
   (∀ rf, refOk fs scratch h1 rs_3 h2_3 refs rf) := by
   sorry
 
+theorem refsBound_append {nRegs} {scratch : Nat} {rs rs' : Asm.Regs nRegs} {refs refs' : List Nat} :
+  (∀ a ∈ refs, scratch ≤ a ∧ a < Asm.getReg rs (hptr nRegs)) →
+  Asm.getReg rs (hptr nRegs) ≤ Asm.getReg rs' (hptr nRegs) →
+  (∀ a, a ∈ refs' → scratch ≤ a ∧ a < Asm.getReg rs' (hptr nRegs)) →
+  ∀ a, a ∈ refs' ++ refs → scratch ≤ a ∧ a < Asm.getReg rs' (hptr nRegs) := by
+  intro hRefsBound hScratchLe' hRefsBound' a ha
+  rw [List.mem_append] at ha
+  cases ha with
+  | inl hL => exact hRefsBound' a hL
+  | inr hR =>
+    have h1 := hRefsBound a hR
+    exact ⟨h1.1, Nat.lt_of_lt_of_le h1.2 hScratchLe'⟩
+
+theorem slotOk_updateAt_assign {nRegs} {fs : List Flat.Func} {scratch : Nat} {rs' : Asm.Regs nRegs} {hAsm2' : Asm.Heap nRegs} {refs : List Nat} {sls : List (Option Flat.Val)} {sl : Nat} {v : Flat.Val} :
+  (hSlLt : sl < sls.length) →
+  (∀ sl', sl' ≠ sl → slotOk fs scratch rs' hAsm2' refs sls sl') →
+  CompFull fs scratch (Asm.getReg rs' (hptr nRegs)) refs hAsm2' v (Asm.get rs' hAsm2' (genSlotR nRegs sl)) →
+  ∀ sl', slotOk fs scratch rs' hAsm2' refs (Flat.updateAt sls sl (some v)) sl' := by
+  intro hSlLt hSlotOk' hCompFull sl'
+  have hDec := Decidable.em (sl' = sl)
+  cases hDec with
+  | inl hEq =>
+    subst hEq
+    unfold slotOk
+    have h_get : lookup? (Flat.updateAt sls sl (some v)) sl = some (some v) := by
+      exact Flat.lookup?_updateAt_eq_of_lt hSlLt
+    rw [h_get]
+    exact hCompFull
+  | inr hNe =>
+    have h1 := hSlotOk' sl' hNe
+    unfold slotOk
+    have h_get : lookup? (Flat.updateAt sls sl (some v)) sl' = lookup? sls sl' := by
+      exact Flat.lookup?_updateAt_ne hNe
+    rw [h_get]
+    exact h1
+
 @[simp] theorem length_filler (n : Nat) : (Flat.filler n).length = n := by
   induction n with
   | zero => rfl
@@ -1234,13 +1270,13 @@ theorem genExp_correct {nRegs fs} {scratch : Nat} :
         rw [evalIs_size_eq hEvalIsPrimop]
         exact hSize
       
-      have hSlotOkNew : ∀ sl', slotOk fs scratch rs' hAsm2' (refs' ++ refs) (Flat.updateAt sls sl (some v)) sl' := by
-        sorry
+      have hSlotOkNew : ∀ sl', slotOk fs scratch rs' hAsm2' (refs' ++ refs) (Flat.updateAt sls sl (some v)) sl' :=
+        slotOk_updateAt_assign (Nat.lt_of_lt_of_le hSlLt hSlsLe) hSlotOk' hCompFull
       have hSlsLeNew : (Flat.updateAt sls sl (some v)).length ≤ scratch := by
         rw [Flat.updateAt_length]
         exact hSlsLe
-      have hRefsBoundNew : ∀ a, a ∈ refs' ++ refs → scratch ≤ a ∧ a < Asm.getReg rs' (hptr nRegs) := by
-        sorry
+      have hRefsBoundNew : ∀ a, a ∈ refs' ++ refs → scratch ≤ a ∧ a < Asm.getReg rs' (hptr nRegs) :=
+        refsBound_append hRefsBound hScratchLe' hRefsBound'
       
       have hIH := ihE hSlotOkNew hSize' hRefsBoundNew hLen' hDisj' hRefOk' (Nat.le_trans hScratchLe hScratchLe') hSlsLeNew hBlsLoc hBlsFuncs
       rcases hIH with ⟨hAsm3', r2, hEvalBOut, hCompROut⟩
