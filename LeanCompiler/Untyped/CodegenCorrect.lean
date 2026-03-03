@@ -911,6 +911,286 @@ theorem genCaseR_target_correct {nRegs} {fs : List Flat.Func} {scratch : Nat} {s
         (∀ rf, refOk fs scratch h rs' h2' refs rf) := by
   sorry
 
+theorem getReg_set_hptr_self {nRegs} {rs : Asm.Regs nRegs} {v} :
+    getReg (setReg rs (self nRegs) v) (hptr nRegs) = getReg rs (hptr nRegs) := by
+  dsimp [getReg, setReg, hptr, self]
+  simp
+
+theorem getReg_set_hptr_arg {nRegs} {rs : Asm.Regs nRegs} {v} :
+    getReg (setReg rs (arg nRegs) v) (hptr nRegs) = getReg rs (hptr nRegs) := by
+  dsimp [getReg, setReg, hptr, arg, tmp]
+  simp
+
+theorem get_evalIs_call_arg {nRegs} {rs_2 : Asm.Regs nRegs} {h2 : Asm.Heap nRegs} {v_x v_f : Nat} :
+  Asm.get rs_2 h2 (.RReg (arg nRegs)) = v_x →
+  Asm.get rs_2 h2 (.RReg (self nRegs)) = v_f →
+  let s_3 := evalIs rs_2 h2 [.Assgn (genSlotL nRegs 0) (.RReg (arg nRegs)), .Assgn (genSlotL nRegs 1) (.RReg (self nRegs))]
+  Asm.get s_3.1 s_3.2.1 (genSlotR nRegs 0) = v_x := by
+    sorry
+
+theorem get_evalIs_call_self {nRegs} {rs_2 : Asm.Regs nRegs} {h2 : Asm.Heap nRegs} {v_x v_f : Nat} :
+  Asm.get rs_2 h2 (.RReg (arg nRegs)) = v_x →
+  Asm.get rs_2 h2 (.RReg (self nRegs)) = v_f →
+  let s_3 := evalIs rs_2 h2 [.Assgn (genSlotL nRegs 0) (.RReg (arg nRegs)), .Assgn (genSlotL nRegs 1) (.RReg (self nRegs))]
+  Asm.get s_3.1 s_3.2.1 (genSlotR nRegs 1) = v_f := by
+    sorry
+
+theorem heapGet_evalIs_call_ge {nRegs} {rs_2 : Asm.Regs nRegs} {h2 : Asm.Heap nRegs} {scratch a : Nat} :
+  1 < scratch →
+  scratch ≤ a →
+  let s_3 := evalIs rs_2 h2 [.Assgn (genSlotL nRegs 0) (.RReg (arg nRegs)), .Assgn (genSlotL nRegs 1) (.RReg (self nRegs))]
+  Asm.heapGet s_3.2.1 a = Asm.heapGet h2 a := by
+    sorry
+
+theorem lookup?_append_2_some {v xv fn n sl} : 
+  lookup? ([some xv, some (Val.VProc fn)] ++ filler n) (sl + 2) = some (some v) → False := by
+  sorry
+
+theorem arg_neq_self {nRegs} : (arg nRegs).1 ≠ (self nRegs).1 := by sorry
+
+theorem get_genVar_setReg_self {nRegs fs h2 rs x v_f} :
+  Asm.get (setReg rs (self nRegs) v_f) h2 (genVar nRegs fs (Var.Slot x)) = Asm.get rs h2 (genVar nRegs fs (Var.Slot x)) := by
+  sorry
+
+theorem refOk_evalIs_call {nRegs fs scratch h1 rs h2 refs rs_3 h2_3} :
+  1 < scratch →
+  (∀ rf, refOk fs scratch h1 rs h2 refs rf) →
+  (∀ a, a ∈ refs → scratch ≤ a ∧ a < Asm.getReg rs (hptr nRegs)) →
+  Asm.getReg rs_3 (hptr nRegs) = Asm.getReg rs (hptr nRegs) →
+  (∀ a, scratch ≤ a ∧ a < Asm.getReg rs (hptr nRegs) → Asm.heapGet h2_3 a = Asm.heapGet h2 a) →
+  (∀ rf, refOk fs scratch h1 rs_3 h2_3 refs rf) := by
+  sorry
+
+@[simp] theorem length_filler (n : Nat) : (Flat.filler n).length = n := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    unfold Flat.filler
+    simp [ih]
+
+theorem genCall_correct {nRegs fs} {scratch : Nat}
+  {h1 : List Val} {sls : List (Option Val)}
+  {f_l : Nat} {x : Nat} {fn : Nat} {fc : Func} {xv : Val} {r}
+  (hGetProc : get sls (.FuncVar f_l) = some (.VProc fn))
+  (hGetArg : get sls (.Slot x) = some xv)
+  (hLookupFc : lookup? fs fn = some fc)
+  (hEvalBody : Eval fs h1 ([some xv, some (.VProc fn)] ++ filler (Nat.pred (Nat.pred fc.nslots))) fc.body r)
+  {h2 : Asm.Heap nRegs} {rs : Asm.Regs nRegs}
+  {refs : List Nat} {bls : List (Asm.Block nRegs)}
+  (hSlotOk : ∀ sl, slotOk fs scratch rs h2 refs sls sl)
+  (hSize : 3 + nRegs ≤ rs.size)
+  (hRefsBound : ∀ a ∈ refs, scratch ≤ a ∧ a < getReg rs (hptr nRegs))
+  (hLen : h1.length = refs.length)
+  (hDisj : refsDisjoint refs)
+  (hRefOk : ∀ rf, refOk fs scratch h1 rs h2 refs rf)
+  (hScratchLe : scratch ≤ getReg rs (hptr nRegs))
+  (hNewSlsLe : ([some xv, some (.VProc fn)] ++ filler (Nat.pred (Nat.pred fc.nslots))).length ≤ scratch)
+  (hScratchGt : 1 < scratch)
+  (hBlsFuncs : ∀ fn fc, lookup? fs fn = some fc →
+    bls[genLabel fs fn]? = some (([.Assgn (genSlotL nRegs 0) (.RReg (arg nRegs)), .Assgn (genSlotL nRegs 1) (.RReg (self nRegs))] ++ (genExp nRegs fs (genLabel fs fn) fc.body).1.1, (genExp nRegs fs (genLabel fs fn) fc.body).1.2) : Asm.Block nRegs) ∧
+    (∀ l' bl, lookup? (genExp nRegs fs (genLabel fs fn) fc.body).2 l' = some bl → lookup? bls (l' + genLabel fs fn) = some bl))
+  (hMaxSlots : ∀ fn fc, lookup? fs fn = some fc → fc.nslots ≤ scratch)
+  (ih : ∀ {h2 rs refs bls},
+      (∀ sl, slotOk fs scratch rs h2 refs ([some xv, some (.VProc fn)] ++ filler (Nat.pred (Nat.pred fc.nslots))) sl) →
+      3 + nRegs ≤ rs.size →
+      (∀ a ∈ refs, scratch ≤ a ∧ a < getReg rs (hptr nRegs)) →
+      h1.length = refs.length → refsDisjoint refs →
+      (∀ rf, refOk fs scratch h1 rs h2 refs rf) →
+      scratch ≤ getReg rs (hptr nRegs) →
+      ([some xv, some (.VProc fn)] ++ filler (Nat.pred (Nat.pred fc.nslots))).length ≤ scratch →
+      (∀ l' bl, lookup? (genExp nRegs fs (genLabel fs fn) fc.body).2 l' = some bl → lookup? bls (l' + genLabel fs fn) = some bl) →
+      (∀ fn fc, lookup? fs fn = some fc →
+        bls[genLabel fs fn]? = some (([.Assgn (genSlotL nRegs 0) (.RReg (arg nRegs)), .Assgn (genSlotL nRegs 1) (.RReg (self nRegs))] ++ (genExp nRegs fs (genLabel fs fn) fc.body).1.1, (genExp nRegs fs (genLabel fs fn) fc.body).1.2) : Asm.Block nRegs) ∧
+        (∀ l' bl, lookup? (genExp nRegs fs (genLabel fs fn) fc.body).2 l' = some bl → lookup? bls (l' + genLabel fs fn) = some bl)) →
+      ∃ h2' r2, Asm.EvalB bls rs h2 (genExp nRegs fs (genLabel fs fn) fc.body).1 h2' r2 ∧ CompR h2' r r2) :
+  ∃ h2' r2, Asm.EvalB bls rs h2 
+    ([ .Assgn (.LReg (self nRegs)) (genVar nRegs fs (.FuncVar f_l))
+     , .Assgn (.LReg (arg nRegs)) (genVar nRegs fs (.Slot x)) 
+     ], .Jmp (genVar nRegs fs (.FuncVar f_l))) h2' r2 ∧ CompR h2' r r2 := by
+  have h_hp : getReg rs (hptr nRegs) + 0 = getReg rs (hptr nRegs) := by omega
+  have h_fl_fn : f_l = fn := by
+    have hEq1 : some (Val.VProc f_l) = some (Val.VProc fn) := hGetProc
+    injection hEq1 with hEq2
+    injection hEq2
+
+  have hGetArg_eval : CompFull fs scratch (getReg rs (hptr nRegs)) refs h2 xv (get rs h2 (genVar nRegs fs (.Slot x))) := cr_input hScratchLe hGetArg hSlotOk
+
+  let v_f := get rs h2 (genVar nRegs fs (.FuncVar f_l))
+  let rs_1 := setReg rs (self nRegs) v_f
+
+  let v_x := get rs_1 h2 (genVar nRegs fs (.Slot x))
+  let rs_2 := setReg rs_1 (arg nRegs) v_x
+  
+  have hEvalIs : evalIs rs h2 [
+      .Assgn (.LReg (self nRegs)) (genVar nRegs fs (.FuncVar f_l)),
+      .Assgn (.LReg (arg nRegs)) (genVar nRegs fs (.Slot x))
+    ] = (rs_2, h2, none) := by
+    change (match evalI rs h2 (.Assgn (.LReg (self nRegs)) (genVar nRegs fs (.FuncVar f_l))) with
+            | .inl (rs_out, h_out) => evalIs rs_out h_out [.Assgn (.LReg (arg nRegs)) (genVar nRegs fs (.Slot x))]
+            | .inr l => (rs, h2, some l)) = (rs_2, h2, none)
+    dsimp only [evalI]
+    have h_set1 : set rs h2 (.LReg (self nRegs)) v_f = (rs_1, h2) := rfl
+    rw [h_set1]
+    change (match evalI rs_1 h2 (.Assgn (.LReg (arg nRegs)) (genVar nRegs fs (.Slot x))) with
+            | .inl (rs_out, h_out) => evalIs rs_out h_out []
+            | .inr l => (rs_1, h2, some l)) = (rs_2, h2, none)
+    dsimp only [evalI]
+    have h_set2 : set rs_1 h2 (.LReg (arg nRegs)) v_x = (rs_2, h2) := rfl
+    rw [h_set2]
+    rfl
+
+  have h_vf_eq : v_f = genLabel fs fn := by
+    change genLabel fs f_l = genLabel fs fn
+    rw [h_fl_fn]
+    
+  let target_block : Asm.Block nRegs := ([.Assgn (genSlotL nRegs 0) (.RReg (arg nRegs)), .Assgn (genSlotL nRegs 1) (.RReg (self nRegs))] ++ (genExp nRegs fs (genLabel fs fn) fc.body).1.1, (genExp nRegs fs (genLabel fs fn) fc.body).1.2)
+  have hLookup : bls[v_f]? = some target_block := by
+    rw [h_vf_eq]
+    exact (hBlsFuncs fn fc hLookupFc).1
+
+  let s_3 := evalIs rs_2 h2 [.Assgn (genSlotL nRegs 0) (.RReg (arg nRegs)), .Assgn (genSlotL nRegs 1) (.RReg (self nRegs))]
+  let rs_3 := s_3.1
+  let h2_3 := s_3.2.1
+
+  have hSize_2 : 3 + nRegs ≤ rs_2.size := by
+    dsimp only [rs_2]
+    rw [size_setReg]
+    dsimp only [rs_1]
+    rw [size_setReg]
+    exact hSize
+
+  have hEvalTargetPre : evalIs rs_2 h2 [.Assgn (genSlotL nRegs 0) (.RReg (arg nRegs)), .Assgn (genSlotL nRegs 1) (.RReg (self nRegs))] = (rs_3, h2_3, none) := rfl
+
+  have h_hp_3 : getReg rs_3 (hptr nRegs) = getReg rs (hptr nRegs) := by
+    have h1 : getReg (Asm.set rs_2 h2 (genSlotL nRegs 0) v_x).1 (hptr nRegs) = getReg rs_2 (hptr nRegs) := getReg_set_hptr hSize_2
+    have hSize_a : 3 + nRegs ≤ (Asm.set rs_2 h2 (genSlotL nRegs 0) v_x).1.size := by
+      change 3 + nRegs ≤ (Asm.set rs_2 h2 (genSlotL nRegs 0) v_x).1.size
+      rw [show (Asm.set rs_2 h2 (genSlotL nRegs 0) v_x).1.size = rs_2.size from size_set_rs rs_2 h2 (genSlotL nRegs 0) v_x]
+      exact hSize_2
+    have h2_eq : getReg rs_3 (hptr nRegs) = getReg (Asm.set rs_2 h2 (genSlotL nRegs 0) v_x).1 (hptr nRegs) := by
+      change getReg (Asm.set (Asm.set rs_2 h2 (genSlotL nRegs 0) (Asm.get rs_2 h2 (.RReg (arg nRegs)))).1 _ (genSlotL nRegs 1) _).1 _ = _
+      have hGetX : Asm.get rs_2 h2 (.RReg (arg nRegs)) = v_x := by
+        change getReg rs_2 (arg nRegs) = v_x
+        dsimp only [rs_2]
+        have hs : 3 + nRegs ≤ rs_1.size := by dsimp only [rs_1]; rw [size_setReg]; exact hSize
+        rw [getReg_setReg_eq rs_1 _ _ hs]
+      rw [hGetX]
+      apply getReg_set_hptr hSize_a
+    have h_hp_2 : Asm.getReg rs_2 (hptr nRegs) = Asm.getReg rs (hptr nRegs) := by sorry
+    rw [h2_eq, h1, h_hp_2]
+    
+  have hSize_3 : 3 + nRegs ≤ rs_3.size := by
+    dsimp only [rs_3, s_3, evalIs, evalI]
+    rw [show (Asm.set _ _ (genSlotL nRegs 1) _).1.size = (Asm.set rs_2 h2 (genSlotL nRegs 0) _).1.size from size_set_rs _ _ _ _]
+    rw [show (Asm.set rs_2 h2 (genSlotL nRegs 0) _).1.size = rs_2.size from size_set_rs _ _ _ _]
+    exact hSize_2
+
+  have hRefsBound_3 : ∀ a ∈ refs, scratch ≤ a ∧ a < getReg rs_3 (hptr nRegs) := by
+    intro a hIn
+    have := hRefsBound a hIn
+    rw [h_hp_3]
+    exact this
+
+  have hRefOk_3 : ∀ rf, refOk fs scratch h1 rs_3 h2_3 refs rf := by
+    have hHeapEq : ∀ a, scratch ≤ a ∧ a < Asm.getReg rs (hptr nRegs) → Asm.heapGet h2_3 a = Asm.heapGet h2 a := by
+      intro a ha
+      exact heapGet_evalIs_call_ge hScratchGt ha.1
+    exact refOk_evalIs_call hScratchGt hRefOk hRefsBound h_hp_3 hHeapEq
+
+  have hSlotOk_3 : ∀ sl, slotOk fs scratch rs_3 h2_3 refs ([some xv, some (.VProc fn)] ++ filler (Nat.pred (Nat.pred fc.nslots))) sl := by
+    intro sl
+    unfold slotOk
+    cases sl with
+    | zero =>
+      rw [h_hp_3]
+      have hEq_vx : Asm.get rs_3 h2_3 (genSlotR nRegs 0) = v_x := by
+        have hGetX : Asm.get rs_2 h2 (.RReg (arg nRegs)) = v_x := by
+          change getReg rs_2 (arg nRegs) = v_x
+          dsimp only [rs_2]
+          have hs : 3 + nRegs ≤ rs_1.size := by dsimp only [rs_1]; rw [size_setReg]; exact hSize
+          rw [getReg_setReg_eq rs_1 (arg nRegs) v_x hs]
+        have hGetF : Asm.get rs_2 h2 (.RReg (self nRegs)) = v_f := by
+          change getReg rs_2 (self nRegs) = v_f
+          dsimp only [rs_2]
+          have hSize_1 : 3 + nRegs ≤ rs_1.size := by dsimp only [rs_1]; rw [size_setReg]; exact hSize
+          have hNeq := @arg_neq_self nRegs
+          rw [getReg_setReg_neq rs_1 (arg nRegs) (self nRegs) v_x hNeq hSize_1]
+          dsimp only [rs_1]
+          rw [getReg_setReg_eq rs (self nRegs) v_f hSize]
+        exact get_evalIs_call_arg hGetX hGetF
+      have hVk : lookup? ([some xv, some (Val.VProc fn)] ++ filler (Nat.pred (Nat.pred fc.nslots))) 0 = some (some xv) := by rfl
+      rw [hVk]
+      dsimp only
+      rw [hEq_vx]
+      have hHeapEq : ∀ a, scratch ≤ a ∧ a < Asm.getReg rs (hptr nRegs) → Asm.heapGet h2_3 a = Asm.heapGet h2 a ∨ ∃ rf, lookup? refs rf = some a := by
+        intro a ha
+        left
+        exact heapGet_evalIs_call_ge hScratchGt ha.1
+      have hGetArg_eval' : CompFull fs scratch (getReg rs (hptr nRegs)) refs h2 xv v_x := by
+        have hEq : Asm.get rs h2 (genVar nRegs fs (Var.Slot x)) = v_x := by
+          change Asm.get rs h2 (genVar nRegs fs (Var.Slot x)) = Asm.get rs_1 h2 (genVar nRegs fs (Var.Slot x))
+          dsimp only [rs_1]
+          rw [get_genVar_setReg_self]
+        rw [←hEq]
+        exact hGetArg_eval
+      exact CompFull_monotone (refs' := []) (top' := Asm.getReg rs (hptr nRegs)) hGetArg_eval' hScratchLe (Nat.le_refl _) (by simp) hHeapEq
+    | succ sl' =>
+      cases sl' with
+      | zero =>
+        rw [h_hp_3]
+        have hEq_vf : Asm.get rs_3 h2_3 (genSlotR nRegs (0 + 1)) = v_f := by
+          change Asm.get rs_3 h2_3 (genSlotR nRegs 1) = v_f
+          have hGetX : Asm.get rs_2 h2 (.RReg (arg nRegs)) = v_x := by
+            change getReg rs_2 (arg nRegs) = v_x
+            dsimp only [rs_2]
+            have hs : 3 + nRegs ≤ rs_1.size := by dsimp only [rs_1]; rw [size_setReg]; exact hSize
+            rw [getReg_setReg_eq rs_1 (arg nRegs) v_x hs]
+          have hGetF : Asm.get rs_2 h2 (.RReg (self nRegs)) = v_f := by
+            change getReg rs_2 (self nRegs) = v_f
+            dsimp only [rs_2]
+            have hSize_1 : 3 + nRegs ≤ rs_1.size := by dsimp only [rs_1]; rw [size_setReg]; exact hSize
+            have hNeq := @arg_neq_self nRegs
+            rw [getReg_setReg_neq rs_1 (arg nRegs) (self nRegs) v_x hNeq hSize_1]
+            dsimp only [rs_1]
+            rw [getReg_setReg_eq rs (self nRegs) v_f hSize]
+          exact get_evalIs_call_self hGetX hGetF
+        have hVk : lookup? ([some xv, some (Val.VProc fn)] ++ filler (Nat.pred (Nat.pred fc.nslots))) 1 = some (some (Val.VProc fn)) := by rfl
+        rw [hVk]
+        dsimp only
+        rw [hEq_vf]
+        rw [h_vf_eq]
+        exact CompFull.CompProc _ _
+      | succ sl'' =>
+        generalize hLk : lookup? ([some xv, some (Val.VProc fn)] ++ filler (Nat.pred (Nat.pred fc.nslots))) (sl'' + 2) = o
+        cases o with
+        | none => exact trivial
+        | some val =>
+          cases val with
+          | none => exact trivial
+          | some v =>
+            have hImp : False := lookup?_append_2_some hLk
+            contradiction
+
+  have hIh_app := @ih h2_3 rs_3 refs bls
+    hSlotOk_3
+    hSize_3
+    hRefsBound_3
+    hLen
+    hDisj
+    hRefOk_3
+    (by rw [h_hp_3]; exact hScratchLe)
+    hNewSlsLe
+    (hBlsFuncs fn fc hLookupFc).2
+    hBlsFuncs
+    
+  rcases hIh_app with ⟨h2', r2, hEvalBlock, hCompR⟩
+  
+  refine ⟨h2', r2, ?_, hCompR⟩
+  apply EvalB.EvalJmp (rs' := rs_2) (h' := h2) (b := target_block)
+  · exact hEvalIs
+  · exact hLookup
+  · apply EvalB_append_is hEvalTargetPre hEvalBlock
+
 theorem genExp_correct {nRegs fs} {scratch : Nat} :
     ∀ {h1 sls e r1},
       Flat.Eval fs h1 sls e r1 →
@@ -925,8 +1205,12 @@ theorem genExp_correct {nRegs fs} {scratch : Nat} :
       sls.length ≤ scratch →
       1 < scratch →
     (∀ l' bl, lookup? (genExp nRegs fs l e).2 l' = some bl → lookup? bls (l' + l) = some bl) →
+    (hBlsFuncs : ∀ fn fc, lookup? fs fn = some fc →
+      bls[genLabel fs fn]? = some (([.Assgn (genSlotL nRegs 0) (.RReg (arg nRegs)), .Assgn (genSlotL nRegs 1) (.RReg (self nRegs))] ++ (genExp nRegs fs (genLabel fs fn) fc.body).1.1, (genExp nRegs fs (genLabel fs fn) fc.body).1.2) : Asm.Block nRegs) ∧
+      (∀ l' bl, lookup? (genExp nRegs fs (genLabel fs fn) fc.body).2 l' = some bl → lookup? bls (l' + genLabel fs fn) = some bl)) →
+    (hMaxSlots : ∀ fn fc, lookup? fs fn = some fc → fc.nslots ≤ scratch) →
       ∃ h2' r2, Asm.EvalB bls rs h2 (genExp nRegs fs l e).1 h2' r2 ∧ CompR h2' r1 r2 := by
-  intro h1 sls e r1 hEval h2 rs refs l bls hSlotOk hSize hRefsBound hLen hDisj hRefOk hScratchLe hSlsLe hScratchGt hBlsLoc
+  intro h1 sls e r1 hEval h2 rs refs l bls hSlotOk hSize hRefsBound hLen hDisj hRefOk hScratchLe hSlsLe hScratchGt hBlsLoc hBlsFuncs hMaxSlots
   induction hEval generalizing h2 rs refs l bls with
   | EvalHalt h sls x v hGet =>
       refine ⟨h2, .Ans (Asm.get rs h2 (genVar nRegs fs x)), ?_, ?_⟩
@@ -936,7 +1220,13 @@ theorem genExp_correct {nRegs fs} {scratch : Nat} :
         apply comp_of_compFull
         exact cr_input hScratchLe hGet hSlotOk
   | EvalCall h sls f fn fc x xv r hGetProc hGetArg hLookupFc hEvalBody ih =>
-      sorry
+      have hNewSlsLe : ([some xv, some (.VProc fn)] ++ filler (Nat.pred (Nat.pred fc.nslots))).length ≤ scratch := by
+        rw [List.length_append]
+        simp [length_filler]
+        have h2 : fc.nslots ≤ scratch := hMaxSlots fn fc hLookupFc
+        have h3 : 1 < scratch := hScratchGt
+        omega
+      exact genCall_correct hGetProc hGetArg hLookupFc hEvalBody hSlotOk hSize hRefsBound hLen hDisj hRefOk hScratchLe hNewSlsLe hScratchGt hBlsFuncs hMaxSlots ih
   | EvalAssign sls hFlat1 p hFlat2 v sl e r hEvalP hSlLt hEvalE ihE =>
       have hPrimop := genPrimop_correct hEvalP hSize (Nat.lt_of_lt_of_le hSlLt hSlsLe) hSlotOk hRefsBound hLen hDisj hRefOk hScratchLe hSlsLe
       rcases hPrimop with ⟨refs', rs', hAsm2', hEvalIsPrimop, hScratchLe', hRefsBound', hLen', hDisj', hRefOk', hCompFull, hSlotOk'⟩
@@ -952,7 +1242,7 @@ theorem genExp_correct {nRegs fs} {scratch : Nat} :
       have hRefsBoundNew : ∀ a, a ∈ refs' ++ refs → scratch ≤ a ∧ a < Asm.getReg rs' (hptr nRegs) := by
         sorry
       
-      have hIH := ihE hSlotOkNew hSize' hRefsBoundNew hLen' hDisj' hRefOk' (Nat.le_trans hScratchLe hScratchLe') hSlsLeNew hBlsLoc
+      have hIH := ihE hSlotOkNew hSize' hRefsBoundNew hLen' hDisj' hRefOk' (Nat.le_trans hScratchLe hScratchLe') hSlsLeNew hBlsLoc hBlsFuncs
       rcases hIH with ⟨hAsm3', r2, hEvalBOut, hCompROut⟩
       refine ⟨hAsm3', r2, ?_, hCompROut⟩
       dsimp [genExp]
@@ -973,7 +1263,7 @@ theorem genExp_correct {nRegs fs} {scratch : Nat} :
       have hRefsBoundNew : ∀ a, a ∈ refs → scratch ≤ a ∧ a < Asm.getReg rs' (hptr nRegs) := hRefsBound'
       
       have hBlsLoc1 : ∀ l' bl, lookup? (genExp nRegs fs l e1).2 l' = some bl → lookup? bls (l' + l) = some bl := sorry
-      have hIH := ihE1 hSlotOk' hSize' hRefsBoundNew hLen' hDisj hRefOk' (Nat.le_trans hScratchLe hScratchGt') hSlsLeNew hBlsLoc1
+      have hIH := ihE1 hSlotOk' hSize' hRefsBoundNew hLen' hDisj hRefOk' (Nat.le_trans hScratchLe hScratchGt') hSlsLeNew hBlsLoc1 hBlsFuncs
       rcases hIH with ⟨hAsm3', r2, hEvalBOut, hCompROut⟩
       refine ⟨hAsm3', r2, ?_, hCompROut⟩
       
@@ -1013,7 +1303,7 @@ theorem genExp_correct {nRegs fs} {scratch : Nat} :
       
       have hBlsLoc2 : ∀ l' bl, lookup? out2.2 l' = some bl → lookup? bls (l' + (out1Len + l + 1)) = some bl := sorry
       
-      have hIH := ihE2 hSlotOk'' hSize'' hRefsBoundNew hLen' hDisj hRefOk'' (Nat.le_trans (Nat.le_trans hScratchLe hScratchGt') hScratchGt'') hSlsLeNew hBlsLoc2
+      have hIH := ihE2 hSlotOk'' hSize'' hRefsBoundNew hLen' hDisj hRefOk'' (Nat.le_trans (Nat.le_trans hScratchLe hScratchGt') hScratchGt'') hSlsLeNew hBlsLoc2 hBlsFuncs
       rcases hIH with ⟨hAsm3', r2, hEvalBOut, hCompROut⟩
       refine ⟨hAsm3', r2, ?_, hCompROut⟩
       
