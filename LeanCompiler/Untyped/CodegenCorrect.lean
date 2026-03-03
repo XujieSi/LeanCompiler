@@ -961,6 +961,75 @@ theorem refOk_evalIs_call {nRegs fs scratch h1 rs h2 refs rs_3 h2_3} :
   (∀ rf, refOk fs scratch h1 rs_3 h2_3 refs rf) := by
   sorry
 
+theorem lookup?_append_lt {α : Type} {xs ys : List α} {n : Nat} {v : α} :
+  n < xs.length →
+  xs[n]? = some v →
+  (xs ++ ys)[n]? = some v := by
+  intro hLt hEq
+  rw [List.getElem?_append]
+  rw [if_pos hLt]
+  exact hEq
+
+theorem caseL_blsLoc1 {nRegs} {fs : List Flat.Func} {l : Nat} {e1 e2 : Flat.Exp} {x : Flat.Var} {sl1 sl2 : Nat}
+  {bls : List (Asm.Block nRegs)} :
+  let e := Flat.Exp.ECase x sl1 e1 sl2 e2
+  (∀ l' bl, (genExp nRegs fs l e).2[l']? = some bl → bls[l' + l]? = some bl) →
+  ∀ l' bl, (genExp nRegs fs l e1).2[l']? = some bl → bls[l' + l]? = some bl := by
+  intro e hBlsLoc l' bl hLookup1
+  have hLt : l' < (genExp nRegs fs l e1).2.length := by
+    revert hLookup1
+    generalize (genExp nRegs fs l e1).2 = xs
+    intro h
+    induction xs generalizing l' with
+    | nil => cases l' <;> contradiction
+    | cons x xs ih =>
+      cases l' with
+      | zero => exact Nat.zero_lt_succ _
+      | succ l'' =>
+         dsimp at h
+         have h1 := ih h
+         exact Nat.succ_lt_succ h1
+  have hLookupE : (genExp nRegs fs l e).2[l']? = some bl := by
+    dsimp [e, genExp]
+    apply lookup?_append_lt hLt hLookup1
+  exact hBlsLoc l' bl hLookupE
+
+theorem caseR_lookupOut2 {nRegs} {fs : List Flat.Func} {l : Nat} {e1 e2 : Flat.Exp} {x : Flat.Var} {sl1 sl2 : Nat}
+  {bls : List (Asm.Block nRegs)} :
+  let e := Flat.Exp.ECase x sl1 e1 sl2 e2
+  let out1Len := (genExp nRegs fs l e1).2.length
+  let out2 := genExp nRegs fs (out1Len + l + 1) e2
+  (∀ l' bl, (genExp nRegs fs l e).2[l']? = some bl → bls[l' + l]? = some bl) →
+  bls[out1Len + l]? = some (([Asm.Instr.Assgn (genSlotL nRegs sl2) (Asm.Rval.RMemReg (tmp nRegs) 1)] ++ out2.1.1, out2.1.2) : Asm.Block nRegs) := by
+  intro e out1Len out2 hBlsLoc
+  have hLookupE : (genExp nRegs fs l e).2[out1Len]? = some (([Asm.Instr.Assgn (genSlotL nRegs sl2) (Asm.Rval.RMemReg (tmp nRegs) 1)] ++ out2.1.1, out2.1.2) : Asm.Block nRegs) := by
+    dsimp [e, genExp, out1Len, out2]
+    rw [List.getElem?_append_right]
+    · rw [Nat.sub_self]
+      rfl
+    · exact Nat.le_refl _
+  exact hBlsLoc out1Len _ hLookupE
+
+theorem caseR_blsLoc2 {nRegs} {fs : List Flat.Func} {l : Nat} {e1 e2 : Flat.Exp} {x : Flat.Var} {sl1 sl2 : Nat}
+  {bls : List (Asm.Block nRegs)} :
+  let e := Flat.Exp.ECase x sl1 e1 sl2 e2
+  let out1Len := (genExp nRegs fs l e1).2.length
+  let out2 := genExp nRegs fs (out1Len + l + 1) e2
+  (∀ l' bl, (genExp nRegs fs l e).2[l']? = some bl → bls[l' + l]? = some bl) →
+  ∀ l' bl, out2.2[l']? = some bl → bls[l' + (out1Len + l + 1)]? = some bl := by
+  intro e out1Len out2 hBlsLoc l' bl hLookup2
+  have hLookupE : (genExp nRegs fs l e).2[out1Len + l' + 1]? = some bl := by
+    dsimp [e, genExp, out1Len, out2]
+    rw [List.getElem?_append_right]
+    · have hSub : out1Len + l' + 1 - out1Len = l' + 1 := by omega
+      rw [hSub]
+      exact hLookup2
+    · omega
+  have hRes := hBlsLoc (out1Len + l' + 1) bl hLookupE
+  have hEq : out1Len + l' + 1 + l = l' + (out1Len + l + 1) := by omega
+  rw [hEq] at hRes
+  exact hRes
+
 theorem refsBound_append {nRegs} {scratch : Nat} {rs rs' : Asm.Regs nRegs} {refs refs' : List Nat} :
   (∀ a ∈ refs, scratch ≤ a ∧ a < Asm.getReg rs (hptr nRegs)) →
   Asm.getReg rs (hptr nRegs) ≤ Asm.getReg rs' (hptr nRegs) →
@@ -1298,7 +1367,8 @@ theorem genExp_correct {nRegs fs} {scratch : Nat} :
         rw [Flat.updateAt_length]; exact hSlsLe
       have hRefsBoundNew : ∀ a, a ∈ refs → scratch ≤ a ∧ a < Asm.getReg rs' (hptr nRegs) := hRefsBound'
       
-      have hBlsLoc1 : ∀ l' bl, lookup? (genExp nRegs fs l e1).2 l' = some bl → lookup? bls (l' + l) = some bl := sorry
+      have hBlsLoc1 : ∀ l' bl, lookup? (genExp nRegs fs l e1).2 l' = some bl → lookup? bls (l' + l) = some bl :=
+        caseL_blsLoc1 hBlsLoc
       have hIH := ihE1 hSlotOk' hSize' hRefsBoundNew hLen' hDisj hRefOk' (Nat.le_trans hScratchLe hScratchGt') hSlsLeNew hBlsLoc1 hBlsFuncs
       rcases hIH with ⟨hAsm3', r2, hEvalBOut, hCompROut⟩
       refine ⟨hAsm3', r2, ?_, hCompROut⟩
@@ -1335,9 +1405,11 @@ theorem genExp_correct {nRegs fs} {scratch : Nat} :
       -- For CaseR, lookup for target jump evaluates out2 blocks!
       -- We must provide a proof of `lookup?` for `bls` that matches `out1Len + l`.
       let out2 := genExp nRegs fs (out1Len + l + 1) e2
-      have hLookupOut2 : bls[out1Len + l]? = some (([.Assgn (genSlotL nRegs sl2) (.RMemReg (tmp nRegs) 1)] ++ out2.1.1, out2.1.2) : Asm.Block nRegs) := sorry
+      have hLookupOut2 : bls[out1Len + l]? = some (([.Assgn (genSlotL nRegs sl2) (.RMemReg (tmp nRegs) 1)] ++ out2.1.1, out2.1.2) : Asm.Block nRegs) :=
+        caseR_lookupOut2 hBlsLoc
       
-      have hBlsLoc2 : ∀ l' bl, lookup? out2.2 l' = some bl → lookup? bls (l' + (out1Len + l + 1)) = some bl := sorry
+      have hBlsLoc2 : ∀ l' bl, lookup? out2.2 l' = some bl → lookup? bls (l' + (out1Len + l + 1)) = some bl :=
+        caseR_blsLoc2 hBlsLoc
       
       have hIH := ihE2 hSlotOk'' hSize'' hRefsBoundNew hLen' hDisj hRefOk'' (Nat.le_trans (Nat.le_trans hScratchLe hScratchGt') hScratchGt'') hSlsLeNew hBlsLoc2 hBlsFuncs
       rcases hIH with ⟨hAsm3', r2, hEvalBOut, hCompROut⟩
