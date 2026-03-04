@@ -5,13 +5,13 @@ inductive Result : Type where
   | Ex : Nat → Result
   deriving DecidableEq, Repr, Inhabited
 
-abbrev Reg (nRegs : Nat) := Fin (3 + nRegs)
+abbrev Reg (nRegs : Nat) := Fin (4 + nRegs)
 abbrev Label := Nat
 
 instance {nRegs : Nat} : Inhabited (Reg nRegs) := by
   refine ⟨⟨0, ?_⟩⟩
-  have hbase : 0 < 3 := by decide
-  have hle : 3 ≤ 3 + nRegs := Nat.le_add_right 3 nRegs
+  have hbase : 0 < 4 := by decide
+  have hle : 4 ≤ 4 + nRegs := Nat.le_add_right 4 nRegs
   exact Nat.lt_of_lt_of_le hbase hle
 
 inductive Lval (nRegs : Nat) : Type where
@@ -120,7 +120,7 @@ partial def evalBlock {nRegs : Nat}
           | none => (h', .Ex 0)
 
 @[simp] def zeroRegs (nRegs : Nat) : Regs nRegs :=
-  Array.replicate (3 + nRegs) 0
+  Array.replicate (4 + nRegs) 0
 
 def evalPr {nRegs : Nat} (p : Prog nRegs) : Heap nRegs × Result :=
   evalBlock p.1 (zeroRegs nRegs) #[] p.2
