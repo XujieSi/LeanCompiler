@@ -122,6 +122,77 @@ partial def evalBlock {nRegs : Nat}
 @[simp] def zeroRegs (nRegs : Nat) : Regs nRegs :=
   Array.replicate (4 + nRegs) 0
 
+theorem mapRangeToArrayZero (n : Nat) :
+    (List.map (fun _ => 0) (List.range n)).toArray = Array.replicate n 0 := by
+  have hMap : List.map (fun _ => 0) (List.range n) = List.replicate n 0 := by
+    induction n with
+    | zero =>
+        simp
+    | succ n ih =>
+        simp [List.range_succ, List.replicate_succ', ih]
+  apply Array.toList_inj.1
+  simp [hMap]
+
+@[simp] theorem zeroRegs_size (nRegs : Nat) :
+    (zeroRegs nRegs).size = 4 + nRegs := by
+  simp [zeroRegs]
+
+@[simp] theorem getReg_zeroRegs {nRegs : Nat} (r : Reg nRegs) :
+    getReg (zeroRegs nRegs) r = 0 := by
+  simp [getReg, zeroRegs]
+
+@[simp] theorem setReg_size {nRegs : Nat} (rs : Regs nRegs) (r : Reg nRegs) (v : Nat) :
+    (setReg rs r v).size = rs.size := by
+  simp [setReg]
+
+theorem getReg_setReg_eq {nRegs : Nat} (rs : Regs nRegs) (r : Reg nRegs) (v : Nat)
+    (h : r.1 < rs.size) :
+    getReg (setReg rs r v) r = v := by
+  simp [getReg, setReg, h]
+
+theorem getReg_setReg_ne {nRegs : Nat} (rs : Regs nRegs) (r s : Reg nRegs) (v : Nat)
+    (hNe : s ≠ r) :
+    getReg (setReg rs r v) s = getReg rs s := by
+  rw [getReg, getReg, setReg, Array.set!_eq_setIfInBounds,
+    Array.getD_eq_getD_getElem?, Array.getD_eq_getD_getElem?]
+  rw [Array.getElem?_setIfInBounds_ne (by
+    intro hEq
+    apply hNe
+    exact Fin.ext hEq.symm)]
+
+theorem ensureHeapSize_eq_append_replicate {nRegs : Nat} (h : Heap nRegs) (a : Nat) :
+    ensureHeapSize h a = h ++ Array.replicate (a + 1 - h.size) 0 := by
+  rw [ensureHeapSize, List.foldl_push_eq_append]
+  simpa using congrArg (fun xs => h ++ xs) (mapRangeToArrayZero (a + 1 - h.size))
+
+theorem heapGet_ensureHeapSize {nRegs : Nat} (h : Heap nRegs) (a b : Nat) :
+    heapGet (ensureHeapSize h a) b = heapGet h b := by
+  rw [heapGet, heapGet, Array.getD_eq_getD_getElem?, Array.getD_eq_getD_getElem?,
+    ensureHeapSize_eq_append_replicate]
+  by_cases hlt : b < h.size
+  · simp [Array.getElem?_append_left, hlt]
+  · have hge : h.size ≤ b := Nat.le_of_not_gt hlt
+    rw [Array.getElem?_append_right hge, Array.getElem?_eq_none hge]
+    simp [Array.getElem?_replicate]
+    split <;> simp
+
+theorem lt_size_ensureHeapSize {nRegs : Nat} (h : Heap nRegs) (a : Nat) :
+    a < (ensureHeapSize h a).size := by
+  rw [ensureHeapSize_eq_append_replicate]
+  simp
+  omega
+
+@[simp] theorem heapGet_heapSet_eq {nRegs : Nat} (h : Heap nRegs) (a v : Nat) :
+    heapGet (heapSet h a v) a = v := by
+  simp [heapSet, heapGet, lt_size_ensureHeapSize]
+
+theorem heapGet_heapSet_ne {nRegs : Nat} (h : Heap nRegs) {a b v : Nat} (hNe : b ≠ a) :
+    heapGet (heapSet h a v) b = heapGet h b := by
+  rw [heapSet, heapGet, heapGet, Array.getD_eq_getD_getElem?, Array.getD_eq_getD_getElem?,
+    Array.set!_eq_setIfInBounds]
+  rw [Array.getElem?_setIfInBounds_ne hNe.symm]
+  simpa [heapGet, Array.getD_eq_getD_getElem?] using heapGet_ensureHeapSize h a b
+
 def evalPr {nRegs : Nat} (p : Prog nRegs) : Heap nRegs × Result :=
   evalBlock p.1 (zeroRegs nRegs) #[] p.2
 
