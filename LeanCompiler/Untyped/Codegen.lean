@@ -136,7 +136,9 @@ variable (nRegs : Nat)
       , .Inc (rptr nRegs) 4
       ]
   | .Read x => read nRegs lv (genVar nRegs fs x) 0
-  | .Write x y => write nRegs (genVar nRegs fs x) 0 (genVar nRegs fs y)
+  | .Write x y =>
+      write nRegs (genVar nRegs fs x) 0 (genVar nRegs fs y) ++
+        [ .Assgn lv (.RImm 0) ]
 
   | .Const b =>
       [ .Assgn lv (.RImm (encode b)) ]

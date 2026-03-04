@@ -700,6 +700,24 @@ theorem ccomp_ref_eq {nRegs : Nat}
   cases hComp
   rfl
 
+theorem ccomp_pair_left {nRegs : Nat}
+    {fs : List Flat.Func} {scratch top : Nat} {hf : List Flat.Val} {ha : Asm.Heap nRegs}
+    {v1 v2 : Flat.Val} {a : Nat}
+    (hComp : CComp fs scratch top hf ha (.VPair v1 v2) a) :
+    CComp fs scratch top hf ha v1 (Asm.heapGet ha a) := by
+  cases hComp with
+  | CompPair _ _ _ _ _ _ hx _ =>
+      exact hx
+
+theorem ccomp_pair_right {nRegs : Nat}
+    {fs : List Flat.Func} {scratch top : Nat} {hf : List Flat.Val} {ha : Asm.Heap nRegs}
+    {v1 v2 : Flat.Val} {a : Nat}
+    (hComp : CComp fs scratch top hf ha (.VPair v1 v2) a) :
+    CComp fs scratch top hf ha v2 (Asm.heapGet ha (a + 1)) := by
+  cases hComp with
+  | CompPair _ _ _ _ _ _ _ hy =>
+      exact hy
+
 theorem stateOk_after_genPrimop_read {nRegs : Nat}
     {fs : List Flat.Func} {scratch top : Nat} {hf : List Flat.Val}
     {sls : List (Option Flat.Val)} {rs : Asm.Regs nRegs} {ha : Asm.Heap nRegs}
@@ -740,6 +758,88 @@ theorem stateOk_after_genPrimop_read {nRegs : Nat}
         simpa [genPrimop, Codegen.read, genVar, genSlotR, genSlot', hsrc', Asm.evalIs, Asm.evalI,
           stateOk_regsSize hState, show 2 < 4 + nRegs by omega] using
           (stateOk_after_setSlot (hState := hStateTmp) (hLt := hDst) hValComp)
+
+theorem stateOk_after_genPrimop_fst {nRegs : Nat}
+    {fs : List Flat.Func} {scratch top : Nat} {hf : List Flat.Val}
+    {sls : List (Option Flat.Val)} {rs : Asm.Regs nRegs} {ha : Asm.Heap nRegs}
+    {dst : Nat} {x : Flat.Var} {v1 v2 : Flat.Val}
+    (hState : StateOk fs scratch top hf sls rs ha)
+    (hDst : dst < sls.length)
+    (hGet : Flat.get sls x = some (.VPair v1 v2)) :
+    (Asm.evalIs rs ha (genPrimop nRegs fs (genSlotL nRegs dst) (.EFst x))).2.2 = none ∧
+    StateOk fs scratch top hf (Flat.updateAt sls dst (some v1))
+      (Asm.evalIs rs ha (genPrimop nRegs fs (genSlotL nRegs dst) (.EFst x))).1
+      (Asm.evalIs rs ha (genPrimop nRegs fs (genSlotL nRegs dst) (.EFst x))).2.1 := by
+  have hCompPair :
+      CComp fs scratch top hf ha (.VPair v1 v2) (Asm.get rs ha (genVar nRegs fs x)) :=
+    ccomp_of_genVar (hState := hState) hGet
+  have hValComp :
+      CComp fs scratch top hf ha v1 (Asm.heapGet ha (Asm.get rs ha (genVar nRegs fs x))) :=
+    ccomp_pair_left hCompPair
+  cases x with
+  | FuncVar l =>
+      simp [Flat.get] at hGet
+  | Slot src =>
+      cases hsrc : genSlot' nRegs src with
+      | some fsrc =>
+          have hsrc' : genSlotAux nRegs src = some fsrc := by
+            simpa [genSlot'] using hsrc
+          constructor
+          · simp [genPrimop, Codegen.read, genVar, genSlotR, genSlot', hsrc', Asm.evalIs, Asm.evalI]
+          · simpa [genPrimop, Codegen.read, genVar, genSlotR, genSlot', hsrc', Asm.evalIs, Asm.evalI] using
+              (stateOk_after_setSlot (hState := hState) (hLt := hDst) hValComp)
+      | none =>
+          have hsrc' : genSlotAux nRegs src = none := by
+            simpa [genSlot'] using hsrc
+          constructor
+          · simp [genPrimop, Codegen.read, genVar, genSlotR, genSlot', hsrc', Asm.evalIs, Asm.evalI]
+          · have hStateTmp : StateOk fs scratch top hf sls
+                (Asm.setReg rs (tmp nRegs) (Asm.get rs ha (genVar nRegs fs (.Slot src)))) ha :=
+                stateOk_after_setTmp hState (Asm.get rs ha (genVar nRegs fs (.Slot src)))
+            simpa [genPrimop, Codegen.read, genVar, genSlotR, genSlot', hsrc', Asm.evalIs, Asm.evalI,
+              stateOk_regsSize hState, show 2 < 4 + nRegs by omega] using
+              (stateOk_after_setSlot (hState := hStateTmp) (hLt := hDst) hValComp)
+
+theorem stateOk_after_genPrimop_snd {nRegs : Nat}
+    {fs : List Flat.Func} {scratch top : Nat} {hf : List Flat.Val}
+    {sls : List (Option Flat.Val)} {rs : Asm.Regs nRegs} {ha : Asm.Heap nRegs}
+    {dst : Nat} {x : Flat.Var} {v1 v2 : Flat.Val}
+    (hState : StateOk fs scratch top hf sls rs ha)
+    (hDst : dst < sls.length)
+    (hGet : Flat.get sls x = some (.VPair v1 v2)) :
+    (Asm.evalIs rs ha (genPrimop nRegs fs (genSlotL nRegs dst) (.ESnd x))).2.2 = none ∧
+    StateOk fs scratch top hf (Flat.updateAt sls dst (some v2))
+      (Asm.evalIs rs ha (genPrimop nRegs fs (genSlotL nRegs dst) (.ESnd x))).1
+      (Asm.evalIs rs ha (genPrimop nRegs fs (genSlotL nRegs dst) (.ESnd x))).2.1 := by
+  have hCompPair :
+      CComp fs scratch top hf ha (.VPair v1 v2) (Asm.get rs ha (genVar nRegs fs x)) :=
+    ccomp_of_genVar (hState := hState) hGet
+  have hValComp :
+      CComp fs scratch top hf ha v2 (Asm.heapGet ha (Asm.get rs ha (genVar nRegs fs x) + 1)) :=
+    ccomp_pair_right hCompPair
+  cases x with
+  | FuncVar l =>
+      simp [Flat.get] at hGet
+  | Slot src =>
+      cases hsrc : genSlot' nRegs src with
+      | some fsrc =>
+          have hsrc' : genSlotAux nRegs src = some fsrc := by
+            simpa [genSlot'] using hsrc
+          constructor
+          · simp [genPrimop, Codegen.read, genVar, genSlotR, genSlot', hsrc', Asm.evalIs, Asm.evalI]
+          · simpa [genPrimop, Codegen.read, genVar, genSlotR, genSlot', hsrc', Asm.evalIs, Asm.evalI] using
+              (stateOk_after_setSlot (hState := hState) (hLt := hDst) hValComp)
+      | none =>
+          have hsrc' : genSlotAux nRegs src = none := by
+            simpa [genSlot'] using hsrc
+          constructor
+          · simp [genPrimop, Codegen.read, genVar, genSlotR, genSlot', hsrc', Asm.evalIs, Asm.evalI]
+          · have hStateTmp : StateOk fs scratch top hf sls
+                (Asm.setReg rs (tmp nRegs) (Asm.get rs ha (genVar nRegs fs (.Slot src)))) ha :=
+                stateOk_after_setTmp hState (Asm.get rs ha (genVar nRegs fs (.Slot src)))
+            simpa [genPrimop, Codegen.read, genVar, genSlotR, genSlot', hsrc', Asm.evalIs, Asm.evalI,
+              stateOk_regsSize hState, show 2 < 4 + nRegs by omega] using
+              (stateOk_after_setSlot (hState := hStateTmp) (hLt := hDst) hValComp)
 
 theorem evalIs_genProg_init {nRegs : Nat} (scratch : Nat) :
     Asm.evalIs (Asm.zeroRegs nRegs) (#[] : Asm.Heap nRegs)
