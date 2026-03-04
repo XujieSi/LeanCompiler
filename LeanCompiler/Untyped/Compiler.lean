@@ -1849,63 +1849,6 @@ theorem CompileSourceFull_correct_of_ported_nil_placeholders
   · simpa [CompileSourceFull, CompileFull, compileFlatSourceAligned] using hAsm
   · exact compR_trans (h := h2) hCompSrcCore hCompCoreAsm
 
-theorem CompileSourceFull_correct_of_ported_nil_placeholders_of_core_wf
-    (core_wf : ∀ (e : Core.ExpClosed), Core.ExpWf e)
-    (nRegs : Nat) (e : Source.ExpClosed) (hOut : Source.Heap) (rSrc : Source.Result) :
-    Source.Eval [] e hOut rSrc →
-    Source.isSource e →
-      ∃ (h2 : Asm.Heap nRegs) (rAsm : Asm.Result),
-        Asm.EvalPr (CompileSourceFull nRegs e ((ccFull_wf_of_core_wf core_wf) (Phoasify e))) h2 rAsm ∧
-        CompRS h2 rSrc rAsm := by
-  intro hEval hSource
-  rcases
-      (CompileSourceFull_correct_of_ported_nil_placeholders
-        (nRegs := nRegs)
-        (e := e)
-        (hOut := hOut)
-        (rSrc := rSrc)
-        hEval
-        hSource) with
-    ⟨h2, rAsm, hAsm, hComp⟩
-  have hWfEq : (ccFull_wf_of_core_wf core_wf (Phoasify e)) = ccFull_wf_of_phoasify e := by
-    exact Subsingleton.elim _ _
-  refine ⟨h2, rAsm, ?_, hComp⟩
-  simpa [hWfEq] using hAsm
-
-theorem CompileSourceFull_correct_loose_of_ported_nil_placeholders_of_core_wf
-    (core_wf : ∀ (e : Core.ExpClosed), Core.ExpWf e)
-    (codegen_correct_rel :
-      ∀ (nRegs : Nat) (pr : Flat.Prog) (rFlat : Flat.Result),
-        Flat.evalPr pr rFlat →
-          ∃ (h2 : Asm.Heap nRegs) (rAsm : Asm.Result),
-            Asm.EvalPr (genProg nRegs pr) h2 rAsm ∧
-            CodegenCorrect.CompR h2 rFlat rAsm)
-    (nRegs : Nat) (e : Source.ExpClosed) (hOut : Source.Heap) (rSrc : Source.Result) :
-    Source.Eval [] e hOut rSrc →
-    Source.isSource e →
-      ∃ (h2 : Asm.Heap nRegs) (rAsm : Asm.Result),
-        Asm.EvalPr (CompileSourceFull nRegs e ((ccFull_wf_of_core_wf core_wf) (Phoasify e))) h2 rAsm ∧
-        CompRS h2 rSrc rAsm := by
-  intro hEval hSource
-  rcases Phoasify_correct e hOut rSrc hEval hSource with
-    ⟨sCore, hCore, rCore, hCoreEval, hCompSrcCore⟩
-  rcases
-      (compileFull_correct_aux_loose_no_regalloc
-        (hWf := ccFull_wf_of_core_wf core_wf)
-        (cpsCc_full_loose := cpsCc_full_loose_of_CpsExp_correct_of_core_wf
-          (core_wf := core_wf)
-          (hWf := ccFull_wf_of_core_wf core_wf))
-        (ccFull_wf := ccClosed_wf_of_core_wf core_wf)
-        (codegen_correct_rel := codegen_correct_rel)
-        (nRegs := nRegs)
-        (e := Phoasify e)
-        (s := sCore) (h1 := hCore) (rCore := rCore)
-        hCoreEval) with
-    ⟨h2, rAsm, hAsm, hCompCoreAsm⟩
-  refine ⟨h2, rAsm, ?_, ?_⟩
-  · simpa [CompileSourceFull] using hAsm
-  · exact compR_trans (h := h2) hCompSrcCore hCompCoreAsm
-
 theorem CompileSourceAligned_correct_of_ported_nil_placeholders
     (nRegs : Nat) (e : Source.ExpClosed) (hOut : Source.Heap) (rSrc : Source.Result) :
     Source.Eval [] e hOut rSrc →
@@ -1924,51 +1867,6 @@ theorem CompileSourceAligned_correct_of_ported_nil_placeholders
     ⟨h2, rAsm, hAsm, hComp⟩
   refine ⟨h2, rAsm, ?_, hComp⟩
   simpa [CompileSourceAligned_eq_CompileSourceFull] using hAsm
-
-theorem CompileSourceAligned_correct_of_ported_nil_placeholders_of_core_wf
-    (_core_wf : ∀ (e : Core.ExpClosed), Core.ExpWf e)
-    (nRegs : Nat) (e : Source.ExpClosed) (hOut : Source.Heap) (rSrc : Source.Result) :
-    Source.Eval [] e hOut rSrc →
-    Source.isSource e →
-      ∃ (h2 : Asm.Heap nRegs) (rAsm : Asm.Result),
-        Asm.EvalPr (CompileSourceAligned nRegs e) h2 rAsm ∧
-        CompRS h2 rSrc rAsm := by
-  intro hEval hSource
-  exact CompileSourceAligned_correct_of_ported_nil_placeholders
-    (nRegs := nRegs)
-    (e := e)
-    (hOut := hOut)
-    (rSrc := rSrc)
-    hEval
-    hSource
-
-theorem CompileSourceAligned_correct_loose_of_ported_nil_placeholders_of_core_wf
-    (core_wf : ∀ (e : Core.ExpClosed), Core.ExpWf e)
-    (codegen_correct_rel :
-      ∀ (nRegs : Nat) (pr : Flat.Prog) (rFlat : Flat.Result),
-        Flat.evalPr pr rFlat →
-          ∃ (h2 : Asm.Heap nRegs) (rAsm : Asm.Result),
-            Asm.EvalPr (genProg nRegs pr) h2 rAsm ∧
-            CodegenCorrect.CompR h2 rFlat rAsm)
-    (nRegs : Nat) (e : Source.ExpClosed) (hOut : Source.Heap) (rSrc : Source.Result) :
-    Source.Eval [] e hOut rSrc →
-    Source.isSource e →
-      ∃ (h2 : Asm.Heap nRegs) (rAsm : Asm.Result),
-        Asm.EvalPr (CompileSourceAligned nRegs e) h2 rAsm ∧
-        CompRS h2 rSrc rAsm := by
-  intro hEval hSource
-  rcases
-      (CompileSourceFull_correct_loose_of_ported_nil_placeholders_of_core_wf
-        (core_wf := core_wf)
-        (codegen_correct_rel := codegen_correct_rel)
-        (nRegs := nRegs)
-        (e := e)
-        (hOut := hOut)
-        (rSrc := rSrc)
-        hEval hSource) with
-    ⟨h2, rAsm, hAsm, hComp⟩
-  refine ⟨h2, rAsm, ?_, hComp⟩
-  simpa [CompileSourceAligned, compileFlatSourceAligned, CompileSourceFull, CompileFull, compileFlatFull] using hAsm
 
 theorem Compile_correct_of_flatten_wf
     (cpsCc_correct :
@@ -2192,32 +2090,6 @@ theorem CompileFull_correct_of_core_parametricity_of_ported_nil_placeholders
   exact CompileFull_correct_of_ported_nil_placeholders_of_core_wf
     coreWf_of_parametricity
     nRegs e s h1 r1 hEval
-
-theorem CompileSourceFull_correct_of_core_parametricity_of_ported_nil_placeholders
-    [Core.ExpParametricity]
-    (nRegs : Nat) (e : Source.ExpClosed) (hOut : Source.Heap) (r1 : Source.Result) :
-    Source.Eval [] e hOut r1 →
-    Source.isSource e →
-      ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
-        Asm.EvalPr
-          (CompileSourceFull nRegs e ((ccFull_wf_of_core_wf coreWf_of_parametricity) (Phoasify e)))
-          h2 r2 ∧
-        CompRS h2 r1 r2 := by
-  intro hEval hSource
-  exact CompileSourceFull_correct_of_ported_nil_placeholders_of_core_wf
-    coreWf_of_parametricity
-    nRegs e hOut r1 hEval hSource
-
-theorem CompileSourceAligned_correct_of_core_parametricity_of_ported_nil_placeholders
-    [Core.ExpParametricity]
-    (nRegs : Nat) (e : Source.ExpClosed) (hOut : Source.Heap) (r1 : Source.Result) :
-    Source.Eval [] e hOut r1 →
-    Source.isSource e →
-      ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
-        Asm.EvalPr (CompileSourceAligned nRegs e) h2 r2 ∧ CompRS h2 r1 r2 := by
-  intro hEval hSource
-  exact CompileSourceAligned_correct_of_ported_nil_placeholders
-    nRegs e hOut r1 hEval hSource
 
 theorem Compile_correct_of_core_parametricity_of_regAlloc_assumptions
     [Core.ExpParametricity]
