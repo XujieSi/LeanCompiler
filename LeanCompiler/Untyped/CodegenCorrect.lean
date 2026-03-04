@@ -542,6 +542,28 @@ theorem stateOk_after_setSlot {nRegs : Nat}
       (hHeap := stateOk_heapOk hState)
       (hSlot := hSlot)
 
+theorem heapGet_after_setSlot_refAddr {nRegs : Nat}
+    {rs : Asm.Regs nRegs} {ha : Asm.Heap nRegs}
+    {scratch sl new l : Nat}
+    (hSlot : sl < scratch) :
+    Asm.heapGet (Asm.set rs ha (genSlotL nRegs sl) new).2 (refAddr scratch l) =
+      Asm.heapGet ha (refAddr scratch l) := by
+  cases hsl : genSlot' nRegs sl with
+  | some f =>
+      have hsl' : genSlotAux nRegs sl = some f := by
+        simpa [genSlot'] using hsl
+      simp [genSlotL, genSlot', hsl', Asm.set]
+  | none =>
+      have hsl' : genSlotAux nRegs sl = none := by
+        simpa [genSlot'] using hsl
+      have hAddrNe : sl - nRegs ≠ refAddr scratch l :=
+        slotAddr_ne_refAddr (nRegs := nRegs) (scratch := scratch) (sl := sl) (l := l) hSlot
+      rw [show (Asm.set rs ha (genSlotL nRegs sl) new).2 = Asm.heapSet ha (sl - nRegs) new by
+        simp [genSlotL, genSlot', hsl', Asm.set]]
+      simpa using
+        (Asm.heapGet_heapSet_ne
+          (h := ha) (a := sl - nRegs) (b := refAddr scratch l) (v := new) hAddrNe.symm)
+
 theorem regsSize_after_setSlot {nRegs : Nat}
     {rs : Asm.Regs nRegs} {ha : Asm.Heap nRegs} {sl w : Nat} :
     (Asm.set rs ha (genSlotL nRegs sl) w).1.size = rs.size := by
@@ -702,11 +724,95 @@ theorem get_genVar_after_setTmp {nRegs : Nat}
       | some f =>
           have hsl' : genSlotAux nRegs sl = some f := by
             simpa [genSlot'] using hsl
-          have hNe : regOfSlot nRegs f ≠ tmp nRegs := regOfSlot_ne_tmp f
+          have hNe : regOfSlot nRegs f ≠ tmp nRegs := by
+            exact regOfSlot_ne_tmp (nRegs := nRegs) f
           rw [show Asm.get (Asm.setReg rs (tmp nRegs) w) ha (genVar nRegs fs (.Slot sl)) =
               Asm.getReg (Asm.setReg rs (tmp nRegs) w) (regOfSlot nRegs f) by
                 simp [genVar, genSlotR, genSlot', hsl', Asm.get]]
           rw [Asm.getReg_setReg_ne (rs := rs) (r := tmp nRegs) (s := regOfSlot nRegs f) (v := w)
+            (by simpa [eq_comm] using hNe)]
+          simp [genVar, genSlotR, genSlot', hsl', Asm.get]
+
+theorem slotsOk_after_setSelf {nRegs : Nat}
+    {fs : List Flat.Func} {scratch top : Nat} {hf : List Flat.Val}
+    {sls : List (Option Flat.Val)} {rs : Asm.Regs nRegs} {ha : Asm.Heap nRegs}
+    (hSlots : SlotsOk fs scratch top hf sls rs ha)
+    (w : Nat) :
+    SlotsOk fs scratch top hf sls (Asm.setReg rs (self nRegs) w) ha := by
+  intro sl v hGet
+  cases hsl : genSlot' nRegs sl with
+  | none =>
+      have hsl' : genSlotAux nRegs sl = none := by
+        simpa [genSlot'] using hsl
+      simpa [genSlotR, genSlot', hsl', Asm.get] using hSlots sl v hGet
+  | some f =>
+      have hsl' : genSlotAux nRegs sl = some f := by
+        simpa [genSlot'] using hsl
+      have hNe : regOfSlot nRegs f ≠ self nRegs := by
+        intro hEq
+        have : (4 + f.1 : Nat) = 3 := by
+          simpa [regOfSlot, self] using congrArg Fin.val hEq
+        omega
+      rw [show Asm.get (Asm.setReg rs (self nRegs) w) ha (genSlotR nRegs sl) =
+          Asm.getReg (Asm.setReg rs (self nRegs) w) (regOfSlot nRegs f) by
+            simp [genSlotR, genSlot', hsl', Asm.get]]
+      rw [Asm.getReg_setReg_ne (rs := rs) (r := self nRegs) (s := regOfSlot nRegs f) (v := w)
+        (by simpa [eq_comm] using hNe)]
+      simpa [genSlotR, genSlot', hsl', Asm.get] using hSlots sl v hGet
+
+theorem stateOk_after_setSelf {nRegs : Nat}
+    {fs : List Flat.Func} {scratch top : Nat} {hf : List Flat.Val}
+    {sls : List (Option Flat.Val)} {rs : Asm.Regs nRegs} {ha : Asm.Heap nRegs}
+    (hState : StateOk fs scratch top hf sls rs ha)
+    (w : Nat) :
+    StateOk fs scratch top hf sls (Asm.setReg rs (self nRegs) w) ha := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [Asm.setReg_size]
+    exact stateOk_regsSize hState
+  · rw [Asm.getReg_setReg_ne (rs := rs) (r := self nRegs) (s := hptr nRegs) (v := w) (by
+      intro hEq
+      have : (3 : Nat) = 0 := by
+        simpa [self, hptr] using congrArg Fin.val hEq
+      omega)]
+    exact stateOk_hptr hState
+  · rw [Asm.getReg_setReg_ne (rs := rs) (r := self nRegs) (s := rptr nRegs) (v := w) (by
+      intro hEq
+      have : (3 : Nat) = 1 := by
+        simpa [self, rptr] using congrArg Fin.val hEq
+      omega)]
+    exact stateOk_rptr hState
+  · exact stateOk_slotsLen hState
+  · exact stateOk_heapBase_le_top hState
+  · exact stateOk_top_mod hState
+  · exact slotsOk_after_setSelf (hSlots := stateOk_slotsOk hState) w
+  · exact stateOk_heapOk hState
+
+theorem get_genVar_after_setSelf {nRegs : Nat}
+    {fs : List Flat.Func} {rs : Asm.Regs nRegs} {ha : Asm.Heap nRegs}
+    {x : Flat.Var} {w : Nat} :
+    Asm.get (Asm.setReg rs (self nRegs) w) ha (genVar nRegs fs x) =
+      Asm.get rs ha (genVar nRegs fs x) := by
+  cases x with
+  | FuncVar l =>
+      simp [genVar, Asm.get]
+  | Slot sl =>
+      cases hsl : genSlot' nRegs sl with
+      | none =>
+          have hsl' : genSlotAux nRegs sl = none := by
+            simpa [genSlot'] using hsl
+          simp [genVar, genSlotR, genSlot', hsl', Asm.get]
+      | some f =>
+          have hsl' : genSlotAux nRegs sl = some f := by
+            simpa [genSlot'] using hsl
+          have hNe : regOfSlot nRegs f ≠ self nRegs := by
+            intro hEq
+            have : (4 + f.1 : Nat) = 3 := by
+              simpa [regOfSlot, self] using congrArg Fin.val hEq
+            omega
+          rw [show Asm.get (Asm.setReg rs (self nRegs) w) ha (genVar nRegs fs (.Slot sl)) =
+              Asm.getReg (Asm.setReg rs (self nRegs) w) (regOfSlot nRegs f) by
+                simp [genVar, genSlotR, genSlot', hsl', Asm.get]]
+          rw [Asm.getReg_setReg_ne (rs := rs) (r := self nRegs) (s := regOfSlot nRegs f) (v := w)
             (by simpa [eq_comm] using hNe)]
           simp [genVar, genSlotR, genSlot', hsl', Asm.get]
 
@@ -1106,6 +1212,14 @@ theorem ccomp_base_eq {nRegs : Nat}
   cases hComp
   rfl
 
+theorem ccomp_proc_eq {nRegs : Nat}
+    {fs : List Flat.Func} {scratch top : Nat} {hf : List Flat.Val} {ha : Asm.Heap nRegs}
+    {l w : Nat}
+    (hComp : CComp fs scratch top hf ha (.VProc l) w) :
+    w = genLabel fs l := by
+  cases hComp
+  rfl
+
 theorem ccomp_pair_left {nRegs : Nat}
     {fs : List Flat.Func} {scratch top : Nat} {hf : List Flat.Val} {ha : Asm.Heap nRegs}
     {v1 v2 : Flat.Val} {a : Nat}
@@ -1123,6 +1237,42 @@ theorem ccomp_pair_right {nRegs : Nat}
   cases hComp with
   | CompPair _ _ _ _ _ _ _ hy =>
       exact hy
+
+theorem ccomp_inl_tag {nRegs : Nat}
+    {fs : List Flat.Func} {scratch top : Nat} {hf : List Flat.Val} {ha : Asm.Heap nRegs}
+    {v : Flat.Val} {a : Nat}
+    (hComp : CComp fs scratch top hf ha (.VInl v) a) :
+    Asm.heapGet ha a = 0 := by
+  cases hComp with
+  | CompInl _ _ _ _ _ hTag _ =>
+      exact hTag
+
+theorem ccomp_inl_field {nRegs : Nat}
+    {fs : List Flat.Func} {scratch top : Nat} {hf : List Flat.Val} {ha : Asm.Heap nRegs}
+    {v : Flat.Val} {a : Nat}
+    (hComp : CComp fs scratch top hf ha (.VInl v) a) :
+    CComp fs scratch top hf ha v (Asm.heapGet ha (a + 1)) := by
+  cases hComp with
+  | CompInl _ _ _ _ _ _ hv =>
+      exact hv
+
+theorem ccomp_inr_tag {nRegs : Nat}
+    {fs : List Flat.Func} {scratch top : Nat} {hf : List Flat.Val} {ha : Asm.Heap nRegs}
+    {v : Flat.Val} {a : Nat}
+    (hComp : CComp fs scratch top hf ha (.VInr v) a) :
+    Asm.heapGet ha a = 1 := by
+  cases hComp with
+  | CompInr _ _ _ _ _ hTag _ =>
+      exact hTag
+
+theorem ccomp_inr_field {nRegs : Nat}
+    {fs : List Flat.Func} {scratch top : Nat} {hf : List Flat.Val} {ha : Asm.Heap nRegs}
+    {v : Flat.Val} {a : Nat}
+    (hComp : CComp fs scratch top hf ha (.VInr v) a) :
+    CComp fs scratch top hf ha v (Asm.heapGet ha (a + 1)) := by
+  cases hComp with
+  | CompInr _ _ _ _ _ _ hv =>
+      exact hv
 
 theorem ccomp_change_hf {nRegs : Nat} :
     ∀ {fs : List Flat.Func} {scratch top : Nat} {hf hf' : List Flat.Val}
@@ -1706,6 +1856,212 @@ theorem evalIs_cons_inl {nRegs : Nat}
       rfl
   | cons j js =>
       cases j <;> simp [Asm.evalIs]
+
+theorem stateOk_after_fresh_refWrite {nRegs : Nat}
+    {fs : List Flat.Func} {scratch top : Nat} {hf : List Flat.Val}
+    {sls : List (Option Flat.Val)} {rs : Asm.Regs nRegs} {ha : Asm.Heap nRegs}
+    {w : Nat}
+    (hState : StateOk fs scratch top hf sls rs ha) :
+    StateOk fs scratch top hf sls rs (Asm.heapSet ha (refAddr scratch hf.length) w) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · exact stateOk_regsSize hState
+  · exact stateOk_hptr hState
+  · exact stateOk_rptr hState
+  · exact stateOk_slotsLen hState
+  · exact stateOk_heapBase_le_top hState
+  · exact stateOk_top_mod hState
+  · intro sl v' hGet
+    have hLookup : Flat.lookup? sls sl = some (some v') := by
+      cases hslot : Flat.lookup? sls sl with
+      | none =>
+          simp [Flat.get, hslot] at hGet
+      | some ov =>
+          cases ov with
+          | none =>
+              simp [Flat.get, hslot] at hGet
+          | some v0 =>
+              simp [Flat.get, hslot] at hGet
+              cases hGet
+              rfl
+    have hLtSlots : sl < sls.length :=
+      LeanCompiler.Untyped.TailList.lookup?_some_lt hLookup
+    have hLtScratch : sl < scratch :=
+      Nat.lt_of_lt_of_le hLtSlots (stateOk_slotsLen hState)
+    have hCompOld :
+        CComp fs scratch top hf ha v' (Asm.get rs ha (genSlotR nRegs sl)) :=
+      stateOk_slotsOk hState sl v' hGet
+    have hCompNew :
+        CComp fs scratch top hf (Asm.heapSet ha (refAddr scratch hf.length) w) v'
+          (Asm.get rs ha (genSlotR nRegs sl)) :=
+      ccomp_heapSet_refAddr (l := hf.length) (new := w) hCompOld
+    rw [get_slot_after_refWrite
+      (rs := rs) (ha := ha) (scratch := scratch) (sl := sl) (l := hf.length) (new := w) hLtScratch]
+    exact hCompNew
+  · intro l v' hLookup
+    have hCompOld :
+        CComp fs scratch top hf ha v' (Asm.heapGet ha (refAddr scratch l)) :=
+      stateOk_heapOk hState l v' hLookup
+    have hCompNew :
+        CComp fs scratch top hf (Asm.heapSet ha (refAddr scratch hf.length) w) v'
+          (Asm.heapGet ha (refAddr scratch l)) :=
+      ccomp_heapSet_refAddr (l := hf.length) (new := w) hCompOld
+    have hLt : l < hf.length :=
+      LeanCompiler.Untyped.TailList.lookup?_some_lt hLookup
+    have hAddrNe : refAddr scratch l ≠ refAddr scratch hf.length := by
+      intro hEq
+      simp [refAddr] at hEq
+      omega
+    rw [Asm.heapGet_heapSet_ne
+      (h := ha) (a := refAddr scratch hf.length) (b := refAddr scratch l) (v := w) hAddrNe]
+    exact hCompNew
+
+theorem stateOk_after_genPrimop_new {nRegs : Nat}
+    {fs : List Flat.Func} {scratch top : Nat} {hf : List Flat.Val}
+    {sls : List (Option Flat.Val)} {rs : Asm.Regs nRegs} {ha : Asm.Heap nRegs}
+    {dst : Nat} {x : Flat.Var} {v : Flat.Val}
+    (hState : StateOk fs scratch top hf sls rs ha)
+    (hDst : dst < sls.length)
+    (hGet : Flat.get sls x = some v) :
+    (Asm.evalIs rs ha (genPrimop nRegs fs (genSlotL nRegs dst) (.New x))).2.2 = none ∧
+    StateOk fs scratch top (v :: hf) (Flat.updateAt sls dst (some (.VRef hf.length)))
+      (Asm.evalIs rs ha (genPrimop nRegs fs (genSlotL nRegs dst) (.New x))).1
+      (Asm.evalIs rs ha (genPrimop nRegs fs (genSlotL nRegs dst) (.New x))).2.1 := by
+  let w := Asm.get rs ha (genVar nRegs fs x)
+  let a := refAddr scratch hf.length
+  let ha1 := Asm.heapSet ha a w
+  let st := Asm.set rs ha1 (genSlotL nRegs dst) a
+  let rsf := Asm.setReg st.1 (rptr nRegs) (refAddr scratch (hf.length + 1))
+  have hComp : CComp fs scratch top hf ha v w := by
+    dsimp [w]
+    exact ccomp_of_genVar (hState := hState) hGet
+  have hState1 : StateOk fs scratch top hf sls rs ha1 := by
+    dsimp [ha1, a, w]
+    exact stateOk_after_fresh_refWrite (hState := hState)
+  have hDstSlot : dst < scratch :=
+    Nat.lt_of_lt_of_le hDst (stateOk_slotsLen hState)
+  have hState2 :
+      StateOk fs scratch top hf (Flat.updateAt sls dst (some (.VRef hf.length))) st.1 st.2 := by
+    dsimp [st, a]
+    simpa using
+      (stateOk_after_setSlot
+        (hState := hState1) (hLt := hDst) (CComp.CompRef hf.length))
+  have hRptr : Asm.getReg rs (rptr nRegs) = a := by
+    dsimp [a]
+    exact stateOk_rptr hState
+  have hRptr' : rs[1]?.getD 0 = a := by
+    simpa [Asm.getReg, rptr] using hRptr
+  have hRptrSt : Asm.getReg st.1 (rptr nRegs) = a := by
+    dsimp [a]
+    exact stateOk_rptr hState2
+  have hEval1 :
+      Asm.evalI rs ha (.Assgn (.LMemReg (rptr nRegs) 0) (genVar nRegs fs x)) = .inl (rs, ha1) := by
+    dsimp [ha1]
+    simp [Asm.evalI, Asm.set, hRptr']
+    apply congrArg (Array.setIfInBounds (Asm.ensureHeapSize ha a) a)
+    simpa [w, Asm.get, genVar, genSlotR]
+  have hEval2 :
+      Asm.evalI rs ha1 (.Assgn (genSlotL nRegs dst) (.RReg (rptr nRegs))) = .inl st := by
+    dsimp [st]
+    simp [Asm.evalI, Asm.set, hRptr']
+  have hEval3 :
+      Asm.evalI st.1 st.2 (.Inc (rptr nRegs) 4) = .inl (rsf, st.2) := by
+    have hNext : a + 4 = refAddr scratch (hf.length + 1) := by
+      dsimp [a, refAddr]
+      omega
+    dsimp [rsf]
+    simp [Asm.evalI]
+    simpa [Asm.setReg, Asm.getReg, rptr, hNext] using
+      congrArg (fun n => Array.setIfInBounds st.1 1 (n + 4)) hRptrSt
+  have hEval :
+      Asm.evalIs rs ha (genPrimop nRegs fs (genSlotL nRegs dst) (.New x)) =
+        (rsf, st.2, none) := by
+    change Asm.evalIs rs ha
+        [ .Assgn (.LMemReg (rptr nRegs) 0) (genVar nRegs fs x)
+        , .Assgn (genSlotL nRegs dst) (.RReg (rptr nRegs))
+        , .Inc (rptr nRegs) 4
+        ] =
+      (rsf, st.2, none)
+    rw [evalIs_cons_inl hEval1]
+    have hStep2 :
+        Asm.evalIs rs ha1
+          [ .Assgn (genSlotL nRegs dst) (.RReg (rptr nRegs))
+          , .Inc (rptr nRegs) 4
+          ] =
+        Asm.evalIs st.1 st.2 [.Inc (rptr nRegs) 4] := by
+      simpa using
+        (evalIs_cons_inl
+          (rs := rs) (h := ha1) (rs' := st.1) (h' := st.2)
+          (i := .Assgn (genSlotL nRegs dst) (.RReg (rptr nRegs)))
+          (is := [.Inc (rptr nRegs) 4]) hEval2)
+    rw [hStep2]
+    have hStep3 :
+        Asm.evalIs st.1 st.2 [.Inc (rptr nRegs) 4] =
+        Asm.evalIs rsf st.2 [] := by
+      simpa using
+        (evalIs_cons_inl
+          (rs := st.1) (h := st.2)
+          (rs' := rsf) (h' := st.2)
+          (i := .Inc (rptr nRegs) 4) (is := []) hEval3)
+    rw [hStep3]
+    rfl
+  have hCompFresh1 : CComp fs scratch top hf ha1 v w := by
+    dsimp [ha1]
+    exact ccomp_heapSet_refAddr (l := hf.length) (new := w) hComp
+  have hCompFresh2 : CComp fs scratch top hf st.2 v w := by
+    dsimp [st]
+    exact ccomp_after_setSlot (rs := rs) (ha := ha1) (sl := dst) (new := a) hDstSlot hCompFresh1
+  constructor
+  · rw [hEval]
+  · rw [hEval]
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    · rw [Asm.setReg_size]
+      exact stateOk_regsSize hState2
+    · rw [Asm.getReg_setReg_ne (rs := st.1) (r := rptr nRegs) (s := hptr nRegs)
+        (v := refAddr scratch (hf.length + 1)) (by
+          intro hEq
+          have : (1 : Nat) = 0 := by
+            simpa [rptr, hptr] using congrArg Fin.val hEq
+          omega)]
+      exact stateOk_hptr hState2
+    · exact Asm.getReg_setReg_eq
+        (rs := st.1) (r := rptr nRegs) (v := refAddr scratch (hf.length + 1)) (by
+          simpa [rptr, stateOk_regsSize hState2] using (show 1 < st.1.size by
+            rw [stateOk_regsSize hState2]
+            omega))
+    · simpa [Flat.updateAt_length] using stateOk_slotsLen hState2
+    · exact stateOk_heapBase_le_top hState2
+    · exact stateOk_top_mod hState2
+    · have hSlotsOld :
+          SlotsOk fs scratch top hf (Flat.updateAt sls dst (some (.VRef hf.length))) rsf st.2 := by
+        dsimp [rsf]
+        exact slotsOk_after_setRptr
+          (hSlots := stateOk_slotsOk hState2) (w := refAddr scratch (hf.length + 1))
+      intro sl v' hGet'
+      exact ccomp_change_hf (hf' := v :: hf) (hSlotsOld sl v' hGet')
+    · intro l v' hLookup
+      by_cases hEq : l = hf.length
+      · subst l
+        have hLookupFresh : Flat.lookup? (v :: hf) hf.length = some v := by
+          simpa [Flat.lookup?] using
+            (LeanCompiler.Untyped.TailList.lookup?_cons_eq_length v hf)
+        rw [hLookupFresh] at hLookup
+        cases hLookup
+        have hHeapFresh : Asm.heapGet st.2 (refAddr scratch hf.length) = Asm.heapGet ha1 (refAddr scratch hf.length) := by
+          dsimp [st]
+          exact heapGet_after_setSlot_refAddr
+            (rs := rs) (ha := ha1) (scratch := scratch) (sl := dst) (new := a) (l := hf.length) hDstSlot
+        rw [hHeapFresh]
+        rw [Asm.heapGet_heapSet_eq]
+        exact ccomp_change_hf (hf' := v :: hf) hCompFresh2
+      · have hLookupOld : Flat.lookup? hf l = some v' := by
+          have hKeep :
+              Flat.lookup? (v :: hf) l = Flat.lookup? hf l := by
+            simpa [Flat.lookup?] using
+              (LeanCompiler.Untyped.TailList.lookup?_cons_ne_length v hf (n := l) (by
+                simpa [eq_comm] using hEq))
+          rw [hKeep] at hLookup
+          exact hLookup
+        exact ccomp_change_hf (hf' := v :: hf) (stateOk_heapOk hState2 l v' hLookupOld)
 
 set_option maxHeartbeats 800000 in
 theorem stateOk_after_genPrimop_pair {nRegs : Nat}
@@ -2859,12 +3215,118 @@ theorem stateOk_after_genPrimop_eq_false {nRegs : Nat}
         omega)]
       exact hRptrSt
     · simpa using stateOk_slotsLen hState
-    · have := stateOk_heapBase_le_top hState
+    · have hBase := stateOk_heapBase_le_top hState
       omega
     · have hMod := stateOk_top_mod hState
       omega
     · exact slotsOk_after_setHptr (hSlots := hSlotsTop) (hLe := Nat.le_refl _)
     · exact hHeapTop
+
+theorem stateOk_with_filler_slots {nRegs : Nat}
+    {fs : List Flat.Func} {scratch top : Nat} {hf : List Flat.Val}
+    {sls : List (Option Flat.Val)} {rs : Asm.Regs nRegs} {ha : Asm.Heap nRegs}
+    (hState : StateOk fs scratch top hf sls rs ha)
+    {nSlots : Nat} (hLen : nSlots ≤ scratch) :
+    StateOk fs scratch top hf (Flat.filler nSlots) rs ha := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · exact stateOk_regsSize hState
+  · exact stateOk_hptr hState
+  · exact stateOk_rptr hState
+  · simpa using hLen
+  · exact stateOk_heapBase_le_top hState
+  · exact stateOk_top_mod hState
+  · intro sl v hGet
+    rw [Flat.get_filler_slot nSlots sl] at hGet
+    cases hGet
+  · exact stateOk_heapOk hState
+
+theorem evalState_eq_of_jumpNone {α β : Type} {st : α × β × Option Nat}
+    (hNone : st.2.2 = none) :
+    st = (st.1, st.2.1, none) := by
+  cases st with
+  | mk a rest =>
+      cases rest with
+      | mk b j =>
+          cases hNone
+          rfl
+
+theorem stateOk_after_genPrimop {nRegs : Nat}
+    {fs : List Flat.Func} {scratch top : Nat} {hf h2 : List Flat.Val}
+    {sls : List (Option Flat.Val)} {rs : Asm.Regs nRegs} {ha : Asm.Heap nRegs}
+    {dst : Nat} {p : Flat.Primop} {v : Flat.Val}
+    (hState : StateOk fs scratch top hf sls rs ha)
+    (hDst : dst < sls.length)
+    (hEval : Flat.EvalP sls hf p h2 v) :
+    ∃ top' rs' ha',
+      Asm.evalIs rs ha (genPrimop nRegs fs (genSlotL nRegs dst) p) = (rs', ha', none) ∧
+      StateOk fs scratch top' h2 (Flat.updateAt sls dst (some v)) rs' ha' := by
+  cases hEval with
+  | EvalUnit =>
+      have hRes := stateOk_after_genPrimop_unit (nRegs := nRegs) (fs := fs)
+        (hState := hState) (sl := dst) hDst
+      refine ⟨top, _, _, ?_, hRes.2⟩
+      exact evalState_eq_of_jumpNone hRes.1
+  | EvalPair x1 x2 v1 v2 hGet1 hGet2 =>
+      have hRes := stateOk_after_genPrimop_pair (nRegs := nRegs) (fs := fs)
+        (hState := hState) (dst := dst) (x := x1) (y := x2) hDst hGet1 hGet2
+      refine ⟨top + 4, _, _, ?_, hRes.2⟩
+      exact evalState_eq_of_jumpNone hRes.1
+  | EvalFst x v1 v2 hGet =>
+      have hRes := stateOk_after_genPrimop_fst (nRegs := nRegs) (fs := fs)
+        (hState := hState) (dst := dst) (x := x) hDst hGet
+      refine ⟨top, _, _, ?_, hRes.2⟩
+      exact evalState_eq_of_jumpNone hRes.1
+  | EvalSnd x v1 v2 hGet =>
+      have hRes := stateOk_after_genPrimop_snd (nRegs := nRegs) (fs := fs)
+        (hState := hState) (dst := dst) (x := x) hDst hGet
+      refine ⟨top, _, _, ?_, hRes.2⟩
+      exact evalState_eq_of_jumpNone hRes.1
+  | EvalInl x v hGet =>
+      have hRes := stateOk_after_genPrimop_inl (nRegs := nRegs) (fs := fs)
+        (hState := hState) (dst := dst) (x := x) hDst hGet
+      refine ⟨top + 4, _, _, ?_, hRes.2⟩
+      exact evalState_eq_of_jumpNone hRes.1
+  | EvalInr x v hGet =>
+      have hRes := stateOk_after_genPrimop_inr (nRegs := nRegs) (fs := fs)
+        (hState := hState) (dst := dst) (x := x) hDst hGet
+      refine ⟨top + 4, _, _, ?_, hRes.2⟩
+      exact evalState_eq_of_jumpNone hRes.1
+  | EvalNew x v hGet =>
+      have hRes := stateOk_after_genPrimop_new (nRegs := nRegs) (fs := fs)
+        (hState := hState) (dst := dst) (x := x) hDst hGet
+      refine ⟨top, _, _, ?_, hRes.2⟩
+      exact evalState_eq_of_jumpNone hRes.1
+  | EvalRead x l v hGet hLookup =>
+      cases x with
+      | FuncVar fn =>
+          simp [Flat.get] at hGet
+      | Slot src =>
+          have hRes := stateOk_after_genPrimop_read (nRegs := nRegs) (fs := fs)
+            (hState := hState) (dst := dst) (src := src) (l := l) (v := v) hDst hGet hLookup
+          refine ⟨top, _, _, ?_, hRes.2⟩
+          exact evalState_eq_of_jumpNone hRes.1
+  | EvalWrite x1 x2 l v hGet1 hGet2 =>
+      have hRes := stateOk_after_genPrimop_write (nRegs := nRegs) (fs := fs)
+        (hState := hState) (dst := dst) (x1 := x1) (x2 := x2) (l := l) (v := v)
+        hDst hGet1 hGet2
+      refine ⟨top, _, _, ?_, hRes.2⟩
+      exact evalState_eq_of_jumpNone hRes.1
+  | EvalConst b =>
+      have hRes := stateOk_after_genPrimop_const (nRegs := nRegs) (fs := fs)
+        (hState := hState) (sl := dst) (b := b) hDst
+      refine ⟨top, _, _, ?_, hRes.2⟩
+      exact evalState_eq_of_jumpNone hRes.1
+  | EvalEqT x1 x2 b hGet1 hGet2 =>
+      have hRes := stateOk_after_genPrimop_eq_true (nRegs := nRegs) (fs := fs)
+        (hState := hState) (dst := dst) (x := x1) (y := x2) (b := b) hDst hGet1 hGet2
+      refine ⟨top + 4, _, _, ?_, hRes.2⟩
+      exact evalState_eq_of_jumpNone hRes.1
+  | EvalEqF x1 x2 b1 b2 hGet1 hGet2 hNe =>
+      have hRes := stateOk_after_genPrimop_eq_false (nRegs := nRegs) (fs := fs)
+        (hState := hState) (dst := dst) (x := x1) (y := x2) (b1 := b1) (b2 := b2)
+        hDst hGet1 hGet2 hNe
+      refine ⟨top + 4, _, _, ?_, hRes.2⟩
+      exact evalState_eq_of_jumpNone hRes.1
 
 theorem evalIs_genProg_init {nRegs : Nat} (scratch : Nat) :
     Asm.evalIs (Asm.zeroRegs nRegs) (#[] : Asm.Heap nRegs)
@@ -2935,6 +3397,75 @@ theorem comp_of_ccomp {nRegs : Nat} :
       exact Comp.CompRef l (refAddr scratch l)
   | CompBase b =>
       exact Comp.CompBase b
+
+def CodeAt {nRegs : Nat} (bls : List (Asm.Block nRegs)) (fs : List Flat.Func)
+    (l : Nat) (e : Flat.Exp) : Prop :=
+  ∃ tail, List.drop l bls = genCode nRegs fs l e ++ tail
+
+def FuncsAt {nRegs : Nat} (bls : List (Asm.Block nRegs)) (fs : List Flat.Func) : Prop :=
+  ∀ fn fc,
+    Flat.lookup? fs fn = some fc →
+      ∃ tail,
+        List.drop (genLabel fs fn) bls =
+          [([ .Assgn (genSlotL nRegs 0) (.RReg (arg nRegs))
+            , .Assgn (genSlotL nRegs 1) (.RReg (self nRegs))
+            ], .Jmp (.RImm (genLabel fs fn + 1)))] ++
+          genCode nRegs fs (genLabel fs fn + 1) fc.body ++ tail
+
+inductive ExecBlock {nRegs : Nat} (bls : List (Asm.Block nRegs)) :
+    Asm.Regs nRegs → Asm.Heap nRegs → Asm.Block nRegs → Asm.Heap nRegs → Asm.Result → Prop where
+  | JumpNow {rs : Asm.Regs nRegs} {ha : Asm.Heap nRegs} {is : List (Asm.Instr nRegs)}
+      {j : Asm.Jump nRegs} {rs' : Asm.Regs nRegs} {ha' h2 : Asm.Heap nRegs}
+      {l : Nat} {b' : Asm.Block nRegs} {r2 : Asm.Result} :
+      Asm.evalIs rs ha is = (rs', ha', some l) →
+      bls[l]? = some b' →
+      ExecBlock bls rs' ha' b' h2 r2 →
+      ExecBlock bls rs ha (is, j) h2 r2
+  | Halt {rs : Asm.Regs nRegs} {ha h2 : Asm.Heap nRegs} {is : List (Asm.Instr nRegs)}
+      {rv : Asm.Rval nRegs} {rs' : Asm.Regs nRegs} {ha' : Asm.Heap nRegs} :
+      Asm.evalIs rs ha is = (rs', ha', none) →
+      h2 = ha' →
+      ExecBlock bls rs ha (is, .Halt rv) h2 (.Ans (Asm.get rs' ha' rv))
+  | Fail {rs : Asm.Regs nRegs} {ha h2 : Asm.Heap nRegs} {is : List (Asm.Instr nRegs)}
+      {rv : Asm.Rval nRegs} {rs' : Asm.Regs nRegs} {ha' : Asm.Heap nRegs} :
+      Asm.evalIs rs ha is = (rs', ha', none) →
+      h2 = ha' →
+      ExecBlock bls rs ha (is, .Fail rv) h2 (.Ex (Asm.get rs' ha' rv))
+  | Jmp {rs : Asm.Regs nRegs} {ha : Asm.Heap nRegs} {is : List (Asm.Instr nRegs)}
+      {rv : Asm.Rval nRegs} {rs' : Asm.Regs nRegs} {ha' h2 : Asm.Heap nRegs}
+      {l : Nat} {b' : Asm.Block nRegs} {r2 : Asm.Result} :
+      Asm.evalIs rs ha is = (rs', ha', none) →
+      Asm.get rs' ha' rv = l →
+      bls[l]? = some b' →
+      ExecBlock bls rs' ha' b' h2 r2 →
+      ExecBlock bls rs ha (is, .Jmp rv) h2 r2
+
+def ExecLabel {nRegs : Nat} (bls : List (Asm.Block nRegs))
+    (rs : Asm.Regs nRegs) (ha : Asm.Heap nRegs) (l : Nat) (h2 : Asm.Heap nRegs)
+    (r2 : Asm.Result) : Prop :=
+  ∃ b, bls[l]? = some b ∧ ExecBlock bls rs ha b h2 r2
+
+theorem codeAt_lookup {nRegs : Nat} {bls : List (Asm.Block nRegs)} {fs : List Flat.Func}
+    {l : Nat} {e : Flat.Exp} (hCode : CodeAt bls fs l e) :
+    bls[l]? = (genCode nRegs fs l e).head? := by
+  rcases hCode with ⟨tail, hDrop⟩
+  have hHead : bls[l]? = (List.drop l bls).head? := by
+    simpa using (List.head?_drop (l := bls) (i := l)).symm
+  rw [hDrop] at hHead
+  cases e <;> simpa [genCode] using hHead
+
+theorem codeAt_assign_tail {nRegs : Nat} {bls : List (Asm.Block nRegs)} {fs : List Flat.Func}
+    {l sl : Nat} {p : Flat.Primop} {e : Flat.Exp}
+    (hCode : CodeAt bls fs l (.Assign sl p e)) :
+    CodeAt bls fs (l + 1) e := by
+  rcases hCode with ⟨tail, hDrop⟩
+  refine ⟨tail, ?_⟩
+  calc
+    List.drop (l + 1) bls = List.drop 1 (List.drop l bls) := by
+      simpa [List.drop_drop, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
+    _ = genCode nRegs fs (l + 1) e ++ tail := by
+      rw [hDrop]
+      simp [genCode]
 
 theorem genProg_correct {nRegs : Nat} :
     ∀ (pr : Flat.Prog) (r1 : Flat.Result),
