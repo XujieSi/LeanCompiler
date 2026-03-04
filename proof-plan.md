@@ -28,9 +28,13 @@ Goal: prove a general (assumption-free) correctness theorem for `CompileSourceAl
 ## 4. Derive full-CC well-formedness automatically
 - Remove the external `ccFull_wf` assumption by proving the needed `Closed.ProgWf` fact from existing wf witnesses.
 - Use the source-aligned wf chain: `Phoasify_wf -> CpsExp_wf -> CC.Full.WfE`.
+- ✅ Done for the source-aligned trusted path: `CompileSourceFull`/`CompileSourceAligned`
+  now build wf evidence directly from `Phoasify_wf` (no `core_wf` assumption needed there).
 
 ## 5. Internalize flatten correctness
 - Replace the global `flatten_correct` assumption by composing established results (`CseProg_correct` + `FlattenProg_correct`) with the wf fact from Step 4.
+- ✅ Done for the source-aligned trusted path: flattening is now internal in the proof
+  (`flattenCseProg_correct` + derived wf), not an external hypothesis.
 
 ## 6. Discharge regalloc obligations for aligned flat programs
 - Remove the `regAlloc_correct` assumption from the trusted compiler path.
@@ -43,4 +47,5 @@ Goal: prove a general (assumption-free) correctness theorem for `CompileSourceAl
 - The executable evaluator remains available as `Asm.runPr` for testing/demo use.
 
 ## Critical Path
-- Highest-risk remaining work is now Steps 4 and 5 (wf/flatten integration).
+- Highest-risk remaining work is now outside the aligned trusted path
+  (legacy strict-wrapper cleanup and remaining CPS/CC placeholders).
