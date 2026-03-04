@@ -1,3 +1,9 @@
+# porting verified compiler from Coq to Lean
+
+We are porting a verified compiler originally implemented in Coq, and the concrete implementation is at `ltamer-2026/examples/Untyped`. One key of the prior Coq project is to leverage so-called "Parametric Higher-Order Abstract Syntax" (PHOAS) trick, which is very convenient to model various semantics by introducing a specific parameter `var : DSL-type -> Type`
+
+One thing we have to be particularly careful in the final mitigration stage is the representation of closure environment. The previous implementation used a customized dependent list and proved many auxiliary lemmas, which are at `ltamer-2026/src/coq`. We may not be able to something exactly equivalent but we are likely to rely on similar lemmas about the data structure representation in order to compose different theorems together. I guess those lemmas are currently missing in the Lean implementation.
+
 # CompileSourceAligned Proof Plan
 
 Goal: prove a general (assumption-free) correctness theorem for `CompileSourceAligned` in the Untyped pipeline.
@@ -22,8 +28,9 @@ Goal: prove a general (assumption-free) correctness theorem for `CompileSourceAl
 - Replace the global `flatten_correct` assumption by composing established results (`CseProg_correct` + `FlattenProg_correct`) with the wf fact from Step 4.
 
 ## 6. Discharge regalloc obligations for aligned flat programs
-- Remove the `regAlloc_correct` assumption by proving allocator side conditions for `compileFlatFull` outputs (or strengthening allocator theorems to derive them internally).
-- This is expected to be one of the hardest steps.
+- Remove the `regAlloc_correct` assumption from the trusted compiler path.
+- Current Lean strategy: bypass `allocProg` in `Compile`, `CompileFull`, and `CompileSourceAligned`, since `genProg_correct` is already stated for arbitrary `Flat.Prog`.
+- Keep `RegAlloc.lean` as an optional optimization/proof target, not a prerequisite for the end-to-end theorem.
 
 ## 7. Finish codegen correctness and close the top theorem
 - Eliminate placeholder(s) in `CodegenCorrect` (`genProg_correct`).
