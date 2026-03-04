@@ -33,9 +33,10 @@ Goal: prove a general (assumption-free) correctness theorem for `CompileSourceAl
 - Keep `RegAlloc.lean` as an optional optimization/proof target, not a prerequisite for the end-to-end theorem.
 
 ## 7. Finish codegen correctness and close the top theorem
-- Eliminate placeholder(s) in `CodegenCorrect` (`genProg_correct`).
-- Use existing composition lemmas to complete the end-to-end `CompileSourceAligned` theorem without assumptions.
+- ✅ Done: `CodegenCorrect.genProg_correct` is proved (no remaining placeholder in that theorem path).
+- Backend semantics now follows the Coq-style relational route (`Asm.EvalBlock` / `Asm.EvalPr`) for proofs, avoiding dependence on the opaque executable evaluator.
+- The executable evaluator remains available as `Asm.runPr` for testing/demo use.
 
 ## Critical Path
-- Highest-risk steps are 3, 6, and 7.
+- Highest-risk remaining step is 3.
 - Steps 4 and 5 are mostly integration once Step 3 is established.

@@ -215,6 +215,13 @@ theorem regOfSlot_ne_tmp {nRegs : Nat} (f : Fin nRegs) :
     simpa [regOfSlot, tmp] using congrArg Fin.val hEq
   omega
 
+theorem regOfSlot_ne_self {nRegs : Nat} (f : Fin nRegs) :
+    regOfSlot nRegs f ≠ self nRegs := by
+  intro hEq
+  have : (4 + f.1 : Nat) = 3 := by
+    simpa [regOfSlot, self] using congrArg Fin.val hEq
+  omega
+
 theorem stateOk_regsSize {nRegs : Nat}
     {fs : List Flat.Func} {scratch top : Nat} {hf : List Flat.Val}
     {sls : List (Option Flat.Val)} {rs : Asm.Regs nRegs} {ha : Asm.Heap nRegs}
@@ -608,6 +615,40 @@ theorem rptr_after_setSlot {nRegs : Nat}
         simp [genSlotL, genSlot', hsl', Asm.set]]
       rw [Asm.getReg_setReg_ne (rs := rs) (r := regOfSlot nRegs f) (s := rptr nRegs) (v := w)
         (by simpa [eq_comm] using regOfSlot_ne_rptr f)]
+  | none =>
+      have hsl' : genSlotAux nRegs sl = none := by
+        simpa [genSlot'] using hsl
+      simp [genSlotL, genSlot', hsl', Asm.set]
+
+theorem tmp_after_setSlot {nRegs : Nat}
+    {rs : Asm.Regs nRegs} {ha : Asm.Heap nRegs} {sl w : Nat} :
+    Asm.getReg (Asm.set rs ha (genSlotL nRegs sl) w).1 (tmp nRegs) =
+      Asm.getReg rs (tmp nRegs) := by
+  cases hsl : genSlot' nRegs sl with
+  | some f =>
+      have hsl' : genSlotAux nRegs sl = some f := by
+        simpa [genSlot'] using hsl
+      rw [show (Asm.set rs ha (genSlotL nRegs sl) w).1 = Asm.setReg rs (regOfSlot nRegs f) w by
+        simp [genSlotL, genSlot', hsl', Asm.set]]
+      rw [Asm.getReg_setReg_ne (rs := rs) (r := regOfSlot nRegs f) (s := tmp nRegs) (v := w)
+        (by simpa [eq_comm] using regOfSlot_ne_tmp f)]
+  | none =>
+      have hsl' : genSlotAux nRegs sl = none := by
+        simpa [genSlot'] using hsl
+      simp [genSlotL, genSlot', hsl', Asm.set]
+
+theorem self_after_setSlot {nRegs : Nat}
+    {rs : Asm.Regs nRegs} {ha : Asm.Heap nRegs} {sl w : Nat} :
+    Asm.getReg (Asm.set rs ha (genSlotL nRegs sl) w).1 (self nRegs) =
+      Asm.getReg rs (self nRegs) := by
+  cases hsl : genSlot' nRegs sl with
+  | some f =>
+      have hsl' : genSlotAux nRegs sl = some f := by
+        simpa [genSlot'] using hsl
+      rw [show (Asm.set rs ha (genSlotL nRegs sl) w).1 = Asm.setReg rs (regOfSlot nRegs f) w by
+        simp [genSlotL, genSlot', hsl', Asm.set]]
+      rw [Asm.getReg_setReg_ne (rs := rs) (r := regOfSlot nRegs f) (s := self nRegs) (v := w)
+        (by simpa [eq_comm] using regOfSlot_ne_self f)]
   | none =>
       have hsl' : genSlotAux nRegs sl = none := by
         simpa [genSlot'] using hsl
@@ -3398,6 +3439,169 @@ theorem comp_of_ccomp {nRegs : Nat} :
   | CompBase b =>
       exact Comp.CompBase b
 
+@[simp] def callSlots (fc : Flat.Func) (fn : Nat) (xv : Flat.Val) : List (Option Flat.Val) :=
+  Flat.filler (Nat.pred (Nat.pred fc.nslots)) ++ [some (.VProc fn), some xv]
+
+theorem callSlots_length (fc : Flat.Func) (fn : Nat) (xv : Flat.Val) :
+    (callSlots fc fn xv).length = Nat.pred (Nat.pred fc.nslots) + 2 := by
+  simp [callSlots]
+
+theorem callSlots_length_le {scratch nslots : Nat}
+    (hTwo : 2 ≤ scratch) (hSlots : nslots ≤ scratch) :
+    Nat.pred (Nat.pred nslots) + 2 ≤ scratch := by
+  cases nslots with
+  | zero =>
+      simpa using hTwo
+  | succ n =>
+      cases n with
+      | zero =>
+          simpa using hTwo
+      | succ n =>
+          simpa using hSlots
+
+theorem stateOk_change_slots {nRegs : Nat}
+    {fs : List Flat.Func} {scratch top : Nat} {hf : List Flat.Val}
+    {sls sls' : List (Option Flat.Val)} {rs : Asm.Regs nRegs} {ha : Asm.Heap nRegs}
+    (hState : StateOk fs scratch top hf sls rs ha)
+    (hLen : sls'.length ≤ scratch)
+    (hGetEq : ∀ x, Flat.get sls' x = Flat.get sls x) :
+    StateOk fs scratch top hf sls' rs ha := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · exact stateOk_regsSize hState
+  · exact stateOk_hptr hState
+  · exact stateOk_rptr hState
+  · exact hLen
+  · exact stateOk_heapBase_le_top hState
+  · exact stateOk_top_mod hState
+  · intro sl v hGet
+    have hGet' : Flat.get sls (.Slot sl) = some v := by
+      rw [← hGetEq (.Slot sl)]
+      exact hGet
+    exact stateOk_slotsOk hState sl v hGet'
+  · exact stateOk_heapOk hState
+
+theorem callSlots_get_zero (fc : Flat.Func) (fn : Nat) (xv : Flat.Val) :
+    Flat.get (callSlots fc fn xv) (.Slot 0) = some xv := by
+  rw [show callSlots fc fn xv =
+      (Flat.filler (Nat.pred (Nat.pred fc.nslots)) ++ [some (.VProc fn)]) ++ [some xv] by
+        simp [callSlots, List.append_assoc]]
+  change (match TailList.lookup?
+      ((Flat.filler (Nat.pred (Nat.pred fc.nslots)) ++ [some (.VProc fn)]) ++ [some xv]) 0 with
+    | some o => o
+    | none => none) = some xv
+  rw [TailList.lookup?_append_singleton_zero]
+
+theorem callSlots_get_one (fc : Flat.Func) (fn : Nat) (xv : Flat.Val) :
+    Flat.get (callSlots fc fn xv) (.Slot 1) = some (.VProc fn) := by
+  rw [show callSlots fc fn xv =
+      (Flat.filler (Nat.pred (Nat.pred fc.nslots)) ++ [some (.VProc fn)]) ++ [some xv] by
+        simp [callSlots, List.append_assoc]]
+  change (match TailList.lookup?
+      ((Flat.filler (Nat.pred (Nat.pred fc.nslots)) ++ [some (.VProc fn)]) ++ [some xv]) 1 with
+    | some o => o
+    | none => none) = some (.VProc fn)
+  have hSucc :
+      TailList.lookup?
+        ((Flat.filler (Nat.pred (Nat.pred fc.nslots)) ++ [some (.VProc fn)]) ++ [some xv]) 1 =
+      TailList.lookup? (Flat.filler (Nat.pred (Nat.pred fc.nslots)) ++ [some (.VProc fn)]) 0 := by
+    exact TailList.lookup?_append_singleton_succ
+      (xs := Flat.filler (Nat.pred (Nat.pred fc.nslots)) ++ [some (.VProc fn)])
+      (x := some xv) (n := 0)
+  rw [hSucc]
+  rw [TailList.lookup?_append_singleton_zero]
+
+theorem callSlots_get_succSucc (fc : Flat.Func) (fn : Nat) (xv : Flat.Val) (sl : Nat) :
+    Flat.get (callSlots fc fn xv) (.Slot (sl + 2)) = none := by
+  rw [show callSlots fc fn xv =
+      (Flat.filler (Nat.pred (Nat.pred fc.nslots)) ++ [some (.VProc fn)]) ++ [some xv] by
+        simp [callSlots, List.append_assoc]]
+  change (match TailList.lookup?
+      ((Flat.filler (Nat.pred (Nat.pred fc.nslots)) ++ [some (.VProc fn)]) ++ [some xv]) (sl + 2) with
+    | some o => o
+    | none => none) = none
+  have hSucc1 :
+      TailList.lookup?
+        ((Flat.filler (Nat.pred (Nat.pred fc.nslots)) ++ [some (.VProc fn)]) ++ [some xv]) (sl + 2) =
+      TailList.lookup? (Flat.filler (Nat.pred (Nat.pred fc.nslots)) ++ [some (.VProc fn)]) (sl + 1) := by
+    exact TailList.lookup?_append_singleton_succ
+      (xs := Flat.filler (Nat.pred (Nat.pred fc.nslots)) ++ [some (.VProc fn)])
+      (x := some xv) (n := sl + 1)
+  have hSucc2 :
+      TailList.lookup?
+        (Flat.filler (Nat.pred (Nat.pred fc.nslots)) ++ [some (.VProc fn)]) (sl + 1) =
+      TailList.lookup? (Flat.filler (Nat.pred (Nat.pred fc.nslots))) sl := by
+    exact TailList.lookup?_append_singleton_succ
+      (xs := Flat.filler (Nat.pred (Nat.pred fc.nslots)))
+      (x := some (.VProc fn)) (n := sl)
+  rw [hSucc1, hSucc2]
+  change Flat.get (Flat.filler (Nat.pred (Nat.pred fc.nslots))) (.Slot sl) = none
+  exact Flat.get_filler_slot (Nat.pred (Nat.pred fc.nslots)) sl
+
+theorem updatedCallSlots_get_zero (fc : Flat.Func) (fn : Nat) (xv : Flat.Val) :
+    Flat.get
+      (Flat.updateAt
+        (Flat.updateAt (Flat.filler (Nat.pred (Nat.pred fc.nslots) + 2)) 0 (some xv))
+        1 (some (.VProc fn)))
+      (.Slot 0) = some xv := by
+  rw [Flat.get_updateAt_slot_ne
+    (slots := Flat.updateAt (Flat.filler (Nat.pred (Nat.pred fc.nslots) + 2)) 0 (some xv))
+    (n := 0) (m := 1) (v := some (.VProc fn)) (by decide)]
+  exact Flat.get_updateAt_slot_eq_of_lt (slots := Flat.filler (Nat.pred (Nat.pred fc.nslots) + 2))
+    (n := 0) (v := some xv) (by simp)
+
+theorem updatedCallSlots_get_one (fc : Flat.Func) (fn : Nat) (xv : Flat.Val) :
+    Flat.get
+      (Flat.updateAt
+        (Flat.updateAt (Flat.filler (Nat.pred (Nat.pred fc.nslots) + 2)) 0 (some xv))
+        1 (some (.VProc fn)))
+      (.Slot 1) = some (.VProc fn) := by
+  have hLt : 1 < (Flat.filler (Nat.pred (Nat.pred fc.nslots) + 2)).length := by
+    simp
+  have hLt' :
+      1 < (Flat.updateAt (Flat.filler (Nat.pred (Nat.pred fc.nslots) + 2)) 0 (some xv)).length := by
+    rw [Flat.updateAt_length]
+    exact hLt
+  exact Flat.get_updateAt_slot_eq_of_lt
+    (slots := Flat.updateAt (Flat.filler (Nat.pred (Nat.pred fc.nslots) + 2)) 0 (some xv))
+    (n := 1) (v := some (.VProc fn)) hLt'
+
+theorem updatedCallSlots_get_succSucc (fc : Flat.Func) (fn : Nat) (xv : Flat.Val) (sl : Nat) :
+    Flat.get
+      (Flat.updateAt
+        (Flat.updateAt (Flat.filler (Nat.pred (Nat.pred fc.nslots) + 2)) 0 (some xv))
+        1 (some (.VProc fn)))
+      (.Slot (sl + 2)) = none := by
+  rw [Flat.get_updateAt_slot_ne
+    (slots := Flat.updateAt (Flat.filler (Nat.pred (Nat.pred fc.nslots) + 2)) 0 (some xv))
+    (n := sl + 2) (m := 1) (v := some (.VProc fn)) (by omega)]
+  rw [Flat.get_updateAt_slot_ne
+    (slots := Flat.filler (Nat.pred (Nat.pred fc.nslots) + 2))
+    (n := sl + 2) (m := 0) (v := some xv) (by omega)]
+  exact Flat.get_filler_slot (Nat.pred (Nat.pred fc.nslots) + 2) (sl + 2)
+
+theorem callSlots_get_eq_updated (fc : Flat.Func) (fn : Nat) (xv : Flat.Val) :
+    ∀ x,
+      Flat.get (callSlots fc fn xv) x =
+        Flat.get
+          (Flat.updateAt
+            (Flat.updateAt (Flat.filler (Nat.pred (Nat.pred fc.nslots) + 2)) 0 (some xv))
+            1 (some (.VProc fn)))
+          x := by
+  intro x
+  cases x with
+  | FuncVar l =>
+      simp [callSlots, Flat.get]
+  | Slot sl =>
+      cases sl with
+      | zero =>
+          rw [callSlots_get_zero, updatedCallSlots_get_zero]
+      | succ sl =>
+          cases sl with
+          | zero =>
+              rw [callSlots_get_one, updatedCallSlots_get_one]
+          | succ sl =>
+              rw [callSlots_get_succSucc, updatedCallSlots_get_succSucc]
+
 def CodeAt {nRegs : Nat} (bls : List (Asm.Block nRegs)) (fs : List Flat.Func)
     (l : Nat) (e : Flat.Exp) : Prop :=
   ∃ tail, List.drop l bls = genCode nRegs fs l e ++ tail
@@ -3412,38 +3616,119 @@ def FuncsAt {nRegs : Nat} (bls : List (Asm.Block nRegs)) (fs : List Flat.Func) :
             ], .Jmp (.RImm (genLabel fs fn + 1)))] ++
           genCode nRegs fs (genLabel fs fn + 1) fc.body ++ tail
 
-inductive ExecBlock {nRegs : Nat} (bls : List (Asm.Block nRegs)) :
-    Asm.Regs nRegs → Asm.Heap nRegs → Asm.Block nRegs → Asm.Heap nRegs → Asm.Result → Prop where
-  | JumpNow {rs : Asm.Regs nRegs} {ha : Asm.Heap nRegs} {is : List (Asm.Instr nRegs)}
-      {j : Asm.Jump nRegs} {rs' : Asm.Regs nRegs} {ha' h2 : Asm.Heap nRegs}
-      {l : Nat} {b' : Asm.Block nRegs} {r2 : Asm.Result} :
-      Asm.evalIs rs ha is = (rs', ha', some l) →
-      bls[l]? = some b' →
-      ExecBlock bls rs' ha' b' h2 r2 →
-      ExecBlock bls rs ha (is, j) h2 r2
-  | Halt {rs : Asm.Regs nRegs} {ha h2 : Asm.Heap nRegs} {is : List (Asm.Instr nRegs)}
-      {rv : Asm.Rval nRegs} {rs' : Asm.Regs nRegs} {ha' : Asm.Heap nRegs} :
-      Asm.evalIs rs ha is = (rs', ha', none) →
-      h2 = ha' →
-      ExecBlock bls rs ha (is, .Halt rv) h2 (.Ans (Asm.get rs' ha' rv))
-  | Fail {rs : Asm.Regs nRegs} {ha h2 : Asm.Heap nRegs} {is : List (Asm.Instr nRegs)}
-      {rv : Asm.Rval nRegs} {rs' : Asm.Regs nRegs} {ha' : Asm.Heap nRegs} :
-      Asm.evalIs rs ha is = (rs', ha', none) →
-      h2 = ha' →
-      ExecBlock bls rs ha (is, .Fail rv) h2 (.Ex (Asm.get rs' ha' rv))
-  | Jmp {rs : Asm.Regs nRegs} {ha : Asm.Heap nRegs} {is : List (Asm.Instr nRegs)}
-      {rv : Asm.Rval nRegs} {rs' : Asm.Regs nRegs} {ha' h2 : Asm.Heap nRegs}
-      {l : Nat} {b' : Asm.Block nRegs} {r2 : Asm.Result} :
-      Asm.evalIs rs ha is = (rs', ha', none) →
-      Asm.get rs' ha' rv = l →
-      bls[l]? = some b' →
-      ExecBlock bls rs' ha' b' h2 r2 →
-      ExecBlock bls rs ha (is, .Jmp rv) h2 r2
+theorem funcsAt_genFuncs_aux {nRegs : Nat} {fsAll : List Flat.Func} :
+    ∀ (start : Nat) (fs : List Flat.Func) (fn : Nat) (fc : Flat.Func),
+      Flat.lookup? fs fn = some fc →
+        ∃ tail,
+          List.drop (genLabel fs fn) (genFuncs nRegs fsAll start fs) =
+            [([ .Assgn (genSlotL nRegs 0) (.RReg (arg nRegs))
+              , .Assgn (genSlotL nRegs 1) (.RReg (self nRegs))
+              ], .Jmp (.RImm (start + genLabel fs fn + 1)))] ++
+            genCode nRegs fsAll (start + genLabel fs fn + 1) fc.body ++ tail := by
+  intro start fs fn fc hLookup
+  revert start fn fc hLookup
+  induction fs with
+  | nil =>
+      intro start fn fc hLookup
+      simp [Flat.lookup?] at hLookup
+  | cons f fs ih =>
+      intro start fn fc hLookup
+      by_cases hTop : fn = fs.length
+      · have hEq : f = fc := by
+          simpa [Flat.lookup?, hTop] using hLookup
+        cases hEq
+        refine ⟨genFuncs nRegs fsAll (start + (genCode nRegs fsAll (start + 1) f.body).length + 1) fs, ?_⟩
+        simp [genFuncs, genLabel, hTop, List.append_assoc]
+      · have hLookupTail : Flat.lookup? fs fn = some fc := by
+          simpa [Flat.lookup?, hTop] using hLookup
+        rcases ih
+            (start := start + (genCode nRegs fsAll (start + 1) f.body).length + 1)
+            (fn := fn) (fc := fc) hLookupTail with
+          ⟨tail, hTail⟩
+        refine ⟨tail, ?_⟩
+        have hLabel :
+            genLabel (f :: fs) fn =
+              (genCode nRegs fsAll (start + 1) f.body).length + 1 + genLabel fs fn := by
+          simp [genLabel, hTop, genCode_length, Nat.succ_eq_add_one, Nat.add_assoc,
+            Nat.add_left_comm, Nat.add_comm]
+        let entry : Asm.Block nRegs :=
+          ([ .Assgn (genSlotL nRegs 0) (.RReg (arg nRegs))
+           , .Assgn (genSlotL nRegs 1) (.RReg (self nRegs))
+           ], .Jmp (.RImm (start + 1)))
+        let recBlocks :=
+          genFuncs nRegs fsAll (start + (genCode nRegs fsAll (start + 1) f.body).length + 1) fs
+        have hDrop :
+            List.drop (genLabel (f :: fs) fn) (genFuncs nRegs fsAll start (f :: fs)) =
+              List.drop (genLabel fs fn) recBlocks := by
+          rw [hLabel, genFuncs]
+          simpa [entry, recBlocks, Nat.add_assoc, Nat.add_left_comm, Nat.add_comm] using
+            (List.drop_length_add_append
+              (l₁ := entry :: genCode nRegs fsAll (start + 1) f.body)
+              (l₂ := recBlocks) (i := genLabel fs fn))
+        calc
+          List.drop (genLabel (f :: fs) fn) (genFuncs nRegs fsAll start (f :: fs)) =
+              List.drop (genLabel fs fn) recBlocks := hDrop
+          _ =
+              [([ .Assgn (genSlotL nRegs 0) (.RReg (arg nRegs))
+                , .Assgn (genSlotL nRegs 1) (.RReg (self nRegs))
+                ], .Jmp (.RImm (start + genLabel (f :: fs) fn + 1)))] ++
+              genCode nRegs fsAll (start + genLabel (f :: fs) fn + 1) fc.body ++ tail := by
+            simpa [recBlocks, hTop, hLabel, Nat.succ_eq_add_one, Nat.add_assoc, Nat.add_left_comm,
+              Nat.add_comm] using hTail
 
-def ExecLabel {nRegs : Nat} (bls : List (Asm.Block nRegs))
-    (rs : Asm.Regs nRegs) (ha : Asm.Heap nRegs) (l : Nat) (h2 : Asm.Heap nRegs)
-    (r2 : Asm.Result) : Prop :=
-  ∃ b, bls[l]? = some b ∧ ExecBlock bls rs ha b h2 r2
+theorem funcsAt_genProg {nRegs : Nat} (pr : Flat.Prog) :
+    FuncsAt (genProg nRegs pr).1 pr.funcs := by
+  intro fn fc hLookup
+  let funcBlocks := genFuncs nRegs pr.funcs 0 pr.funcs
+  let mainBlocks := genCode nRegs pr.funcs funcBlocks.length pr.body
+  rcases funcsAt_genFuncs_aux (nRegs := nRegs) (fsAll := pr.funcs) 0 pr.funcs fn fc hLookup with
+    ⟨tail, hTail⟩
+  have hDropNe : List.drop (genLabel pr.funcs fn) funcBlocks ≠ [] := by
+    rw [hTail]
+    simp
+  have hLe : genLabel pr.funcs fn ≤ funcBlocks.length := Nat.le_of_lt
+      (List.length_lt_of_drop_ne_nil hDropNe)
+  refine ⟨tail ++ mainBlocks, ?_⟩
+  have hDropAppend :
+      List.drop (genLabel pr.funcs fn) (funcBlocks ++ mainBlocks) =
+        List.drop (genLabel pr.funcs fn) funcBlocks ++ mainBlocks := by
+    simpa [funcBlocks, mainBlocks] using
+      (List.drop_append_of_le_length
+        (l₁ := funcBlocks) (l₂ := mainBlocks) (i := genLabel pr.funcs fn) hLe)
+  rw [show (genProg nRegs pr).1 = funcBlocks ++ mainBlocks by
+    simp [genProg, funcBlocks, mainBlocks]]
+  rw [hDropAppend, hTail]
+  simp [List.append_assoc]
+
+theorem funcsAt_entry_lookup {nRegs : Nat} {bls : List (Asm.Block nRegs)} {fs : List Flat.Func}
+    {fn : Nat} {fc : Flat.Func}
+    (hFuncs : FuncsAt bls fs)
+    (hLookup : Flat.lookup? fs fn = some fc) :
+    bls[genLabel fs fn]? =
+      some ([ .Assgn (genSlotL nRegs 0) (.RReg (arg nRegs))
+            , .Assgn (genSlotL nRegs 1) (.RReg (self nRegs))
+            ], .Jmp (.RImm (genLabel fs fn + 1))) := by
+  rcases hFuncs fn fc hLookup with ⟨tail, hDrop⟩
+  have hHead :
+      bls[genLabel fs fn]? = (List.drop (genLabel fs fn) bls).head? := by
+    simpa using (List.head?_drop (l := bls) (i := genLabel fs fn)).symm
+  rw [hDrop] at hHead
+  simpa using hHead
+
+theorem funcsAt_body {nRegs : Nat} {bls : List (Asm.Block nRegs)} {fs : List Flat.Func}
+    {fn : Nat} {fc : Flat.Func}
+    (hFuncs : FuncsAt bls fs)
+    (hLookup : Flat.lookup? fs fn = some fc) :
+    CodeAt bls fs (genLabel fs fn + 1) fc.body := by
+  rcases hFuncs fn fc hLookup with ⟨tail, hDrop⟩
+  refine ⟨tail, ?_⟩
+  calc
+    List.drop (genLabel fs fn + 1) bls =
+      List.drop 1 (List.drop (genLabel fs fn) bls) := by
+        simpa [List.drop_drop, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
+    _ = genCode nRegs fs (genLabel fs fn + 1) fc.body ++ tail := by
+      rw [hDrop]
+      simp
 
 theorem codeAt_lookup {nRegs : Nat} {bls : List (Asm.Block nRegs)} {fs : List Flat.Func}
     {l : Nat} {e : Flat.Exp} (hCode : CodeAt bls fs l e) :
@@ -3467,11 +3752,729 @@ theorem codeAt_assign_tail {nRegs : Nat} {bls : List (Asm.Block nRegs)} {fs : Li
       rw [hDrop]
       simp [genCode]
 
+theorem codeAt_case_left {nRegs : Nat} {bls : List (Asm.Block nRegs)} {fs : List Flat.Func}
+    {l sl1 sl2 : Nat} {x : Flat.Var} {e1 e2 : Flat.Exp}
+    (hCode : CodeAt bls fs l (.ECase x sl1 e1 sl2 e2)) :
+    CodeAt bls fs (l + 1) e1 := by
+  rcases hCode with ⟨tail, hDrop⟩
+  refine ⟨([([.Assgn (genSlotL nRegs sl2) (.RMemReg (tmp nRegs) 1)],
+      .Jmp (.RImm (l + 1 + (genCode nRegs fs (l + 1) e1).length + 1)))] ++
+      genCode nRegs fs (l + 1 + (genCode nRegs fs (l + 1) e1).length + 1) e2 ++ tail), ?_⟩
+  have h :
+      List.drop (l + 1) bls = List.drop 1 (List.drop l bls) := by
+      simpa [List.drop_drop, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
+  have h' :
+      List.drop 1 (List.drop l bls) = genCode nRegs fs (l + 1) e1 ++
+        [([.Assgn (genSlotL nRegs sl2) (.RMemReg (tmp nRegs) 1)],
+          .Jmp (.RImm (l + 1 + (genCode nRegs fs (l + 1) e1).length + 1)))] ++
+        genCode nRegs fs (l + 1 + (genCode nRegs fs (l + 1) e1).length + 1) e2 ++ tail := by
+      rw [hDrop]
+      simp [genCode]
+  have hFlat :
+      List.drop (l + 1) bls = genCode nRegs fs (l + 1) e1 ++
+        [([.Assgn (genSlotL nRegs sl2) (.RMemReg (tmp nRegs) 1)],
+          .Jmp (.RImm (l + 1 + (genCode nRegs fs (l + 1) e1).length + 1)))] ++
+        genCode nRegs fs (l + 1 + (genCode nRegs fs (l + 1) e1).length + 1) e2 ++ tail := by
+    exact h.trans h'
+  simpa [List.append_assoc] using hFlat
+
+theorem codeAt_case_right_prep_lookup {nRegs : Nat} {bls : List (Asm.Block nRegs)}
+    {fs : List Flat.Func} {l sl1 sl2 : Nat} {x : Flat.Var} {e1 e2 : Flat.Exp}
+    (hCode : CodeAt bls fs l (.ECase x sl1 e1 sl2 e2)) :
+    bls[l + 1 + (genCode nRegs fs (l + 1) e1).length]? =
+      some ([.Assgn (genSlotL nRegs sl2) (.RMemReg (tmp nRegs) 1)],
+        .Jmp (.RImm (l + 1 + (genCode nRegs fs (l + 1) e1).length + 1))) := by
+  rcases hCode with ⟨tail, hDrop⟩
+  let prep : Asm.Block nRegs :=
+    ([.Assgn (genSlotL nRegs sl2) (.RMemReg (tmp nRegs) 1)],
+      .Jmp (.RImm (l + 1 + (genCode nRegs fs (l + 1) e1).length + 1)))
+  have hDropLeft :
+      List.drop (l + 1) bls =
+        genCode nRegs fs (l + 1) e1 ++ prep :: genCode nRegs fs
+          (l + 1 + (genCode nRegs fs (l + 1) e1).length + 1) e2 ++ tail := by
+    calc
+      List.drop (l + 1) bls = List.drop 1 (List.drop l bls) := by
+        simpa [List.drop_drop, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
+      _ = genCode nRegs fs (l + 1) e1 ++ prep :: genCode nRegs fs
+          (l + 1 + (genCode nRegs fs (l + 1) e1).length + 1) e2 ++ tail := by
+        rw [hDrop]
+        simp [genCode, prep, List.append_assoc]
+  have hDrop' :
+      List.drop (l + 1 + (genCode nRegs fs (l + 1) e1).length) bls =
+        [prep] ++
+        genCode nRegs fs (l + 1 + (genCode nRegs fs (l + 1) e1).length + 1) e2 ++ tail := by
+    calc
+      List.drop (l + 1 + (genCode nRegs fs (l + 1) e1).length) bls =
+          List.drop (genCode nRegs fs (l + 1) e1).length (List.drop (l + 1) bls) := by
+            simpa [List.drop_drop, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
+      _ =
+          [prep] ++
+          genCode nRegs fs (l + 1 + (genCode nRegs fs (l + 1) e1).length + 1) e2 ++ tail := by
+        rw [hDropLeft]
+        simpa [List.drop_length_add_append, List.append_assoc]
+  have hHead :
+      bls[l + 1 + (genCode nRegs fs (l + 1) e1).length]? =
+        (List.drop (l + 1 + (genCode nRegs fs (l + 1) e1).length) bls).head? := by
+    simpa using
+      (List.head?_drop (l := bls) (i := l + 1 + (genCode nRegs fs (l + 1) e1).length)).symm
+  rw [hDrop'] at hHead
+  simpa [prep] using hHead
+
+theorem codeAt_case_right {nRegs : Nat} {bls : List (Asm.Block nRegs)} {fs : List Flat.Func}
+    {l sl1 sl2 : Nat} {x : Flat.Var} {e1 e2 : Flat.Exp}
+    (hCode : CodeAt bls fs l (.ECase x sl1 e1 sl2 e2)) :
+    CodeAt bls fs (l + 1 + (genCode nRegs fs (l + 1) e1).length + 1) e2 := by
+  rcases hCode with ⟨tail, hDrop⟩
+  let prep : Asm.Block nRegs :=
+    ([.Assgn (genSlotL nRegs sl2) (.RMemReg (tmp nRegs) 1)],
+      .Jmp (.RImm (l + 1 + (genCode nRegs fs (l + 1) e1).length + 1)))
+  have hDropLeft :
+      List.drop (l + 1) bls =
+        genCode nRegs fs (l + 1) e1 ++ prep :: genCode nRegs fs
+          (l + 1 + (genCode nRegs fs (l + 1) e1).length + 1) e2 ++ tail := by
+    calc
+      List.drop (l + 1) bls = List.drop 1 (List.drop l bls) := by
+        simpa [List.drop_drop, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
+      _ = genCode nRegs fs (l + 1) e1 ++ prep :: genCode nRegs fs
+          (l + 1 + (genCode nRegs fs (l + 1) e1).length + 1) e2 ++ tail := by
+        rw [hDrop]
+        simp [genCode, prep, List.append_assoc]
+  have hDrop' :
+      List.drop (l + 1 + (genCode nRegs fs (l + 1) e1).length) bls =
+        [prep] ++
+        genCode nRegs fs (l + 1 + (genCode nRegs fs (l + 1) e1).length + 1) e2 ++ tail := by
+    calc
+      List.drop (l + 1 + (genCode nRegs fs (l + 1) e1).length) bls =
+          List.drop (genCode nRegs fs (l + 1) e1).length (List.drop (l + 1) bls) := by
+            simpa [List.drop_drop, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
+      _ =
+          [prep] ++
+          genCode nRegs fs (l + 1 + (genCode nRegs fs (l + 1) e1).length + 1) e2 ++ tail := by
+        rw [hDropLeft]
+        simpa [List.drop_length_add_append, List.append_assoc]
+  refine ⟨tail, ?_⟩
+  calc
+    List.drop (l + 1 + (genCode nRegs fs (l + 1) e1).length + 1) bls =
+      List.drop 1 (List.drop (l + 1 + (genCode nRegs fs (l + 1) e1).length) bls) := by
+        simpa [List.drop_drop, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
+    _ = genCode nRegs fs (l + 1 + (genCode nRegs fs (l + 1) e1).length + 1) e2 ++ tail := by
+      rw [hDrop']
+      simp
+
+theorem codeAt_genProg_body {nRegs : Nat} (pr : Flat.Prog) :
+    CodeAt (genProg nRegs pr).1 pr.funcs
+      (genFuncs nRegs pr.funcs 0 pr.funcs).length pr.body := by
+  refine ⟨[], ?_⟩
+  simp [genProg, CodeAt]
+
+theorem evalLabel_halt {nRegs : Nat} {bls : List (Asm.Block nRegs)} {fs : List Flat.Func}
+    {l : Nat} {x : Flat.Var} {rs : Asm.Regs nRegs} {ha : Asm.Heap nRegs} :
+    CodeAt bls fs l (.EHalt x) →
+      Asm.EvalLabel bls rs ha l ha (.Ans (Asm.get rs ha (genVar nRegs fs x))) := by
+  intro hCode
+  refine ⟨([], .Halt (genVar nRegs fs x)), ?_, ?_⟩
+  · simpa [genCode] using codeAt_lookup (nRegs := nRegs) (hCode := hCode)
+  · exact Asm.EvalBlock.Halt (by simp [Asm.evalIs])
+
+theorem evalLabel_fail {nRegs : Nat} {bls : List (Asm.Block nRegs)} {fs : List Flat.Func}
+    {l : Nat} {x : Flat.Var} {rs : Asm.Regs nRegs} {ha : Asm.Heap nRegs} :
+    CodeAt bls fs l (.EUncaught x) →
+      Asm.EvalLabel bls rs ha l ha (.Ex (Asm.get rs ha (genVar nRegs fs x))) := by
+  intro hCode
+  refine ⟨([], .Fail (genVar nRegs fs x)), ?_, ?_⟩
+  · simpa [genCode] using codeAt_lookup (nRegs := nRegs) (hCode := hCode)
+  · exact Asm.EvalBlock.Fail (by simp [Asm.evalIs])
+
+theorem evalLabel_assign {nRegs : Nat} {bls : List (Asm.Block nRegs)} {fs : List Flat.Func}
+    {l sl : Nat} {p : Flat.Primop} {e : Flat.Exp}
+    {rs rs' : Asm.Regs nRegs} {ha ha' h2 : Asm.Heap nRegs} {r2 : Asm.Result}
+    (hCode : CodeAt bls fs l (.Assign sl p e))
+    (hPrim : Asm.evalIs rs ha (genPrimop nRegs fs (genSlotL nRegs sl) p) = (rs', ha', none))
+    (hNext : Asm.EvalLabel bls rs' ha' (l + 1) h2 r2) :
+    Asm.EvalLabel bls rs ha l h2 r2 := by
+  rcases hNext with ⟨b, hLookupNext, hEvalNext⟩
+  refine ⟨(genPrimop nRegs fs (genSlotL nRegs sl) p, .Jmp (.RImm (l + 1))), ?_, ?_⟩
+  · simpa [genCode] using codeAt_lookup (nRegs := nRegs) (hCode := hCode)
+  · exact Asm.EvalBlock.Jmp hPrim (by simp [Asm.get]) hLookupNext hEvalNext
+
+theorem stateOk_after_call_entry {nRegs : Nat}
+    {fs : List Flat.Func} {scratch top : Nat} {hf : List Flat.Val}
+    {sls : List (Option Flat.Val)} {rs : Asm.Regs nRegs} {ha : Asm.Heap nRegs}
+    {x : Flat.Var} {fn : Nat} {fc : Flat.Func} {xv : Flat.Val}
+    (hState : StateOk fs scratch top hf sls rs ha)
+    (hTwo : 2 ≤ scratch)
+    (hFcSlots : fc.nslots ≤ scratch)
+    (hGetX : Flat.get sls x = some xv) :
+    let xw := Asm.get rs ha (genVar nRegs fs x)
+    let rsCall := Asm.setReg (Asm.setReg rs (self nRegs) (genLabel fs fn)) (arg nRegs) xw
+    let st0 := Asm.set rsCall ha (genSlotL nRegs 0) xw
+    let st1 := Asm.set st0.1 st0.2 (genSlotL nRegs 1) (genLabel fs fn)
+    StateOk fs scratch top hf (callSlots fc fn xv) st1.1 st1.2 := by
+  intro xw rsCall st0 st1
+  have hCompX : CComp fs scratch top hf ha xv xw := by
+    simpa [xw] using ccomp_of_genVar (nRegs := nRegs) (hState := hState) (hGet := hGetX)
+  have hStateCall : StateOk fs scratch top hf sls rsCall ha := by
+    dsimp [rsCall]
+    exact stateOk_after_setTmp
+      (stateOk_after_setSelf (nRegs := nRegs) hState (genLabel fs fn)) xw
+  have hStateFill : StateOk fs scratch top hf
+      (Flat.filler (Nat.pred (Nat.pred fc.nslots) + 2)) rsCall ha := by
+    exact stateOk_with_filler_slots (hState := hStateCall)
+      (callSlots_length_le (scratch := scratch) (nslots := fc.nslots) hTwo hFcSlots)
+  have hState0 : StateOk fs scratch top hf
+      (Flat.updateAt (Flat.filler (Nat.pred (Nat.pred fc.nslots) + 2)) 0 (some xv))
+      st0.1 st0.2 := by
+    dsimp [st0]
+    have hLt0 : 0 < (Flat.filler (Nat.pred (Nat.pred fc.nslots) + 2)).length := by
+      simp
+    exact stateOk_after_setSlot (nRegs := nRegs) (hState := hStateFill) (hLt := hLt0) hCompX
+  have hState1 : StateOk fs scratch top hf
+      (Flat.updateAt
+        (Flat.updateAt (Flat.filler (Nat.pred (Nat.pred fc.nslots) + 2)) 0 (some xv))
+        1 (some (.VProc fn)))
+      st1.1 st1.2 := by
+    dsimp [st1]
+    have hLt1 : 1 < (Flat.updateAt (Flat.filler (Nat.pred (Nat.pred fc.nslots) + 2)) 0 (some xv)).length := by
+      rw [Flat.updateAt_length]
+      simp
+    exact stateOk_after_setSlot (nRegs := nRegs) (hState := hState0) (hLt := by
+      exact hLt1) (CComp.CompProc fn)
+  have hCallLen : (callSlots fc fn xv).length ≤ scratch := by
+    simpa [callSlots_length] using callSlots_length_le (scratch := scratch) (nslots := fc.nslots) hTwo hFcSlots
+  exact stateOk_change_slots
+    (hState := hState1)
+    (hLen := hCallLen)
+    (hGetEq := callSlots_get_eq_updated (fc := fc) (fn := fn) (xv := xv))
+
+theorem evalLabel_call {nRegs : Nat} {bls : List (Asm.Block nRegs)} {fs : List Flat.Func}
+    {scratch top : Nat} {hf : List Flat.Val} {sls : List (Option Flat.Val)}
+    {l fn : Nat} {fc : Flat.Func} {f x : Flat.Var}
+    {rs : Asm.Regs nRegs} {ha h2 : Asm.Heap nRegs} {r2 : Asm.Result}
+    (hState : StateOk fs scratch top hf sls rs ha)
+    (hCode : CodeAt bls fs l (.Call f x))
+    (hFuncs : FuncsAt bls fs)
+    (hGetF : Flat.get sls f = some (.VProc fn))
+    (hLookup : Flat.lookup? fs fn = some fc) :
+    let xw := Asm.get rs ha (genVar nRegs fs x)
+    let rsCall := Asm.setReg (Asm.setReg rs (self nRegs) (genLabel fs fn)) (arg nRegs) xw
+    let st0 := Asm.set rsCall ha (genSlotL nRegs 0) xw
+    let st1 := Asm.set st0.1 st0.2 (genSlotL nRegs 1) (genLabel fs fn)
+    Asm.EvalLabel bls st1.1 st1.2 (genLabel fs fn + 1) h2 r2 →
+      Asm.EvalLabel bls rs ha l h2 r2 := by
+  intro xw rsCall st0 st1 hNext
+  rcases hNext with ⟨bBody, hLookupBody, hEvalBody⟩
+  have hFComp : CComp fs scratch top hf ha (.VProc fn) (Asm.get rs ha (genVar nRegs fs f)) :=
+    ccomp_of_genVar (nRegs := nRegs) (hState := hState) (hGet := hGetF)
+  have hFWord : Asm.get rs ha (genVar nRegs fs f) = genLabel fs fn :=
+    ccomp_proc_eq hFComp
+  have hRegsSize : rs.size = 4 + nRegs := stateOk_regsSize hState
+  have hCallStep1 :
+      Asm.evalI rs ha (.Assgn (.LReg (self nRegs)) (genVar nRegs fs f)) =
+        .inl (Asm.setReg rs (self nRegs) (genLabel fs fn), ha) := by
+    change Sum.inl (Asm.set rs ha (.LReg (self nRegs)) (Asm.get rs ha (genVar nRegs fs f))) =
+      .inl (Asm.setReg rs (self nRegs) (genLabel fs fn), ha)
+    rw [hFWord]
+    rfl
+  have hCallStep2 :
+      Asm.evalI (Asm.setReg rs (self nRegs) (genLabel fs fn)) ha
+          (.Assgn (.LReg (arg nRegs)) (genVar nRegs fs x)) =
+        .inl (rsCall, ha) := by
+    have hXPres :
+        Asm.get (Asm.setReg rs (self nRegs) (genLabel fs fn)) ha (genVar nRegs fs x) =
+          Asm.get rs ha (genVar nRegs fs x) :=
+      get_genVar_after_setSelf
+        (nRegs := nRegs) (fs := fs)
+        (rs := rs) (ha := ha) (x := x) (w := genLabel fs fn)
+    have hXWord :
+        Asm.get (Asm.setReg rs (self nRegs) (genLabel fs fn)) ha (genVar nRegs fs x) = xw := by
+      simpa [xw] using hXPres
+    change Sum.inl
+        (Asm.set (Asm.setReg rs (self nRegs) (genLabel fs fn)) ha (.LReg (arg nRegs))
+          (Asm.get (Asm.setReg rs (self nRegs) (genLabel fs fn)) ha (genVar nRegs fs x))) =
+      .inl (rsCall, ha)
+    rw [hXWord]
+    rfl
+  have hEvalCallIs :
+      Asm.evalIs rs ha
+        [ .Assgn (.LReg (self nRegs)) (genVar nRegs fs f)
+        , .Assgn (.LReg (arg nRegs)) (genVar nRegs fs x)
+        ] = (rsCall, ha, none) := by
+    calc
+      Asm.evalIs rs ha
+          [ .Assgn (.LReg (self nRegs)) (genVar nRegs fs f)
+          , .Assgn (.LReg (arg nRegs)) (genVar nRegs fs x)
+          ] =
+          Asm.evalIs (Asm.setReg rs (self nRegs) (genLabel fs fn)) ha
+            [ .Assgn (.LReg (arg nRegs)) (genVar nRegs fs x) ] := by
+              simpa using Asm.evalIs_cons_inl (is := [ .Assgn (.LReg (arg nRegs)) (genVar nRegs fs x) ]) hCallStep1
+      _ = (rsCall, ha, none) := by
+            rw [Asm.evalIs, hCallStep2]
+            rfl
+  have hArgWord :
+      Asm.get rsCall ha (.RReg (arg nRegs)) = xw := by
+    have hArgLt : (arg nRegs).1 < (Asm.setReg rs (self nRegs) (genLabel fs fn)).size := by
+      rw [Asm.setReg_size]
+      simpa [arg, tmp, hRegsSize] using (show 2 < 4 + nRegs by omega)
+    change Asm.getReg rsCall (arg nRegs) = xw
+    simpa [rsCall] using
+      (Asm.getReg_setReg_eq
+        (rs := Asm.setReg rs (self nRegs) (genLabel fs fn))
+        (r := arg nRegs) (v := xw) hArgLt)
+  have hSelfWordCall :
+      Asm.get rsCall ha (.RReg (self nRegs)) = genLabel fs fn := by
+    have hSelfLt : (self nRegs).1 < rs.size := by
+      simpa [self, hRegsSize] using (show 3 < 4 + nRegs by omega)
+    rw [show Asm.get rsCall ha (.RReg (self nRegs)) =
+        Asm.getReg rsCall (self nRegs) by simp [Asm.get]]
+    rw [show rsCall = Asm.setReg (Asm.setReg rs (self nRegs) (genLabel fs fn)) (arg nRegs) xw by rfl]
+    rw [Asm.getReg_setReg_ne
+      (rs := Asm.setReg rs (self nRegs) (genLabel fs fn))
+      (r := arg nRegs) (s := self nRegs) (v := xw) (by
+        intro hEq
+        have : (2 : Nat) = 3 := by
+          simpa [arg, tmp, self] using congrArg Fin.val hEq
+        omega)]
+    exact Asm.getReg_setReg_eq
+      (rs := rs) (r := self nRegs) (v := genLabel fs fn) hSelfLt
+  have hEntryStep1 :
+      Asm.evalI rsCall ha (.Assgn (genSlotL nRegs 0) (.RReg (arg nRegs))) =
+        .inl st0 := by
+    change Sum.inl (Asm.set rsCall ha (genSlotL nRegs 0) (Asm.get rsCall ha (.RReg (arg nRegs)))) =
+      .inl st0
+    rw [hArgWord]
+  have hSelfWordSt0 :
+      Asm.get st0.1 st0.2 (.RReg (self nRegs)) = genLabel fs fn := by
+    change Asm.getReg st0.1 (self nRegs) = genLabel fs fn
+    simpa [st0] using
+      (show Asm.getReg (Asm.set rsCall ha (genSlotL nRegs 0) xw).1 (self nRegs) = genLabel fs fn by
+        rw [self_after_setSlot]
+        simpa [Asm.get] using hSelfWordCall)
+  have hEntryStep2 :
+      Asm.evalI st0.1 st0.2 (.Assgn (genSlotL nRegs 1) (.RReg (self nRegs))) =
+        .inl st1 := by
+    change Sum.inl (Asm.set st0.1 st0.2 (genSlotL nRegs 1) (Asm.get st0.1 st0.2 (.RReg (self nRegs)))) =
+      .inl st1
+    rw [hSelfWordSt0]
+  have hEvalEntryIs :
+      Asm.evalIs rsCall ha
+        [ .Assgn (genSlotL nRegs 0) (.RReg (arg nRegs))
+        , .Assgn (genSlotL nRegs 1) (.RReg (self nRegs))
+        ] = (st1.1, st1.2, none) := by
+    calc
+      Asm.evalIs rsCall ha
+          [ .Assgn (genSlotL nRegs 0) (.RReg (arg nRegs))
+          , .Assgn (genSlotL nRegs 1) (.RReg (self nRegs))
+          ] =
+          Asm.evalIs st0.1 st0.2 [ .Assgn (genSlotL nRegs 1) (.RReg (self nRegs)) ] := by
+            exact Asm.evalIs_cons_inl
+              (is := [ .Assgn (genSlotL nRegs 1) (.RReg (self nRegs)) ]) hEntryStep1
+      _ = (st1.1, st1.2, none) := by
+            rw [Asm.evalIs, hEntryStep2]
+            rfl
+  have hEntryLookup :
+      bls[genLabel fs fn]? =
+        some ([ .Assgn (genSlotL nRegs 0) (.RReg (arg nRegs))
+              , .Assgn (genSlotL nRegs 1) (.RReg (self nRegs))
+              ], .Jmp (.RImm (genLabel fs fn + 1))) :=
+    funcsAt_entry_lookup (nRegs := nRegs) hFuncs hLookup
+  have hEntryEval :
+      Asm.EvalBlock bls rsCall ha
+        ([ .Assgn (genSlotL nRegs 0) (.RReg (arg nRegs))
+         , .Assgn (genSlotL nRegs 1) (.RReg (self nRegs))
+         ], .Jmp (.RImm (genLabel fs fn + 1))) h2 r2 := by
+    exact Asm.EvalBlock.Jmp hEvalEntryIs (by simp [Asm.get]) hLookupBody hEvalBody
+  have hCallTarget :
+      Asm.get rsCall ha (genVar nRegs fs f) = genLabel fs fn := by
+    calc
+      Asm.get rsCall ha (genVar nRegs fs f)
+          = Asm.get (Asm.setReg (Asm.setReg rs (self nRegs) (genLabel fs fn)) (arg nRegs) xw)
+              ha (genVar nRegs fs f) := by
+                rfl
+      _ = Asm.get (Asm.setReg rs (self nRegs) (genLabel fs fn)) ha (genVar nRegs fs f) := by
+            exact get_genVar_after_setTmp
+              (nRegs := nRegs) (fs := fs)
+              (rs := Asm.setReg rs (self nRegs) (genLabel fs fn)) (ha := ha) (x := f) (w := xw)
+      _ = Asm.get rs ha (genVar nRegs fs f) := by
+            exact get_genVar_after_setSelf
+              (nRegs := nRegs) (fs := fs)
+              (rs := rs) (ha := ha) (x := f) (w := genLabel fs fn)
+      _ = genLabel fs fn := hFWord
+  refine ⟨([ .Assgn (.LReg (self nRegs)) (genVar nRegs fs f)
+           , .Assgn (.LReg (arg nRegs)) (genVar nRegs fs x)
+           ], .Jmp (genVar nRegs fs f)), ?_, ?_⟩
+  · simpa [genCode] using codeAt_lookup (nRegs := nRegs) (hCode := hCode)
+  · exact Asm.EvalBlock.Jmp hEvalCallIs hCallTarget hEntryLookup hEntryEval
+
+theorem stateOk_after_case_left {nRegs : Nat}
+    {fs : List Flat.Func} {scratch top : Nat} {hf : List Flat.Val}
+    {sls : List (Option Flat.Val)} {rs : Asm.Regs nRegs} {ha : Asm.Heap nRegs}
+    {x : Flat.Var} {sl1 : Nat} {v : Flat.Val}
+    (hState : StateOk fs scratch top hf sls rs ha)
+    (hGet : Flat.get sls x = some (.VInl v))
+    (hLt : sl1 < sls.length) :
+    let addr := Asm.get rs ha (genVar nRegs fs x)
+    let rsTmp := Asm.setReg rs (tmp nRegs) addr
+    let st := Asm.set rsTmp ha (genSlotL nRegs sl1) (Asm.heapGet ha (addr + 1))
+    StateOk fs scratch top hf (Flat.updateAt sls sl1 (some v)) st.1 st.2 := by
+  intro addr rsTmp st
+  have hCompInl : CComp fs scratch top hf ha (.VInl v) addr := by
+    simpa [addr] using ccomp_of_genVar (nRegs := nRegs) (hState := hState) (hGet := hGet)
+  have hField : CComp fs scratch top hf ha v (Asm.heapGet ha (addr + 1)) :=
+    ccomp_inl_field hCompInl
+  have hStateTmp : StateOk fs scratch top hf sls rsTmp ha := by
+    dsimp [rsTmp]
+    exact stateOk_after_setTmp (nRegs := nRegs) hState addr
+  dsimp [st]
+  exact stateOk_after_setSlot (nRegs := nRegs) (hState := hStateTmp) (hLt := hLt) hField
+
+theorem evalLabel_case_left {nRegs : Nat} {bls : List (Asm.Block nRegs)} {fs : List Flat.Func}
+    {scratch top : Nat} {hf : List Flat.Val} {sls : List (Option Flat.Val)}
+    {l sl1 sl2 : Nat} {x : Flat.Var} {e1 e2 : Flat.Exp} {v : Flat.Val}
+    {rs : Asm.Regs nRegs} {ha h2 : Asm.Heap nRegs} {r2 : Asm.Result}
+    (hState : StateOk fs scratch top hf sls rs ha)
+    (hCode : CodeAt bls fs l (.ECase x sl1 e1 sl2 e2))
+    (hGet : Flat.get sls x = some (.VInl v)) :
+    let addr := Asm.get rs ha (genVar nRegs fs x)
+    let rsTmp := Asm.setReg rs (tmp nRegs) addr
+    let st := Asm.set rsTmp ha (genSlotL nRegs sl1) (Asm.heapGet ha (addr + 1))
+    Asm.EvalLabel bls st.1 st.2 (l + 1) h2 r2 →
+      Asm.EvalLabel bls rs ha l h2 r2 := by
+  intro addr rsTmp st hNext
+  rcases hNext with ⟨bNext, hLookupNext, hEvalNext⟩
+  have hCompInl : CComp fs scratch top hf ha (.VInl v) addr := by
+    simpa [addr] using ccomp_of_genVar (nRegs := nRegs) (hState := hState) (hGet := hGet)
+  have hTag : Asm.heapGet ha addr = 0 := ccomp_inl_tag hCompInl
+  have hRegsSize : rs.size = 4 + nRegs := stateOk_regsSize hState
+  have hTmpLt : (tmp nRegs).1 < rs.size := by
+    simpa [tmp, hRegsSize] using (show 2 < 4 + nRegs by omega)
+  have hStep1 :
+      Asm.evalI rs ha (.Assgn (.LReg (tmp nRegs)) (genVar nRegs fs x)) =
+        .inl (rsTmp, ha) := by
+    simp [Asm.evalI, Asm.set, rsTmp, addr]
+  have hTmpWord : Asm.getReg rsTmp (tmp nRegs) = addr := by
+    dsimp [rsTmp]
+    exact Asm.getReg_setReg_eq (rs := rs) (r := tmp nRegs) (v := addr) hTmpLt
+  have hStep2 :
+      Asm.evalI rsTmp ha (.Jnz (.RMemReg (tmp nRegs) 0) (l + 1 + (genCode nRegs fs (l + 1) e1).length)) =
+        .inl (rsTmp, ha) := by
+    have hRead : Asm.get rsTmp ha (.RMemReg (tmp nRegs) 0) = 0 := by
+      rw [Asm.get, hTmpWord, Nat.add_zero]
+      exact hTag
+    change (if Asm.get rsTmp ha (.RMemReg (tmp nRegs) 0) = 0 then
+        Sum.inl (rsTmp, ha) else
+        Sum.inr (l + 1 + (genCode nRegs fs (l + 1) e1).length)) = .inl (rsTmp, ha)
+    rw [hRead]
+    rfl
+  have hStep3 :
+      Asm.evalI rsTmp ha (.Assgn (genSlotL nRegs sl1) (.RMemReg (tmp nRegs) 1)) =
+        .inl st := by
+    have hRead : Asm.get rsTmp ha (.RMemReg (tmp nRegs) 1) = Asm.heapGet ha (addr + 1) := by
+      rw [Asm.get, hTmpWord]
+    change Sum.inl (Asm.set rsTmp ha (genSlotL nRegs sl1) (Asm.get rsTmp ha (.RMemReg (tmp nRegs) 1))) =
+      .inl st
+    rw [hRead]
+  have hEvalCaseIs :
+      Asm.evalIs rs ha
+        [ .Assgn (.LReg (tmp nRegs)) (genVar nRegs fs x)
+        , .Jnz (.RMemReg (tmp nRegs) 0) (l + 1 + (genCode nRegs fs (l + 1) e1).length)
+        , .Assgn (genSlotL nRegs sl1) (.RMemReg (tmp nRegs) 1)
+        ] = (st.1, st.2, none) := by
+    calc
+      Asm.evalIs rs ha
+          [ .Assgn (.LReg (tmp nRegs)) (genVar nRegs fs x)
+          , .Jnz (.RMemReg (tmp nRegs) 0) (l + 1 + (genCode nRegs fs (l + 1) e1).length)
+          , .Assgn (genSlotL nRegs sl1) (.RMemReg (tmp nRegs) 1)
+          ] =
+          Asm.evalIs rsTmp ha
+            [ .Jnz (.RMemReg (tmp nRegs) 0) (l + 1 + (genCode nRegs fs (l + 1) e1).length)
+            , .Assgn (genSlotL nRegs sl1) (.RMemReg (tmp nRegs) 1)
+            ] := by
+              simpa using Asm.evalIs_cons_inl
+                (is := [ .Jnz (.RMemReg (tmp nRegs) 0) (l + 1 + (genCode nRegs fs (l + 1) e1).length)
+                        , .Assgn (genSlotL nRegs sl1) (.RMemReg (tmp nRegs) 1) ]) hStep1
+      _ = Asm.evalIs rsTmp ha [ .Assgn (genSlotL nRegs sl1) (.RMemReg (tmp nRegs) 1) ] := by
+            simpa using Asm.evalIs_cons_inl
+              (is := [ .Assgn (genSlotL nRegs sl1) (.RMemReg (tmp nRegs) 1) ]) hStep2
+      _ = (st.1, st.2, none) := by
+            rw [Asm.evalIs, hStep3]
+            rfl
+  refine ⟨([ .Assgn (.LReg (tmp nRegs)) (genVar nRegs fs x)
+           , .Jnz (.RMemReg (tmp nRegs) 0) (l + 1 + (genCode nRegs fs (l + 1) e1).length)
+           , .Assgn (genSlotL nRegs sl1) (.RMemReg (tmp nRegs) 1)
+           ], .Jmp (.RImm (l + 1))), ?_, ?_⟩
+  · simpa [genCode] using codeAt_lookup (nRegs := nRegs) (hCode := hCode)
+  · exact Asm.EvalBlock.Jmp hEvalCaseIs (by simp [Asm.get]) hLookupNext hEvalNext
+
+theorem stateOk_after_case_right_prep {nRegs : Nat}
+    {fs : List Flat.Func} {scratch top : Nat} {hf : List Flat.Val}
+    {sls : List (Option Flat.Val)} {rs : Asm.Regs nRegs} {ha : Asm.Heap nRegs}
+    {x : Flat.Var} {sl2 : Nat} {v : Flat.Val}
+    (hState : StateOk fs scratch top hf sls rs ha)
+    (hGet : Flat.get sls x = some (.VInr v))
+    (hLt : sl2 < sls.length) :
+    let addr := Asm.get rs ha (genVar nRegs fs x)
+    let rsTmp := Asm.setReg rs (tmp nRegs) addr
+    let st := Asm.set rsTmp ha (genSlotL nRegs sl2) (Asm.heapGet ha (addr + 1))
+    StateOk fs scratch top hf (Flat.updateAt sls sl2 (some v)) st.1 st.2 := by
+  intro addr rsTmp st
+  have hCompInr : CComp fs scratch top hf ha (.VInr v) addr := by
+    simpa [addr] using ccomp_of_genVar (nRegs := nRegs) (hState := hState) (hGet := hGet)
+  have hField : CComp fs scratch top hf ha v (Asm.heapGet ha (addr + 1)) :=
+    ccomp_inr_field hCompInr
+  have hStateTmp : StateOk fs scratch top hf sls rsTmp ha := by
+    dsimp [rsTmp]
+    exact stateOk_after_setTmp (nRegs := nRegs) hState addr
+  dsimp [st]
+  exact stateOk_after_setSlot (nRegs := nRegs) (hState := hStateTmp) (hLt := hLt) hField
+
+theorem evalLabel_case_right {nRegs : Nat} {bls : List (Asm.Block nRegs)} {fs : List Flat.Func}
+    {scratch top : Nat} {hf : List Flat.Val} {sls : List (Option Flat.Val)}
+    {l sl1 sl2 : Nat} {x : Flat.Var} {e1 e2 : Flat.Exp} {v : Flat.Val}
+    {rs : Asm.Regs nRegs} {ha h2 : Asm.Heap nRegs} {r2 : Asm.Result}
+    (hState : StateOk fs scratch top hf sls rs ha)
+    (hCode : CodeAt bls fs l (.ECase x sl1 e1 sl2 e2))
+    (hGet : Flat.get sls x = some (.VInr v)) :
+    let addr := Asm.get rs ha (genVar nRegs fs x)
+    let rsTmp := Asm.setReg rs (tmp nRegs) addr
+    let st := Asm.set rsTmp ha (genSlotL nRegs sl2) (Asm.heapGet ha (addr + 1))
+    Asm.EvalLabel bls st.1 st.2
+      (l + 1 + (genCode nRegs fs (l + 1) e1).length + 1) h2 r2 →
+      Asm.EvalLabel bls rs ha l h2 r2 := by
+  intro addr rsTmp st hNext
+  rcases hNext with ⟨bNext, hLookupNext, hEvalNext⟩
+  have hCompInr : CComp fs scratch top hf ha (.VInr v) addr := by
+    simpa [addr] using ccomp_of_genVar (nRegs := nRegs) (hState := hState) (hGet := hGet)
+  have hTag : Asm.heapGet ha addr = 1 := ccomp_inr_tag hCompInr
+  have hRegsSize : rs.size = 4 + nRegs := stateOk_regsSize hState
+  have hTmpLt : (tmp nRegs).1 < rs.size := by
+    simpa [tmp, hRegsSize] using (show 2 < 4 + nRegs by omega)
+  have hStep1 :
+      Asm.evalI rs ha (.Assgn (.LReg (tmp nRegs)) (genVar nRegs fs x)) =
+        .inl (rsTmp, ha) := by
+    simp [Asm.evalI, Asm.set, rsTmp, addr]
+  have hTmpWord : Asm.getReg rsTmp (tmp nRegs) = addr := by
+    dsimp [rsTmp]
+    exact Asm.getReg_setReg_eq (rs := rs) (r := tmp nRegs) (v := addr) hTmpLt
+  have hStep2 :
+      Asm.evalI rsTmp ha (.Jnz (.RMemReg (tmp nRegs) 0) (l + 1 + (genCode nRegs fs (l + 1) e1).length)) =
+        .inr (l + 1 + (genCode nRegs fs (l + 1) e1).length) := by
+    have hRead : Asm.get rsTmp ha (.RMemReg (tmp nRegs) 0) = 1 := by
+      rw [Asm.get, hTmpWord, Nat.add_zero]
+      exact hTag
+    change (if Asm.get rsTmp ha (.RMemReg (tmp nRegs) 0) = 0 then
+        Sum.inl (rsTmp, ha) else
+        Sum.inr (l + 1 + (genCode nRegs fs (l + 1) e1).length)) =
+      .inr (l + 1 + (genCode nRegs fs (l + 1) e1).length)
+    rw [hRead]
+    rfl
+  have hEvalCaseIs :
+      Asm.evalIs rs ha
+        [ .Assgn (.LReg (tmp nRegs)) (genVar nRegs fs x)
+        , .Jnz (.RMemReg (tmp nRegs) 0) (l + 1 + (genCode nRegs fs (l + 1) e1).length)
+        , .Assgn (genSlotL nRegs sl1) (.RMemReg (tmp nRegs) 1)
+        ] = (rsTmp, ha, some (l + 1 + (genCode nRegs fs (l + 1) e1).length)) := by
+    calc
+      Asm.evalIs rs ha
+          [ .Assgn (.LReg (tmp nRegs)) (genVar nRegs fs x)
+          , .Jnz (.RMemReg (tmp nRegs) 0) (l + 1 + (genCode nRegs fs (l + 1) e1).length)
+          , .Assgn (genSlotL nRegs sl1) (.RMemReg (tmp nRegs) 1)
+          ] =
+          Asm.evalIs rsTmp ha
+            [ .Jnz (.RMemReg (tmp nRegs) 0) (l + 1 + (genCode nRegs fs (l + 1) e1).length)
+            , .Assgn (genSlotL nRegs sl1) (.RMemReg (tmp nRegs) 1)
+            ] := by
+              simpa using Asm.evalIs_cons_inl
+                (is := [ .Jnz (.RMemReg (tmp nRegs) 0) (l + 1 + (genCode nRegs fs (l + 1) e1).length)
+                        , .Assgn (genSlotL nRegs sl1) (.RMemReg (tmp nRegs) 1) ]) hStep1
+      _ = (rsTmp, ha, some (l + 1 + (genCode nRegs fs (l + 1) e1).length)) := by
+            rw [Asm.evalIs, hStep2]
+  have hPrepStep :
+      Asm.evalI rsTmp ha (.Assgn (genSlotL nRegs sl2) (.RMemReg (tmp nRegs) 1)) =
+        .inl st := by
+    have hRead : Asm.get rsTmp ha (.RMemReg (tmp nRegs) 1) = Asm.heapGet ha (addr + 1) := by
+      rw [Asm.get, hTmpWord]
+    change Sum.inl (Asm.set rsTmp ha (genSlotL nRegs sl2) (Asm.get rsTmp ha (.RMemReg (tmp nRegs) 1))) =
+      .inl st
+    rw [hRead]
+  have hEvalPrepIs :
+      Asm.evalIs rsTmp ha [ .Assgn (genSlotL nRegs sl2) (.RMemReg (tmp nRegs) 1) ] =
+        (st.1, st.2, none) := by
+    exact Asm.evalIs_cons_inl (is := []) hPrepStep
+  have hPrepLookup :
+      bls[l + 1 + (genCode nRegs fs (l + 1) e1).length]? =
+        some ([.Assgn (genSlotL nRegs sl2) (.RMemReg (tmp nRegs) 1)],
+          .Jmp (.RImm (l + 1 + (genCode nRegs fs (l + 1) e1).length + 1))) :=
+    codeAt_case_right_prep_lookup (nRegs := nRegs) hCode
+  have hPrepEval :
+      Asm.EvalBlock bls rsTmp ha
+        ([.Assgn (genSlotL nRegs sl2) (.RMemReg (tmp nRegs) 1)],
+          .Jmp (.RImm (l + 1 + (genCode nRegs fs (l + 1) e1).length + 1))) h2 r2 := by
+    exact Asm.EvalBlock.Jmp hEvalPrepIs (by simp [Asm.get]) hLookupNext hEvalNext
+  refine ⟨([ .Assgn (.LReg (tmp nRegs)) (genVar nRegs fs x)
+           , .Jnz (.RMemReg (tmp nRegs) 0) (l + 1 + (genCode nRegs fs (l + 1) e1).length)
+           , .Assgn (genSlotL nRegs sl1) (.RMemReg (tmp nRegs) 1)
+           ], .Jmp (.RImm (l + 1))), ?_, ?_⟩
+  · simpa [genCode] using codeAt_lookup (nRegs := nRegs) (hCode := hCode)
+  · exact Asm.EvalBlock.Jnz hEvalCaseIs hPrepLookup hPrepEval
+
+theorem funcs_foldl_max_ge_init (fs : List Flat.Func) (base : Nat) :
+    base ≤ fs.foldl (fun n f => Nat.max n f.nslots) base := by
+  induction fs generalizing base with
+  | nil =>
+      simp
+  | cons f fs ih =>
+      simp
+      exact Nat.le_trans (Nat.le_max_left _ _) (ih _)
+
+theorem lookup_nslots_le_foldl_max {fs : List Flat.Func} {base fn : Nat} {fc : Flat.Func}
+    (hLookup : Flat.lookup? fs fn = some fc) :
+    fc.nslots ≤ fs.foldl (fun n f => Nat.max n f.nslots) base := by
+  induction fs generalizing base fn fc with
+  | nil =>
+      simp [Flat.lookup?] at hLookup
+  | cons f fs ih =>
+      by_cases hTop : fn = fs.length
+      · have hEq : f = fc := by
+          simpa [Flat.lookup?, hTop] using hLookup
+        cases hEq
+        exact Nat.le_trans
+          (Nat.le_max_right _ _)
+          (funcs_foldl_max_ge_init fs (Nat.max base f.nslots))
+      · have hLookupTail : Flat.lookup? fs fn = some fc := by
+          simpa [Flat.lookup?, hTop] using hLookup
+        simpa using ih (base := Nat.max base f.nslots) (fn := fn) (fc := fc) hLookupTail
+
+theorem evalLabel_of_flatEval {nRegs : Nat} :
+    ∀ {fs : List Flat.Func} {scratch : Nat} {h : List Flat.Val}
+      {sls : List (Option Flat.Val)} {e : Flat.Exp} {r1 : Flat.Result},
+      Flat.Eval fs h sls e r1 →
+        2 ≤ scratch →
+        (∀ fn fc, Flat.lookup? fs fn = some fc → fc.nslots ≤ scratch) →
+        ∀ {top : Nat} {rs : Asm.Regs nRegs} {ha : Asm.Heap nRegs}
+          {bls : List (Asm.Block nRegs)} {l : Nat},
+          StateOk fs scratch top h sls rs ha →
+          CodeAt bls fs l e →
+          FuncsAt bls fs →
+            ∃ h2 r2, Asm.EvalLabel bls rs ha l h2 r2 ∧ CompR h2 r1 r2 := by
+  intro fs scratch h sls e r1 hEval
+  induction hEval with
+  | EvalHalt h sls x v hGet =>
+      intro hTwo hSlots top rs ha bls l hState hCode hFuncs
+      have hComp : CComp fs scratch top h ha v (Asm.get rs ha (genVar nRegs fs x)) :=
+        ccomp_of_genVar (nRegs := nRegs) (hState := hState) (hGet := hGet)
+      refine ⟨ha, .Ans (Asm.get rs ha (genVar nRegs fs x)), evalLabel_halt (nRegs := nRegs) hCode, ?_⟩
+      exact CompR.CompAns v _ (comp_of_ccomp hComp)
+  | EvalCall h sls f fn fc x xv r hGetF hGetX hLookup hBody ih =>
+      intro hTwo hSlots top rs ha bls l hState hCode hFuncs
+      have hFcSlots : fc.nslots ≤ scratch := hSlots fn fc hLookup
+      have hStateEntry := stateOk_after_call_entry
+        (nRegs := nRegs) (x := x) (fn := fn) (fc := fc) (xv := xv)
+        (hState := hState) (hTwo := hTwo) (hFcSlots := hFcSlots) (hGetX := hGetX)
+      have hCodeBody : CodeAt bls fs (genLabel fs fn + 1) fc.body :=
+        funcsAt_body (nRegs := nRegs) hFuncs hLookup
+      rcases ih hTwo hSlots hStateEntry hCodeBody hFuncs with ⟨h2, r2, hAsmBody, hCompR⟩
+      refine ⟨h2, r2, ?_, hCompR⟩
+      exact evalLabel_call
+        (nRegs := nRegs) (f := f) (x := x) (fn := fn) (fc := fc)
+        (hState := hState) (hCode := hCode) (hFuncs := hFuncs)
+        (hGetF := hGetF) (hLookup := hLookup) hAsmBody
+  | EvalAssign sls h1 p h2 v sl e r hPrim hlt hCont ih =>
+      intro hTwo hSlots top rs ha bls l hState hCode hFuncs
+      rcases stateOk_after_genPrimop (nRegs := nRegs) (hState := hState) (hDst := hlt) (hEval := hPrim) with
+        ⟨top', rs', ha', hAsmPrim, hState'⟩
+      have hCodeNext : CodeAt bls fs (l + 1) e := codeAt_assign_tail (nRegs := nRegs) hCode
+      rcases ih hTwo hSlots hState' hCodeNext hFuncs with ⟨h3, r3, hAsmNext, hCompR⟩
+      refine ⟨h3, r3, evalLabel_assign (nRegs := nRegs) hCode hAsmPrim hAsmNext, hCompR⟩
+  | EvalCaseL sls x v h sl1 e1 r sl2 e2 hGet hlt hCont ih =>
+      intro hTwo hSlots top rs ha bls l hState hCode hFuncs
+      have hState' := stateOk_after_case_left
+        (nRegs := nRegs) (hState := hState) (hGet := hGet) (hLt := hlt)
+      have hCodeLeft : CodeAt bls fs (l + 1) e1 := codeAt_case_left (nRegs := nRegs) hCode
+      rcases ih hTwo hSlots hState' hCodeLeft hFuncs with ⟨h2, r2, hAsmNext, hCompR⟩
+      refine ⟨h2, r2, ?_, hCompR⟩
+      exact evalLabel_case_left (nRegs := nRegs) (hState := hState) (hCode := hCode)
+        (hGet := hGet) hAsmNext
+  | EvalCaseR sls x v h sl1 e1 r sl2 e2 hGet hlt hCont ih =>
+      intro hTwo hSlots top rs ha bls l hState hCode hFuncs
+      have hState' := stateOk_after_case_right_prep
+        (nRegs := nRegs) (hState := hState) (hGet := hGet) (hLt := hlt)
+      have hCodeRight : CodeAt bls fs
+          (l + 1 + (genCode nRegs fs (l + 1) e1).length + 1) e2 :=
+        codeAt_case_right (nRegs := nRegs) hCode
+      rcases ih hTwo hSlots hState' hCodeRight hFuncs with ⟨h2, r2, hAsmNext, hCompR⟩
+      refine ⟨h2, r2, ?_, hCompR⟩
+      exact evalLabel_case_right (nRegs := nRegs) (hState := hState) (hCode := hCode)
+        (hGet := hGet) hAsmNext
+  | EvalUncaught h sls x v hGet =>
+      intro hTwo hSlots top rs ha bls l hState hCode hFuncs
+      have hComp : CComp fs scratch top h ha v (Asm.get rs ha (genVar nRegs fs x)) :=
+        ccomp_of_genVar (nRegs := nRegs) (hState := hState) (hGet := hGet)
+      refine ⟨ha, .Ex (Asm.get rs ha (genVar nRegs fs x)), evalLabel_fail (nRegs := nRegs) hCode, ?_⟩
+      exact CompR.CompEx v _ (comp_of_ccomp hComp)
+
+theorem evalPr_of_body {nRegs : Nat} (pr : Flat.Prog)
+    {h2 : Asm.Heap nRegs} {r2 : Asm.Result}
+    (hBody :
+      Asm.EvalLabel (genProg nRegs pr).1
+        (Asm.setReg
+          (Asm.setReg (Asm.zeroRegs nRegs) (hptr nRegs) (heapBase
+            (pr.funcs.foldl (fun n f => Nat.max n f.nslots) (Nat.succ (Nat.succ pr.nslots))))
+          )
+          (rptr nRegs) (refBase
+            (pr.funcs.foldl (fun n f => Nat.max n f.nslots) (Nat.succ (Nat.succ pr.nslots))))
+        )
+        (#[] : Asm.Heap nRegs)
+        (genFuncs nRegs pr.funcs 0 pr.funcs).length h2 r2) :
+    Asm.EvalPr (genProg nRegs pr) h2 r2 := by
+  let scratch := pr.funcs.foldl (fun n f => Nat.max n f.nslots) (Nat.succ (Nat.succ pr.nslots))
+  let rsInit :=
+    Asm.setReg
+      (Asm.setReg (Asm.zeroRegs nRegs) (hptr nRegs) (heapBase scratch))
+      (rptr nRegs) (refBase scratch)
+  let main := (genFuncs nRegs pr.funcs 0 pr.funcs).length
+  rcases hBody with ⟨b, hLookup, hEval⟩
+  have hStart :
+      Asm.EvalBlock (genProg nRegs pr).1 (Asm.zeroRegs nRegs) (#[] : Asm.Heap nRegs)
+        ([ .Assgn (.LReg (hptr nRegs)) (.RImm (heapBase scratch))
+         , .Assgn (.LReg (rptr nRegs)) (.RImm (refBase scratch))
+         ], .Jmp (.RImm main)) h2 r2 := by
+    exact Asm.EvalBlock.Jmp
+      (rs' := rsInit) (h' := (#[] : Asm.Heap nRegs)) (l := main) (b' := b)
+      (by simpa [scratch, rsInit] using (evalIs_genProg_init (nRegs := nRegs) (scratch := scratch)))
+      (by simp [Asm.get, main, rsInit])
+      hLookup hEval
+  simpa [Asm.EvalPr, genProg, scratch, rsInit, main] using hStart
+
 theorem genProg_correct {nRegs : Nat} :
     ∀ (pr : Flat.Prog) (r1 : Flat.Result),
       Flat.evalPr pr r1 →
         ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
-          Asm.evalPr (genProg nRegs pr) = (h2, r2) ∧ CompR h2 r1 r2 := by
-  sorry
+          Asm.EvalPr (genProg nRegs pr) h2 r2 ∧ CompR h2 r1 r2 := by
+  intro pr r1 hEval
+  let scratch := pr.funcs.foldl (fun n f => Nat.max n f.nslots) (Nat.succ (Nat.succ pr.nslots))
+  have hTwo : 2 ≤ scratch := by
+    have hInit : 2 ≤ Nat.succ (Nat.succ pr.nslots) := by omega
+    exact Nat.le_trans hInit (funcs_foldl_max_ge_init pr.funcs (Nat.succ (Nat.succ pr.nslots)))
+  have hMainSlots : pr.nslots ≤ scratch := by
+    have hInit : pr.nslots ≤ Nat.succ (Nat.succ pr.nslots) := by omega
+    exact Nat.le_trans hInit (funcs_foldl_max_ge_init pr.funcs (Nat.succ (Nat.succ pr.nslots)))
+  have hFuncSlots : ∀ fn fc, Flat.lookup? pr.funcs fn = some fc → fc.nslots ≤ scratch := by
+    intro fn fc hLookup
+    exact lookup_nslots_le_foldl_max (base := Nat.succ (Nat.succ pr.nslots)) hLookup
+  have hStateInit :
+      StateOk pr.funcs scratch (heapBase scratch) [] (Flat.filler pr.nslots)
+        (Asm.setReg
+          (Asm.setReg (Asm.zeroRegs nRegs) (hptr nRegs) (heapBase scratch))
+          (rptr nRegs) (refBase scratch))
+        (#[] : Asm.Heap nRegs) := by
+    exact stateOk_after_genProg_init (nRegs := nRegs) (fs := pr.funcs) scratch pr.nslots hMainSlots
+  have hCodeMain : CodeAt (genProg nRegs pr).1 pr.funcs
+      (genFuncs nRegs pr.funcs 0 pr.funcs).length pr.body :=
+    codeAt_genProg_body (nRegs := nRegs) pr
+  have hFuncs : FuncsAt (genProg nRegs pr).1 pr.funcs :=
+    funcsAt_genProg (nRegs := nRegs) pr
+  rcases evalLabel_of_flatEval (nRegs := nRegs) hEval hTwo hFuncSlots hStateInit hCodeMain hFuncs with
+    ⟨h2, r2, hAsmBody, hCompR⟩
+  exact ⟨h2, r2, evalPr_of_body (nRegs := nRegs) pr hAsmBody, hCompR⟩
 
 end LeanCompiler.Untyped.CodegenCorrect

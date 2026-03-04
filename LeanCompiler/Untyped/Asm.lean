@@ -99,7 +99,39 @@ def ensureHeapSize {nRegs : Nat} (h : Heap nRegs) (a : Nat) : Heap nRegs :=
       | .inl (rs', h') => evalIs rs' h' is'
       | .inr n => (rs, h, some n)
 
-partial def evalBlock {nRegs : Nat}
+inductive EvalBlock {nRegs : Nat} (bls : List (Block nRegs)) :
+    Regs nRegs → Heap nRegs → Block nRegs → Heap nRegs → Result → Prop where
+  | Halt {rs : Regs nRegs} {h h' : Heap nRegs} {is : List (Instr nRegs)}
+      {rv : Rval nRegs} {rs' : Regs nRegs} :
+      evalIs rs h is = (rs', h', none) →
+      EvalBlock bls rs h (is, .Halt rv) h' (.Ans (get rs' h' rv))
+  | Fail {rs : Regs nRegs} {h h' : Heap nRegs} {is : List (Instr nRegs)}
+      {rv : Rval nRegs} {rs' : Regs nRegs} :
+      evalIs rs h is = (rs', h', none) →
+      EvalBlock bls rs h (is, .Fail rv) h' (.Ex (get rs' h' rv))
+  | Jmp {rs : Regs nRegs} {h : Heap nRegs} {is : List (Instr nRegs)}
+      {rv : Rval nRegs} {rs' : Regs nRegs} {h' h2 : Heap nRegs}
+      {l : Nat} {b' : Block nRegs} {r2 : Result} :
+      evalIs rs h is = (rs', h', none) →
+      get rs' h' rv = l →
+      bls[l]? = some b' →
+      EvalBlock bls rs' h' b' h2 r2 →
+      EvalBlock bls rs h (is, .Jmp rv) h2 r2
+  | Jnz {rs : Regs nRegs} {h : Heap nRegs} {is : List (Instr nRegs)}
+      {j : Jump nRegs} {rs' : Regs nRegs} {h' h2 : Heap nRegs}
+      {l : Nat} {b' : Block nRegs} {r2 : Result} :
+      evalIs rs h is = (rs', h', some l) →
+      bls[l]? = some b' →
+      EvalBlock bls rs' h' b' h2 r2 →
+      EvalBlock bls rs h (is, j) h2 r2
+
+def EvalLabel {nRegs : Nat} (bls : List (Block nRegs))
+    (rs : Regs nRegs) (h : Heap nRegs) (l : Nat) (h2 : Heap nRegs) (r : Result) : Prop :=
+  ∃ b, bls[l]? = some b ∧ EvalBlock bls rs h b h2 r
+
+-- Executable evaluator (partial because assembly programs may diverge).
+-- Proofs should use `EvalBlock`/`EvalPr`.
+partial def runBlock {nRegs : Nat}
     (bls : List (Block nRegs))
     (rs : Regs nRegs) (h : Heap nRegs)
     (b : Block nRegs) : Heap nRegs × Result :=
@@ -108,7 +140,7 @@ partial def evalBlock {nRegs : Nat}
   match jumpTarget? with
   | some l =>
       match bls[l]? with
-      | some b' => evalBlock bls rs' h' b'
+      | some b' => runBlock bls rs' h' b'
       | none => (h', .Ex 0)
   | none =>
       match j with
@@ -116,7 +148,7 @@ partial def evalBlock {nRegs : Nat}
       | .Fail rv => (h', .Ex (get rs' h' rv))
       | .Jmp rv =>
           match bls[get rs' h' rv]? with
-          | some b' => evalBlock bls rs' h' b'
+          | some b' => runBlock bls rs' h' b'
           | none => (h', .Ex 0)
 
 @[simp] def zeroRegs (nRegs : Nat) : Regs nRegs :=
@@ -193,7 +225,64 @@ theorem heapGet_heapSet_ne {nRegs : Nat} (h : Heap nRegs) {a b v : Nat} (hNe : b
   rw [Array.getElem?_setIfInBounds_ne hNe.symm]
   simpa [heapGet, Array.getD_eq_getD_getElem?] using heapGet_ensureHeapSize h a b
 
-def evalPr {nRegs : Nat} (p : Prog nRegs) : Heap nRegs × Result :=
-  evalBlock p.1 (zeroRegs nRegs) #[] p.2
+def EvalPr {nRegs : Nat} (p : Prog nRegs) (h : Heap nRegs) (r : Result) : Prop :=
+  EvalBlock p.1 (zeroRegs nRegs) #[] p.2 h r
+
+theorem evalIs_cons_inl {nRegs : Nat}
+    {rs rs' : Regs nRegs} {h h' : Heap nRegs}
+    {i : Instr nRegs} {is : List (Instr nRegs)}
+    (hEvalI : evalI rs h i = .inl (rs', h')) :
+    evalIs rs h (i :: is) = evalIs rs' h' is := by
+  rw [evalIs, hEvalI]
+
+theorem evalBlock_cons {nRegs : Nat} {bls : List (Block nRegs)}
+    {rs rs' : Regs nRegs} {h h' h2 : Heap nRegs}
+    {i : Instr nRegs} {is : List (Instr nRegs)} {j : Jump nRegs} {r : Result}
+    (hEvalI : evalI rs h i = .inl (rs', h'))
+    (hEvalB : EvalBlock bls rs' h' (is, j) h2 r) :
+    EvalBlock bls rs h (i :: is, j) h2 r := by
+  cases hEvalB with
+  | Halt hEvalIs =>
+      exact EvalBlock.Halt (by rw [evalIs_cons_inl hEvalI]; exact hEvalIs)
+  | Fail hEvalIs =>
+      exact EvalBlock.Fail (by rw [evalIs_cons_inl hEvalI]; exact hEvalIs)
+  | Jmp hEvalIs hGet hLookup hTail =>
+      exact EvalBlock.Jmp
+        (by rw [evalIs_cons_inl hEvalI]; exact hEvalIs)
+        hGet hLookup hTail
+  | Jnz hEvalIs hLookup hTail =>
+      exact EvalBlock.Jnz
+        (by rw [evalIs_cons_inl hEvalI]; exact hEvalIs)
+        hLookup hTail
+
+theorem evalBlock_app {nRegs : Nat} {bls : List (Block nRegs)}
+    {rs rs' : Regs nRegs} {h h' h2 : Heap nRegs}
+    {is is' : List (Instr nRegs)} {j : Jump nRegs} {r : Result}
+    (hEvalIs : evalIs rs h is' = (rs', h', none))
+    (hEvalB : EvalBlock bls rs' h' (is, j) h2 r) :
+    EvalBlock bls rs h (is' ++ is, j) h2 r := by
+  induction is' generalizing rs h with
+  | nil =>
+      rw [evalIs] at hEvalIs
+      cases hEvalIs
+      simpa using hEvalB
+  | cons i is' ih =>
+      cases hEvalI : evalI rs h i with
+      | inl st =>
+          cases st with
+          | mk rs1 h1 =>
+              have hTail : evalIs rs1 h1 is' = (rs', h', none) := by
+                rw [evalIs, hEvalI] at hEvalIs
+                exact hEvalIs
+              exact evalBlock_cons hEvalI (ih hTail)
+      | inr l =>
+          rw [evalIs, hEvalI] at hEvalIs
+          cases hEvalIs
+
+def runPr {nRegs : Nat} (p : Prog nRegs) : Heap nRegs × Result :=
+  runBlock p.1 (zeroRegs nRegs) #[] p.2
+
+abbrev evalBlock := @runBlock
+abbrev evalPr := @runPr
 
 end LeanCompiler.Untyped.Asm

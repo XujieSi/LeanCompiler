@@ -52,7 +52,7 @@ def c_econstEqF : Asm.Prog 4 :=
   Compile 4 econstEqF
 
 def runCompiled (e : Core.ExpClosed) : Asm.Heap 4 × Asm.Result :=
-  Asm.evalPr (Compile 4 e)
+  Asm.runPr (Compile 4 e)
 
 def run_eunit : Asm.Heap 4 × Asm.Result :=
   runCompiled eunit
