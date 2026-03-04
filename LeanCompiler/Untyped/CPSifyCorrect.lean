@@ -5398,24 +5398,6 @@ theorem cpsExpCorrect_of_general_of_parametricity
   exact ⟨sCps', hCps', rCps, hCompR, hCompH, hEvalCps⟩
 
 /--
-High-level target statement for the Core→CPS simulation theorem (ported shape).
-This keeps the proof obligation explicit while we incrementally port the full proof.
--/
-def CpsExpCorrectSpec : Prop :=
-  ∀ (e : Core.ExpClosed) (sCore : Core.Closures) (hCore : Core.Heap) (rCore : Core.Result),
-    Core.Eval [] [] (e Core.Val) sCore hCore rCore →
-      ∃ (sCps : CPS.Closures) (hCps : CPS.Heap) (rCps : CPS.Result),
-        CompR sCore sCps rCore rCps ∧
-        CompH sCore sCps hCore hCps ∧
-        CPS.Eval sCps hCps (CpsExp e CPS.Val) rCps
-
-/--
-Legacy strict simulation theorem shape (state/heap-carrying), kept for wrappers.
--/
-theorem cpsExp_correct : CpsExpCorrectSpec := by
-  sorry
-
-/--
 Result relation for the `nil/nil` CPSification theorem.
 Unlike `Comp`, this relation is label-preserving on functions/refs so it can be
 connected to downstream result maps.
@@ -5481,17 +5463,6 @@ theorem compRLoose_of_compRW :
       exact CompRLoose.CompEx vCore vCps (compLoose_of_compW h)
 
 /--
-Legacy strict `nil/nil` CPSification correctness shape:
-result relation preserves function/ref labels exactly.
--/
-def CpsExpCorrectNilStrictSpec : Prop :=
-  ∀ (e : Core.ExpClosed) (sCore : Core.Closures) (hCore : Core.Heap) (rCore : Core.Result),
-    Core.Eval [] [] (e Core.Val) sCore hCore rCore →
-      ∃ (rCps : CPS.Result),
-        CPS.Eval [] [] (CpsExp e CPS.Val) rCps ∧
-        CompRW rCore rCps
-
-/--
 Coq-aligned `nil/nil` CPSification correctness shape:
 the result relation is weak on function/ref labels.
 -/
@@ -5506,29 +5477,6 @@ def CpsExpCorrectNilLooseSpec : Prop :=
 Primary CPSify nil correctness spec alias (Coq-aligned).
 -/
 abbrev CpsExpCorrectNilSpec : Prop := CpsExpCorrectNilLooseSpec
-
-theorem cpsExpCorrectNilLoose_of_strict
-    (hCps : CpsExpCorrectNilStrictSpec) :
-    CpsExpCorrectNilLooseSpec := by
-  intro e sCore hCore rCore hEval
-  rcases hCps e sCore hCore rCore hEval with ⟨rCps, hEvalCps, hCompRW⟩
-  exact ⟨rCps, hEvalCps, compRLoose_of_compRW hCompRW⟩
-
-/--
-Legacy placeholder for the strict `CompRW`-based theorem.
--/
-theorem CpsExp_correct_nil_strict : CpsExpCorrectNilStrictSpec := by
-  sorry
-
-/--
-Porting placeholder for the Coq theorem `CpsExp_correct`.
-This keeps a concrete theorem name in the API while the full proof is pending.
--/
-theorem CpsExp_correct_nil : CpsExpCorrectNilSpec := by
-  exact cpsExpCorrectNilLoose_of_strict CpsExp_correct_nil_strict
-
-theorem CpsExp_correct_nil_loose : CpsExpCorrectNilLooseSpec := by
-  exact cpsExpCorrectNilLoose_of_strict CpsExp_correct_nil_strict
 
 /--
 Coq-aligned top-level theorem shape from `CPSifyCorrect.v`:
