@@ -138,6 +138,75 @@ theorem refAddr_lt_nextRef {scratch : Nat} {hf : List Flat.Val} {l : Nat} {v : F
   simp [refAddr]
   omega
 
+theorem genSlotAux_some_val :
+    ∀ {m sl} {f : Fin m},
+      genSlotAux m sl = some f →
+      f.1 = sl := by
+  intro m sl f h
+  induction m generalizing sl with
+  | zero =>
+      simp [genSlotAux] at h
+  | succ m ih =>
+      cases sl with
+      | zero =>
+          simp [genSlotAux] at h
+          cases h
+          rfl
+      | succ sl =>
+          cases hrec : genSlotAux m sl with
+          | none =>
+              simp [genSlotAux, hrec] at h
+          | some g =>
+              simp [genSlotAux, hrec] at h
+              cases h
+              have hg : g.1 = sl := ih hrec
+              simp [hg]
+
+theorem genSlotAux_none_ge :
+    ∀ {m sl},
+      genSlotAux m sl = none →
+      m ≤ sl := by
+  intro m sl h
+  induction m generalizing sl with
+  | zero =>
+      simp
+  | succ m ih =>
+      cases sl with
+      | zero =>
+          simp [genSlotAux] at h
+      | succ sl =>
+          cases hrec : genSlotAux m sl with
+          | none =>
+              simp [genSlotAux, hrec] at h
+              have hm : m ≤ sl := ih hrec
+              omega
+          | some g =>
+              simp [genSlotAux, hrec] at h
+
+theorem genSlot'_some_val {nRegs sl : Nat} {f : Fin nRegs} :
+    genSlot' nRegs sl = some f →
+    f.1 = sl :=
+  genSlotAux_some_val
+
+theorem genSlot'_none_ge {nRegs sl : Nat} :
+    genSlot' nRegs sl = none →
+    nRegs ≤ sl :=
+  genSlotAux_none_ge
+
+theorem regOfSlot_ne_hptr {nRegs : Nat} (f : Fin nRegs) :
+    regOfSlot nRegs f ≠ hptr nRegs := by
+  intro hEq
+  have : (4 + f.1 : Nat) = 0 := by
+    simpa [regOfSlot, hptr] using congrArg Fin.val hEq
+  omega
+
+theorem regOfSlot_ne_rptr {nRegs : Nat} (f : Fin nRegs) :
+    regOfSlot nRegs f ≠ rptr nRegs := by
+  intro hEq
+  have : (4 + f.1 : Nat) = 1 := by
+    simpa [regOfSlot, rptr] using congrArg Fin.val hEq
+  omega
+
 theorem stateOk_regsSize {nRegs : Nat}
     {fs : List Flat.Func} {scratch top : Nat} {hf : List Flat.Val}
     {sls : List (Option Flat.Val)} {rs : Asm.Regs nRegs} {ha : Asm.Heap nRegs}
