@@ -430,18 +430,20 @@ theorem compH_lookup
   induction hComp with
   | nil =>
       intro r vCore hLookup
-      cases r <;> simp [Core.lookup?] at hLookup
+      simp [Core.lookup?] at hLookup
   | @cons vCore0 vCps0 hCore hCps hHead hTail ih =>
       intro r vCore hLookup
-      cases r with
-      | zero =>
-          simp [Core.lookup?] at hLookup
-          cases hLookup
-          exact ⟨vCps0, by simp [CPS.lookup?, hHead]⟩
-      | succ r' =>
-          simp [Core.lookup?] at hLookup
-          rcases ih hLookup with ⟨vCps, hLookupCps, hCompVal⟩
-          exact ⟨vCps, hLookupCps, hCompVal⟩
+      have hLen : hCore.length = hCps.length := compH_length hTail
+      by_cases hTop : r = hCore.length
+      · rw [show Core.lookup? (vCore0 :: hCore) r = some vCore0 by simp [Core.lookup?, hTop]] at hLookup
+        cases hLookup
+        have hTop2 : r = hCps.length := by simpa [hLen] using hTop
+        exact ⟨vCps0, by simp [CPS.lookup?, hTop2], hHead⟩
+      · have hLookup' : Core.lookup? hCore r = some vCore := by
+          simpa [Core.lookup?, hTop] using hLookup
+        rcases ih hLookup' with ⟨vCps, hLookupCps, hCompVal⟩
+        have hTop2 : r ≠ hCps.length := by simpa [hLen] using hTop
+        exact ⟨vCps, by simpa [CPS.lookup?, hTop2] using hLookupCps, hCompVal⟩
 
 theorem compH_updateAt
     {sCore : Core.Closures} {sCps : CPS.Closures}
@@ -457,15 +459,15 @@ theorem compH_updateAt
   intro r
   induction hComp generalizing r with
   | nil =>
-      cases r <;> simp [Core.updateAt, CPS.updateAt, CompH.nil]
+      simp [Core.updateAt, CPS.updateAt, CompH.nil]
   | @cons vCore0 vCps0 hCore hCps hHead hTail ih =>
-      cases r with
-      | zero =>
-          simp [Core.updateAt, CPS.updateAt]
-          exact CompH.cons hCompV hTail
-      | succ r' =>
-          simp [Core.updateAt, CPS.updateAt]
-          exact CompH.cons hHead (ih r')
+      have hLen : hCore.length = hCps.length := compH_length hTail
+      by_cases hTop : r = hCore.length
+      · simpa [Core.updateAt, CPS.updateAt, hTop, hLen] using
+          (CompH.cons hCompV hTail)
+      · have hTop2 : r ≠ hCps.length := by simpa [hLen] using hTop
+        simpa [Core.updateAt, CPS.updateAt, hTop, hTop2] using
+          (CompH.cons hHead (ih r))
 
 theorem compH_read_step
     {sCore : Core.Closures} {sCps : CPS.Closures}

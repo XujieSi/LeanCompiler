@@ -861,134 +861,55 @@ theorem refOk_push {s : Core.Closures} {h1 : Source.Heap} {h2 : Core.Heap}
     cr s v1 v2 →
     h1.length = h2.length →
     ∀ rf, refOk s (v1 :: h1) (v2 :: h2) rf := by
-  intro hRef hCr _hLen rf
-  cases rf with
-  | zero =>
-      intro x hLookup
-      have hx : v1 = x := by
-        simpa [Source.lookup?] using hLookup
-      cases hx
-      refine ⟨v2, ?_, hCr⟩
-      simp [Core.lookup?]
-  | succ rf =>
-      intro x hLookup
-      have hLookup' : Source.lookup? h1 rf = some x := by
-        simpa [Source.lookup?] using hLookup
-      rcases hRef rf x hLookup' with ⟨y, hLookupY, hCry⟩
-      refine ⟨y, ?_, hCry⟩
-      simpa [Core.lookup?] using hLookupY
+  intro hRef hCr hLen rf x hLookup
+  by_cases hTop : rf = h1.length
+  · subst rf
+    have hx : x = v1 := by
+      rw [show Source.lookup? (v1 :: h1) h1.length = some v1 by
+        simpa [Source.lookup?] using (TailList.lookup?_cons_eq_length v1 h1)] at hLookup
+      cases hLookup
+      rfl
+    refine ⟨v2, ?_, ?_⟩
+    · simpa [Core.lookup?, hLen] using (TailList.lookup?_cons_eq_length v2 h2)
+    · simpa [hx] using hCr
+  · have hLookup' : Source.lookup? h1 rf = some x := by
+      simpa [Source.lookup?, hTop] using hLookup
+    rcases hRef rf x hLookup' with ⟨y, hLookupY, hCry⟩
+    have hTop2 : rf ≠ h2.length := by simpa [hLen] using hTop
+    refine ⟨y, ?_, hCry⟩
+    simpa [Core.lookup?, hTop2] using hLookupY
 
 @[simp] theorem source_updateAt_length (xs : Source.Heap) (n : Nat) (v : Source.Val) :
     (Source.updateAt xs n v).length = xs.length := by
-  induction xs generalizing n with
-  | nil =>
-      cases n <;> simp [Source.updateAt]
-  | cons x xs ih =>
-      cases n <;> simp [Source.updateAt, ih]
+  exact TailList.updateAt_length xs n v
 
 @[simp] theorem core_updateAt_length (xs : Core.Heap) (n : Nat) (v : Core.Val) :
     (Core.updateAt xs n v).length = xs.length := by
-  induction xs generalizing n with
-  | nil =>
-      cases n <;> simp [Core.updateAt]
-  | cons x xs ih =>
-      cases n <;> simp [Core.updateAt, ih]
+  exact TailList.updateAt_length xs n v
 
 theorem source_lookup?_updateAt_eq_of_lt :
     ∀ {xs : Source.Heap} {n : Nat} {v : Source.Val},
       n < xs.length →
         Source.lookup? (Source.updateAt xs n v) n = some v := by
-  intro xs
-  induction xs with
-  | nil =>
-      intro n v h
-      cases h
-  | cons x xs ih =>
-      intro n v h
-      cases n with
-      | zero =>
-          simp [Source.lookup?, Source.updateAt]
-      | succ n =>
-          simp at h
-          simpa [Source.lookup?, Source.updateAt] using ih (n := n) (v := v) h
+  exact TailList.lookup?_updateAt_eq_of_lt
 
 theorem core_lookup?_updateAt_eq_of_lt :
     ∀ {xs : Core.Heap} {n : Nat} {v : Core.Val},
       n < xs.length →
         Core.lookup? (Core.updateAt xs n v) n = some v := by
-  intro xs
-  induction xs with
-  | nil =>
-      intro n v h
-      cases h
-  | cons x xs ih =>
-      intro n v h
-      cases n with
-      | zero =>
-          simp [Core.lookup?, Core.updateAt]
-      | succ n =>
-          simp at h
-          simpa [Core.lookup?, Core.updateAt] using ih (n := n) (v := v) h
+  exact TailList.lookup?_updateAt_eq_of_lt
 
 theorem source_lookup?_updateAt_ne :
     ∀ {xs : Source.Heap} {n m : Nat} {v : Source.Val},
       n ≠ m →
         Source.lookup? (Source.updateAt xs m v) n = Source.lookup? xs n := by
-  intro xs
-  induction xs with
-  | nil =>
-      intro n m v hne
-      cases n <;> cases m <;> simp [Source.lookup?, Source.updateAt] at *
-  | cons x xs ih =>
-      intro n m v hne
-      cases n with
-      | zero =>
-          cases m with
-          | zero =>
-              contradiction
-          | succ m =>
-              simp [Source.lookup?, Source.updateAt]
-      | succ n =>
-          cases m with
-          | zero =>
-              simp [Source.lookup?, Source.updateAt]
-          | succ m =>
-              have hne' : n ≠ m := by
-                intro hEq
-                apply hne
-                simp [hEq]
-              simpa [Source.lookup?, Source.updateAt] using
-                ih (n := n) (m := m) (v := v) hne'
+  exact TailList.lookup?_updateAt_ne
 
 theorem core_lookup?_updateAt_ne :
     ∀ {xs : Core.Heap} {n m : Nat} {v : Core.Val},
       n ≠ m →
         Core.lookup? (Core.updateAt xs m v) n = Core.lookup? xs n := by
-  intro xs
-  induction xs with
-  | nil =>
-      intro n m v hne
-      cases n <;> cases m <;> simp [Core.lookup?, Core.updateAt] at *
-  | cons x xs ih =>
-      intro n m v hne
-      cases n with
-      | zero =>
-          cases m with
-          | zero =>
-              contradiction
-          | succ m =>
-              simp [Core.lookup?, Core.updateAt]
-      | succ n =>
-          cases m with
-          | zero =>
-              simp [Core.lookup?, Core.updateAt]
-          | succ m =>
-              have hne' : n ≠ m := by
-                intro hEq
-                apply hne
-                simp [hEq]
-              simpa [Core.lookup?, Core.updateAt] using
-                ih (n := n) (m := m) (v := v) hne'
+  exact TailList.lookup?_updateAt_ne
 
 theorem refOk_write {s : Core.Closures} {h1 : Source.Heap} {h2 : Core.Heap}
     {v1 : Source.Val} {v2 : Core.Val} {l : Nat} :
@@ -999,11 +920,8 @@ theorem refOk_write {s : Core.Closures} {h1 : Source.Heap} {h2 : Core.Heap}
   intro hRef hCr hLen rf x hLookup
   by_cases hEq : rf = l
   · subst rf
-    have hSome :
-        ∃ hlt : l < (Source.updateAt h1 l v1).length,
-          (Source.updateAt h1 l v1)[l] = x := by
-      exact (List.getElem?_eq_some_iff).1 (by simpa [Source.lookup?] using hLookup)
-    rcases hSome with ⟨hLtUpd, _⟩
+    have hLtUpd : l < (Source.updateAt h1 l v1).length :=
+      TailList.lookup?_some_lt hLookup
     have hLt1 : l < h1.length := by
       simpa [source_updateAt_length] using hLtUpd
     have hLt2 : l < h2.length := by

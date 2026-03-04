@@ -1,4 +1,5 @@
 import LeanCompiler.Untyped.Base
+import LeanCompiler.Untyped.TailList
 
 namespace LeanCompiler.Untyped.Flat
 
@@ -52,76 +53,26 @@ inductive Val : Type where
   | VBase : Base → Val
   deriving DecidableEq, Repr, Inhabited
 
-@[simp] def updateAt {α : Type} : List α → Nat → α → List α
-  | [], _, _ => []
-  | _ :: xs, 0, v => v :: xs
-  | x :: xs, n + 1, v => x :: updateAt xs n v
+abbrev updateAt {α : Type} := TailList.updateAt (α := α)
 
 @[simp] theorem updateAt_length {α : Type} (xs : List α) (n : Nat) (v : α) :
     (updateAt xs n v).length = xs.length := by
-  induction xs generalizing n with
-  | nil =>
-      cases n <;> simp [updateAt]
-  | cons x xs ih =>
-      cases n <;> simp [updateAt, ih]
+  exact TailList.updateAt_length xs n v
 
-@[simp] def lookup? {α : Type} (xs : List α) (n : Nat) : Option α :=
-  xs[n]?
-
-@[simp] def lookupRev? {α : Type} : List α → Nat → Option α
-  | [], _ => none
-  | x :: xs, n =>
-      if n = xs.length then
-        some x
-      else
-        lookupRev? xs n
+abbrev lookup? {α : Type} := TailList.lookup? (α := α)
+abbrev lookupRev? {α : Type} := TailList.lookup? (α := α)
 
 theorem lookup?_updateAt_eq_of_lt {α : Type} :
     ∀ {xs : List α} {n : Nat} {v : α},
       n < xs.length →
         lookup? (updateAt xs n v) n = some v := by
-  intro xs
-  induction xs with
-  | nil =>
-      intro n v h
-      cases h
-  | cons x xs ih =>
-      intro n v h
-      cases n with
-      | zero =>
-          simp [lookup?, updateAt]
-      | succ n =>
-          simp at h
-          simpa [lookup?, updateAt] using ih (n := n) (v := v) h
+  exact TailList.lookup?_updateAt_eq_of_lt
 
 theorem lookup?_updateAt_ne {α : Type} :
     ∀ {xs : List α} {n m : Nat} {v : α},
       n ≠ m →
         lookup? (updateAt xs m v) n = lookup? xs n := by
-  intro xs
-  induction xs with
-  | nil =>
-      intro n m v hne
-      cases n <;> cases m <;> simp [lookup?, updateAt] at *
-  | cons x xs ih =>
-      intro n m v hne
-      cases n with
-      | zero =>
-          cases m with
-          | zero =>
-              contradiction
-          | succ m =>
-              simp [lookup?, updateAt]
-      | succ n =>
-          cases m with
-          | zero =>
-              simp [lookup?, updateAt]
-          | succ m =>
-              have hne' : n ≠ m := by
-                intro hEq
-                apply hne
-                simp [hEq]
-              simpa [lookup?, updateAt] using ih (n := n) (m := m) (v := v) hne'
+  exact TailList.lookup?_updateAt_ne
 
 @[simp] def get (slots : List (Option Val)) (x : Var) : Option Val :=
   match x with
@@ -135,18 +86,16 @@ theorem get_updateAt_slot_eq_of_lt
     {slots : List (Option Val)} {n : Nat} {v : Option Val}
     (h : n < slots.length) :
     get (updateAt slots n v) (.Slot n) = v := by
-  have hLookup : (updateAt slots n v)[n]? = some v := by
-    simpa [lookup?] using
-      (lookup?_updateAt_eq_of_lt (xs := slots) (n := n) (v := v) h)
+  have hLookup : lookup? (updateAt slots n v) n = some v :=
+    lookup?_updateAt_eq_of_lt (xs := slots) (n := n) (v := v) h
   simp [get, hLookup]
 
 theorem get_updateAt_slot_ne
     {slots : List (Option Val)} {n m : Nat} {v : Option Val}
     (h : n ≠ m) :
     get (updateAt slots m v) (.Slot n) = get slots (.Slot n) := by
-  have hLookup : (updateAt slots m v)[n]? = slots[n]? := by
-    simpa [lookup?] using
-      (lookup?_updateAt_ne (xs := slots) (n := n) (m := m) (v := v) h)
+  have hLookup : lookup? (updateAt slots m v) n = lookup? slots n :=
+    lookup?_updateAt_ne (xs := slots) (n := n) (m := m) (v := v) h
   simp [get, hLookup]
 
 inductive EvalP (slots : List (Option Val)) : List Val → Primop → List Val → Val → Prop where
@@ -213,11 +162,9 @@ inductive EvalP (slots : List (Option Val)) : List Val → Primop → List Val �
   | zero =>
       simp [filler, get, lookup?]
   | succ n ih =>
-      cases m with
-      | zero =>
-          simp [filler, get, lookup?]
-      | succ m =>
-          simpa [filler, get, lookup?] using ih m
+      by_cases hTop : m = n
+      · simp [filler, get, lookup?, hTop]
+      · simpa [filler, get, lookup?, hTop] using ih m
 
 inductive Result : Type where
   | Ans : Val → Result
@@ -233,7 +180,7 @@ inductive Eval (funcs : List Func) : List Val → List (Option Val) → Exp → 
       get sls x = some xv →
       lookup? funcs fn = some fc →
       Eval funcs h
-        ([some xv, some (.VProc fn)] ++ filler (Nat.pred (Nat.pred fc.nslots)))
+        (filler (Nat.pred (Nat.pred fc.nslots)) ++ [some (.VProc fn), some xv])
         fc.body r →
       Eval funcs h sls (.Call f x) r
   | EvalAssign : ∀ sls h1 p h2 v sl e r,

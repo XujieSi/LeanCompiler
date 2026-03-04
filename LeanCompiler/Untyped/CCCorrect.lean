@@ -51,9 +51,18 @@ theorem lookup_toClosedHeap
     CPS.lookup? h n = some v →
       Closed.lookup? (toClosedHeap h) n = some (toClosedVal v) := by
   intro hLookup
-  have hMap : Option.map toClosedVal (CPS.lookup? h n) = Option.map toClosedVal (some v) := by
-    exact congrArg (Option.map toClosedVal) hLookup
-  simpa [CPS.lookup?, Closed.lookup?, toClosedHeap] using hMap
+  induction h generalizing n v with
+  | nil =>
+      simp [CPS.lookup?, toClosedHeap] at hLookup
+  | cons x xs ih =>
+      by_cases hTop : n = xs.length
+      · rw [show CPS.lookup? (x :: xs) n = some x by simp [CPS.lookup?, hTop]] at hLookup
+        cases hLookup
+        simp [Closed.lookup?, toClosedHeap, hTop]
+      · have hLookupTail : CPS.lookup? xs n = some v := by
+          simpa [CPS.lookup?, hTop] using hLookup
+        have hClosedTail : Closed.lookup? (toClosedHeap xs) n = some (toClosedVal v) := ih hLookupTail
+        simpa [Closed.lookup?, toClosedHeap, hTop] using hClosedTail
 
 @[simp] theorem updateAt_toClosedHeap
     (h : CPS.Heap) (n : Nat) (v : CPS.Val) :
@@ -61,13 +70,11 @@ theorem lookup_toClosedHeap
       Closed.updateAt (toClosedHeap h) n (toClosedVal v) := by
   induction h generalizing n with
   | nil =>
-      cases n <;> simp [CPS.updateAt, Closed.updateAt, toClosedHeap]
+      simp [CPS.updateAt, Closed.updateAt, toClosedHeap]
   | cons x xs ih =>
-      cases n with
-      | zero =>
-          simp [CPS.updateAt, Closed.updateAt, toClosedHeap]
-      | succ n =>
-          simpa [CPS.updateAt, Closed.updateAt, toClosedHeap] using ih n
+      by_cases hTop : n = xs.length
+      · simp [CPS.updateAt, Closed.updateAt, toClosedHeap, hTop]
+      · simpa [CPS.updateAt, Closed.updateAt, toClosedHeap, hTop] using ih n
 
 /--
 First-order-ish closure conversion payloads from Coq `CCCorrect.v`.
@@ -3084,15 +3091,17 @@ theorem heapCompLoose_lookup :
       simp [CPS.lookup?] at hLookup
   | cons vHead wHead h1 h2 hCompHead hRel ih =>
       intro hLookup
-      cases n with
-      | zero =>
-          simp [CPS.lookup?, Closed.lookup?] at hLookup ⊢
-          cases hLookup
-          exact hCompHead
-      | succ n =>
-          simp [CPS.lookup?] at hLookup
-          rcases ih hLookup with ⟨w, hLookupClosed, hComp⟩
-          exact ⟨w, by simpa [Closed.lookup?] using hLookupClosed, hComp⟩
+      have hLen : h1.length = h2.length := heapCompLoose_length hRel
+      by_cases hTop : n = h1.length
+      · rw [show CPS.lookup? (vHead :: h1) n = some vHead by simp [CPS.lookup?, hTop]] at hLookup
+        cases hLookup
+        have hTop2 : n = h2.length := by simpa [hLen] using hTop
+        exact ⟨wHead, by simp [Closed.lookup?, hTop2], hCompHead⟩
+      · have hLookup' : CPS.lookup? h1 n = some v := by
+          simpa [CPS.lookup?, hTop] using hLookup
+        rcases ih hLookup' with ⟨w, hLookupClosed, hComp⟩
+        have hTop2 : n ≠ h2.length := by simpa [hLen] using hTop
+        exact ⟨w, by simpa [Closed.lookup?, hTop2] using hLookupClosed, hComp⟩
 
 theorem heapCompLoose_updateAt :
     ∀ {h1 : CPS.Heap} {h2 : Closed.Heap} {n : Nat} {v : CPS.Val} {w : Closed.Val},
@@ -3102,16 +3111,16 @@ theorem heapCompLoose_updateAt :
   intro h1 h2 n v w hRel hComp
   induction hRel generalizing n with
   | nil =>
-      cases n <;> simp [CPS.updateAt, Closed.updateAt, HeapCompLoose.nil]
+      simp [CPS.updateAt, Closed.updateAt, HeapCompLoose.nil]
   | cons vHead wHead h1 h2 hCompHead hRel ih =>
-      cases n with
-      | zero =>
-          simpa [CPS.updateAt, Closed.updateAt] using
-            (HeapCompLoose.cons v w h1 h2 hComp hRel)
-      | succ n =>
-          simpa [CPS.updateAt, Closed.updateAt] using
-            (HeapCompLoose.cons vHead wHead (CPS.updateAt h1 n v) (Closed.updateAt h2 n w)
-              hCompHead ih)
+      have hLen : h1.length = h2.length := heapCompLoose_length hRel
+      by_cases hTop : n = h1.length
+      · simpa [CPS.updateAt, Closed.updateAt, hTop, hLen] using
+          (HeapCompLoose.cons v w h1 h2 hComp hRel)
+      · have hTop2 : n ≠ h2.length := by simpa [hLen] using hTop
+        simpa [CPS.updateAt, Closed.updateAt, hTop, hTop2] using
+          (HeapCompLoose.cons vHead wHead (CPS.updateAt h1 n v) (Closed.updateAt h2 n w)
+            hCompHead ih)
 
 theorem heapCompLoose_toClosedHeap :
     ∀ h : CPS.Heap, HeapCompLoose h (toClosedHeap h) := by
@@ -3682,15 +3691,17 @@ theorem heapCr_lookup :
       simp [CPS.lookup?] at hLookup
   | cons vHead wHead h1 h2 hCrHead hRel ih =>
       intro hLookup
-      cases n with
-      | zero =>
-          simp [CPS.lookup?] at hLookup
-          cases hLookup
-          exact ⟨wHead, by simp [Closed.lookup?], hCrHead⟩
-      | succ n =>
-          simp [CPS.lookup?] at hLookup
-          rcases ih hLookup with ⟨w, hLookupClosed, hCr⟩
-          exact ⟨w, by simpa [Closed.lookup?] using hLookupClosed, hCr⟩
+      have hLen : h1.length = h2.length := heapCr_length hRel
+      by_cases hTop : n = h1.length
+      · rw [show CPS.lookup? (vHead :: h1) n = some vHead by simp [CPS.lookup?, hTop]] at hLookup
+        cases hLookup
+        have hTop2 : n = h2.length := by simpa [hLen] using hTop
+        exact ⟨wHead, by simp [Closed.lookup?, hTop2], hCrHead⟩
+      · have hLookup' : CPS.lookup? h1 n = some v := by
+          simpa [CPS.lookup?, hTop] using hLookup
+        rcases ih hLookup' with ⟨w, hLookupClosed, hCr⟩
+        have hTop2 : n ≠ h2.length := by simpa [hLen] using hTop
+        exact ⟨w, by simpa [Closed.lookup?, hTop2] using hLookupClosed, hCr⟩
 
 theorem heapCr_extends
     {s1 : CPS.Closures} {s2 s2' : Closed.Closures}
@@ -3729,16 +3740,16 @@ theorem heapCr_updateAt :
   intro s1 s2 h1 h2 n v w hRel hCr
   induction hRel generalizing n with
   | nil =>
-      cases n <;> simp [CPS.updateAt, Closed.updateAt, HeapCr.nil]
+      simp [CPS.updateAt, Closed.updateAt, HeapCr.nil]
   | cons vHead wHead h1 h2 hCrHead hRel ih =>
-      cases n with
-      | zero =>
-          simpa [CPS.updateAt, Closed.updateAt] using
-            (HeapCr.cons v w h1 h2 hCr hRel)
-      | succ n =>
-          simpa [CPS.updateAt, Closed.updateAt] using
-            (HeapCr.cons vHead wHead (CPS.updateAt h1 n v) (Closed.updateAt h2 n w)
-              hCrHead ih)
+      have hLen : h1.length = h2.length := heapCr_length hRel
+      by_cases hTop : n = h1.length
+      · simpa [CPS.updateAt, Closed.updateAt, hTop, hLen] using
+          (HeapCr.cons v w h1 h2 hCr hRel)
+      · have hTop2 : n ≠ h2.length := by simpa [hLen] using hTop
+        simpa [CPS.updateAt, Closed.updateAt, hTop, hTop2] using
+          (HeapCr.cons vHead wHead (CPS.updateAt h1 n v) (Closed.updateAt h2 n w)
+            hCrHead ih)
 
 theorem cr_ref_of_heapCr
     {s1 : CPS.Closures} {s2 : Closed.Closures}

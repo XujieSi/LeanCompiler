@@ -1218,10 +1218,10 @@ def allocProg (pr : Flat.Prog) : Flat.Prog :=
   simp [allocProg]
 
 def callSrcSlots (fc : Flat.Func) (fn : Nat) (xv : Flat.Val) : List (Option Flat.Val) :=
-  [some xv, some (.VProc fn)] ++ Flat.filler (Nat.pred (Nat.pred fc.nslots))
+  Flat.filler (Nat.pred (Nat.pred fc.nslots)) ++ [some (.VProc fn), some xv]
 
 def callDstSlots (fc : Flat.Func) (fn : Nat) (xv : Flat.Val) : List (Option Flat.Val) :=
-  [some xv, some (.VProc fn)] ++ Flat.filler (Nat.pred (Nat.pred (raMax fc.nslots (funcRA fc))))
+  Flat.filler (Nat.pred (Nat.pred (raMax fc.nslots (funcRA fc)))) ++ [some (.VProc fn), some xv]
 
 def FuncNoErase (funcs : List Flat.Func) : Prop :=
   ∀ fn fc, Flat.lookup? funcs fn = some fc → noEraseExp fc.body = true
@@ -1264,15 +1264,13 @@ theorem funcNoErase_of_funcsNoEraseB
         have hAnd : noEraseExp f.body = true ∧ funcsNoEraseB fs = true := by
           simpa [funcsNoEraseB] using hAll
         exact hAnd.2
-      cases fn with
-      | zero =>
-          simp [Flat.lookup?] at hLookup
-          cases hLookup
-          simpa using hHead
-      | succ fn =>
-          have hLookupTail : Flat.lookup? fs fn = some fc := by
-            simpa [Flat.lookup?] using hLookup
-          exact ih (fn := fn) hTail hLookupTail
+      by_cases hTop : fn = fs.length
+      · rw [show Flat.lookup? (f :: fs) fn = some f by simp [Flat.lookup?, hTop]] at hLookup
+        cases hLookup
+        simpa using hHead
+      · have hLookupTail : Flat.lookup? fs fn = some fc := by
+          simpa [Flat.lookup?, hTop] using hLookup
+        exact ih (fn := fn) hTail hLookupTail
 
 theorem funcTwoSlots_of_funcsTwoSlotsB
     {funcs : List Flat.Func} :
@@ -1291,15 +1289,13 @@ theorem funcTwoSlots_of_funcsTwoSlotsB
         have hAnd : (f.nslots == 2) = true ∧ funcsTwoSlotsB fs = true := by
           simpa [funcsTwoSlotsB] using hAll
         exact hAnd.2
-      cases fn with
-      | zero =>
-          simp [Flat.lookup?] at hLookup
-          cases hLookup
-          simpa using hHeadB
-      | succ fn =>
-          have hLookupTail : Flat.lookup? fs fn = some fc := by
-            simpa [Flat.lookup?] using hLookup
-          exact ih (fn := fn) hTail hLookupTail
+      by_cases hTop : fn = fs.length
+      · rw [show Flat.lookup? (f :: fs) fn = some f by simp [Flat.lookup?, hTop]] at hLookup
+        cases hLookup
+        simpa using hHeadB
+      · have hLookupTail : Flat.lookup? fs fn = some fc := by
+          simpa [Flat.lookup?, hTop] using hLookup
+        exact ih (fn := fn) hTail hLookupTail
 
 @[simp] theorem allocSlot_funcRA0 (n : Nat) :
     allocSlot funcRA0 n = n := by
@@ -1409,7 +1405,17 @@ theorem lookup_allocFunc_map
     Flat.lookup? funcs fn = some fc →
       Flat.lookup? (funcs.map allocFunc) fn = some (allocFunc fc) := by
   intro hLookup
-  simpa [Flat.lookup?] using congrArg (Option.map allocFunc) hLookup
+  induction funcs generalizing fn with
+  | nil =>
+      cases hLookup
+  | cons f fs ih =>
+      by_cases hTop : fn = fs.length
+      · rw [show Flat.lookup? (f :: fs) fn = some f by simp [Flat.lookup?, hTop]] at hLookup
+        cases hLookup
+        simp [Flat.lookup?, hTop]
+      · have hLookupTail : Flat.lookup? fs fn = some fc := by
+          simpa [Flat.lookup?, hTop] using hLookup
+        simpa [Flat.lookup?, hTop] using ih hLookupTail
 
 theorem slotRel_filler (ra : SlotAlloc) (nsrc ndst : Nat) :
     SlotRel ra (Flat.filler nsrc) (Flat.filler ndst) := by
@@ -1458,7 +1464,7 @@ theorem eval_allocExpDirect_of_slotRel_mapFuncs
           hCallRelFc hInjFc hCallBoundFc
       have hBodyAlloc :
           Flat.Eval (funcs.map allocFunc) h
-            ([some xv, some (.VProc fn)] ++ Flat.filler (Nat.pred (Nat.pred (allocFunc fc).nslots)))
+            (Flat.filler (Nat.pred (Nat.pred (allocFunc fc).nslots)) ++ [some (.VProc fn), some xv])
             (allocFunc fc).body r := by
         have hEqBody :
             (allocExp fc.body).build (funcRA fc) = allocExpDirect (funcRA fc) fc.body := by

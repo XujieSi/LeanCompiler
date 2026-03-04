@@ -1,4 +1,5 @@
 import LeanCompiler.Untyped.Base
+import LeanCompiler.Untyped.TailList
 
 namespace LeanCompiler.Untyped.Source
 
@@ -123,13 +124,8 @@ inductive Result : Type where
       | ⟨Nat.succ k, hk⟩ => .Var ⟨k, Nat.lt_of_succ_lt_succ hk⟩)
     e
 
-@[simp] def updateAt {α : Type} : List α → Nat → α → List α
-  | [], _, _ => []
-  | _ :: xs, 0, v => v :: xs
-  | x :: xs, n + 1, v => x :: updateAt xs n v
-
-@[simp] def lookup? {α : Type} (xs : List α) (n : Nat) : Option α :=
-  xs[n]?
+abbrev updateAt {α : Type} := TailList.updateAt (α := α)
+abbrev lookup? {α : Type} := TailList.lookup? (α := α)
 
 inductive Eval : Heap → ExpClosed → Heap → Result → Prop where
   | EvalApp : ∀ e1 e2 h1 h2 f h3 v1 h4 v2,

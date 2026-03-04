@@ -1,4 +1,5 @@
 import LeanCompiler.Untyped.Base
+import LeanCompiler.Untyped.TailList
 
 namespace LeanCompiler.Untyped.Closed
 
@@ -54,40 +55,15 @@ abbrev Closure : Type := Val → Val → ExpV
 abbrev Closures : Type := List Closure
 abbrev Heap : Type := List Val
 
-@[simp] def updateAt {α : Type} : List α → Nat → α → List α
-  | [], _, _ => []
-  | _ :: xs, 0, v => v :: xs
-  | x :: xs, n + 1, v => x :: updateAt xs n v
-
-@[simp] def lookup? {α : Type} (xs : List α) (n : Nat) : Option α :=
-  xs[n]?
-
-@[simp] def lookupRev? {α : Type} : List α → Nat → Option α
-  | [], _ => none
-  | x :: xs, n =>
-      if n = xs.length then
-        some x
-      else
-        lookupRev? xs n
+abbrev updateAt {α : Type} := TailList.updateAt (α := α)
+abbrev lookup? {α : Type} := TailList.lookup? (α := α)
+abbrev lookupRev? {α : Type} := TailList.lookup? (α := α)
 
 theorem lookupRev?_some_lt :
     ∀ {α : Type} {xs : List α} {n : Nat} {x : α},
       lookupRev? xs n = some x →
       n < xs.length := by
-  intro α xs
-  induction xs with
-  | nil =>
-      intro n x h
-      simp [lookupRev?] at h
-  | cons y ys ih =>
-      intro n x h
-      simp [lookupRev?] at h
-      by_cases hEq : n = ys.length
-      · simp [hEq]
-      · have hRec : lookupRev? ys n = some x := by
-          simpa [hEq] using h
-        have hLt : n < ys.length := ih hRec
-        exact Nat.lt_trans hLt (Nat.lt_succ_self ys.length)
+  exact TailList.lookup?_some_lt
 
 inductive EvalP : Heap → PrimopV → Heap → Val → Prop where
   | EvalUnit : ∀ h,

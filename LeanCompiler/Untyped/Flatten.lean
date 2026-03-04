@@ -269,15 +269,17 @@ theorem heapComp_lookup :
   | nil =>
       simp [Closed.lookup?] at hLookup
   | @cons v1' v2' h1 h2 hHead hTail ih =>
-      cases n with
-      | zero =>
-          simp [Closed.lookup?] at hLookup
-          cases hLookup
-          exact ⟨v2', by simp, hHead⟩
-      | succ n =>
-          simp [Closed.lookup?] at hLookup
-          rcases ih hLookup with ⟨v2, hLookup2, hVal⟩
-          exact ⟨v2, by simpa using hLookup2, hVal⟩
+      have hLen : h1.length = h2.length := heapComp_length hTail
+      by_cases hTop : n = h1.length
+      · rw [show Closed.lookup? (v1' :: h1) n = some v1' by simp [Closed.lookup?, hTop]] at hLookup
+        cases hLookup
+        have hTop2 : n = h2.length := by simpa [hLen] using hTop
+        exact ⟨v2', by simp [Flat.lookup?, hTop2], hHead⟩
+      · have hLookup' : Closed.lookup? h1 n = some v1 := by
+          simpa [Closed.lookup?, hTop] using hLookup
+        rcases ih hLookup' with ⟨v2, hLookup2, hVal⟩
+        have hTop2 : n ≠ h2.length := by simpa [hLen] using hTop
+        exact ⟨v2, by simpa [Flat.lookup?, hTop2] using hLookup2, hVal⟩
 
 theorem toFlatHeap_lookup :
     ∀ {h : Closed.Heap} {n : Nat} {v : Closed.Val},
@@ -300,13 +302,13 @@ theorem heapComp_updateAt :
       simp [Closed.updateAt, Flat.updateAt]
       exact HeapComp.nil
   | @cons x y xs ys hxy hrest ih =>
-      cases n with
-      | zero =>
-          simp [Closed.updateAt, Flat.updateAt]
-          exact HeapComp.cons hVal hrest
-      | succ n =>
-          simp [Closed.updateAt, Flat.updateAt]
-          exact HeapComp.cons hxy ih
+      have hLen : xs.length = ys.length := heapComp_length hrest
+      by_cases hTop : n = xs.length
+      · simpa [Closed.updateAt, Flat.updateAt, hTop, hLen] using
+          (HeapComp.cons hVal hrest)
+      · have hTop2 : n ≠ ys.length := by simpa [hLen] using hTop
+        simpa [Closed.updateAt, Flat.updateAt, hTop, hTop2] using
+          (HeapComp.cons hxy ih)
 
 @[simp] def flattenP (p : Closed.Primop Nat) (env : List Flat.Var) : Flat.Primop :=
   match p with
@@ -774,7 +776,7 @@ def flattenPr : Closed.Prog Nat → Nat → Flat.Prog
   | .Abs e pr', gf =>
       let er := flattenE (e (Nat.succ gf) gf) 2 (.Slot 1 :: .Slot 0 :: funcEnv gf)
       let p := flattenPr (pr' gf) (Nat.succ gf)
-      { funcs := er :: p.funcs
+      { funcs := p.funcs ++ [er]
         nslots := p.nslots
         body := p.body }
 termination_by structural pr => pr
@@ -938,7 +940,10 @@ theorem match_func' :
                 (e1 F1 v1) (e2 F2 v2) := by
           simpa [hLookup] using hHere
         refine ⟨e2, ?_, hEqv⟩
-        simp [flattenPr]
+        simpa [flattenPr] using
+          (TailList.lookup?_append_singleton_zero
+            (flattenPr (pr2' gf) (Nat.succ gf)).funcs
+            (flattenE (e2 (Nat.succ gf) gf) 2 (.Slot 1 :: .Slot 0 :: funcEnv gf)))
       · have hNe : gf ≠ l := by
           intro hEq'
           apply hEq
@@ -956,7 +961,11 @@ theorem match_func' :
         have hSub : l - gf = Nat.succ (l - Nat.succ gf) := by
           omega
         rw [hSub]
-        simpa [flattenPr] using hLookupP
+        simpa [flattenPr] using
+          (TailList.lookup?_append_singleton_succ
+            (flattenPr (pr2' gf) (Nat.succ gf)).funcs
+            (flattenE (e2 (Nat.succ gf) gf) 2 (.Slot 1 :: .Slot 0 :: funcEnv gf))
+            (l - Nat.succ gf)).trans hLookupP
 
 theorem match_func :
     ∀ {s : Closed.Closures} {l : Nat} {e1 : Closed.Closure} {pr2 : Closed.Prog Nat},
@@ -1217,7 +1226,7 @@ theorem Flatten_slotOk :
 
 theorem nslots_call :
     ∀ (nslots : Nat) (F x : Option Flat.Val),
-      ([x, F] ++ Flat.filler (Nat.pred (Nat.pred nslots))).length ≥ nslots := by
+      (Flat.filler (Nat.pred (Nat.pred nslots)) ++ [F, x]).length ≥ nslots := by
   intro nslots F x
   simp [Flat.filler_length]
   omega
@@ -1227,7 +1236,7 @@ theorem varOk_call :
       (v0, n) ∈ ((F1, Nat.succ Gf) :: (v1, Gf) :: extendG Gf []) →
       Comp F1 F2 →
       Comp v1 v2 →
-      varOk ([some v2, some F2] ++ Flat.filler (Nat.pred (Nat.pred nslots)))
+      varOk (Flat.filler (Nat.pred (Nat.pred nslots)) ++ [some F2, some v2])
         (.Slot 1 :: .Slot 0 :: funcEnv Gf) v0 n := by
   intro F1 v1 F2 v2 Gf nslots v0 n hIn hF hV
   simp at hIn
@@ -1237,8 +1246,21 @@ theorem varOk_call :
       refine ⟨F2, ?_, hF⟩
       have hLookupF : lookup (.Slot 1 :: .Slot 0 :: funcEnv Gf) (Nat.succ Gf) = .Slot 1 := by
         exact lookup_funcEnv2 (.Slot 1) (.Slot 0) Gf
+      have hSlot1 :
+          Flat.lookup? (Flat.filler (Nat.pred (Nat.pred nslots)) ++ [some F2, some v2]) 1 =
+            some (some F2) := by
+        calc
+          Flat.lookup? (Flat.filler (Nat.pred (Nat.pred nslots)) ++ [some F2, some v2]) 1
+              = Flat.lookup? (Flat.filler (Nat.pred (Nat.pred nslots)) ++ [some F2]) 0 := by
+                  simpa [List.append_assoc] using
+                    (TailList.lookup?_append_singleton_succ
+                      (Flat.filler (Nat.pred (Nat.pred nslots)) ++ [some F2]) (some v2) 0)
+          _ = some (some F2) := by
+              simpa using
+                (TailList.lookup?_append_singleton_zero
+                  (Flat.filler (Nat.pred (Nat.pred nslots))) (some F2))
       rw [hLookupF]
-      simp [Flat.get]
+      rw [Flat.get, hSlot1]
   | inr hTail =>
       cases hTail with
       | inl hHead2 =>
@@ -1246,8 +1268,14 @@ theorem varOk_call :
           refine ⟨v2, ?_, hV⟩
           have hLookupX : lookup (.Slot 1 :: .Slot 0 :: funcEnv n) n = .Slot 0 := by
             exact lookup_funcEnv (.Slot 1) (.Slot 0) n
+          have hSlot0 :
+              Flat.lookup? (Flat.filler (Nat.pred (Nat.pred nslots)) ++ [some F2, some v2]) 0 =
+                some (some v2) := by
+            simpa [List.append_assoc] using
+              (TailList.lookup?_append_singleton_zero
+                (Flat.filler (Nat.pred (Nat.pred nslots)) ++ [some F2]) (some v2))
           rw [hLookupX]
-          simp [Flat.get]
+          rw [Flat.get, hSlot0]
       | inr hExt =>
           rcases in_extendG hExt with hCont | hNil
           · rcases hCont with ⟨hEq, hLt⟩
@@ -1363,9 +1391,9 @@ theorem flattenE_correct :
                 (f (.VCont l) v) (ef (Nat.succ l) l) := by
             exact hEqF (.VCont l) (Nat.succ l) v l
           have hNslotsCall :
-              ([some vx, some (.VProc l)] ++
-                Flat.filler (Nat.pred (Nat.pred
-                  (flattenE (ef (Nat.succ l) l) 2 (.Slot 1 :: .Slot 0 :: funcEnv l)).nslots))).length ≥
+              (Flat.filler (Nat.pred (Nat.pred
+                  (flattenE (ef (Nat.succ l) l) 2 (.Slot 1 :: .Slot 0 :: funcEnv l)).nslots)) ++
+                [some (.VProc l), some vx]).length ≥
                 (flattenE (ef (Nat.succ l) l) 2 (.Slot 1 :: .Slot 0 :: funcEnv l)).nslots := by
             exact nslots_call
               (nslots := (flattenE (ef (Nat.succ l) l) 2 (.Slot 1 :: .Slot 0 :: funcEnv l)).nslots)
@@ -1374,9 +1402,9 @@ theorem flattenE_correct :
               (e2 := ef (Nat.succ l) l) (gbase := 2)
               (env := (.Slot 1 :: .Slot 0 :: funcEnv l))
               (h2 := h2)
-              (sls := [some vx, some (.VProc l)] ++
-                Flat.filler (Nat.pred (Nat.pred
-                  (flattenE (ef (Nat.succ l) l) 2 (.Slot 1 :: .Slot 0 :: funcEnv l)).nslots)))
+              (sls := Flat.filler (Nat.pred (Nat.pred
+                  (flattenE (ef (Nat.succ l) l) 2 (.Slot 1 :: .Slot 0 :: funcEnv l)).nslots)) ++
+                [some (.VProc l), some vx])
               hEqBody hFuncs hBound hHeap hNslotsCall
               (by
                 intro v0 n hIn
