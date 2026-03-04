@@ -33,6 +33,10 @@ Lean 4 port scaffold of `ltamer-2026/examples/STLC` with PHOAS-style embeddings.
 
 - `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/Untyped/Core.lean`
   - Untyped source-like PHOAS core syntax and big-step relational semantics.
+  - Includes an optional scoped surface syntax layer:
+    - enable with `open scoped LeanCompiler.Untyped.Core.Syntax`
+    - provides forms like `Fun x => e`, `Fix F, x => e`, `Let x := e1 in e2`,
+      `Case e Of x => e1 | y => e2`, `Throw e`, `e Catch x => h`, `^^n`, `e1 == e2`, etc.
 - `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/Untyped/CPS.lean`
   - CPS language and relational semantics.
 - `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/Untyped/CPSify.lean`

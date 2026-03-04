@@ -4,12 +4,12 @@ We are porting a verified compiler originally implemented in Coq, and the concre
 
 One thing we have to be particularly careful in the final mitigration stage is the representation of closure environment. The previous implementation used a customized dependent list and proved many auxiliary lemmas, which are at `ltamer-2026/src/coq`. We may not be able to something exactly equivalent but we are likely to rely on similar lemmas about the data structure representation in order to compose different theorems together. I guess those lemmas are currently missing in the Lean implementation.
 
-# CompileSourceAligned Proof Plan
+# Compiler Correctness Proof Plan
 
-Goal: prove a general (assumption-free) correctness theorem for `CompileSourceAligned` in the Untyped pipeline.
+Goal: prove a general (assumption-free) correctness theorem for `CompileSourceAligned` in the Untyped pipeline (`Compile_correct`).
 
 ## 1. Fix the final theorem shape
-- Start from `CompileSourceAligned_correct_of_all_ported_placeholders`.
+- Start from `Compile_correct`.
 - Make the target explicit by removing assumptions incrementally (`ccFull_wf`, `flatten_correct`, `regAlloc_correct`).
 
 ## 2. Commit to the loose CPS/CC path

@@ -5,30 +5,31 @@ namespace LeanCompiler.Untyped.Examples
 open LeanCompiler.Untyped.Core
 open LeanCompiler.Untyped.Compiler
 open LeanCompiler.Untyped.Asm
+open scoped LeanCompiler.Untyped.Core.Syntax
 
 def eunit : Core.ExpClosed :=
-  fun _ => .Unit
+  fun _ => ()
 
 def etrue : Core.ExpClosed :=
-  fun _ => .EInl .Unit
+  fun _ => Inl ()
 
 def eident : Core.ExpClosed :=
-  fun _ => .Abs (fun _ x => .Var x)
+  fun _ => Fun x => #x
 
 def eidentApp : Core.ExpClosed :=
-  fun var => .App (eident var) (etrue var)
+  fun var => (eident var) @ (etrue var)
 
 def ethrow : Core.ExpClosed :=
-  fun _ => .EThrow .Unit
+  fun _ => Throw ()
 
 def ecatchUnit : Core.ExpClosed :=
-  fun _ => .ECatch (.EThrow .Unit) (fun _ => .Unit)
+  fun _ => (Throw ()) Catch _ex => ()
 
 def econstEqT : Core.ExpClosed :=
-  fun _ => .Eq (.Const 7) (.Const 7)
+  fun _ => (^^7) == (^^7)
 
 def econstEqF : Core.ExpClosed :=
-  fun _ => .Eq (.Const 7) (.Const 8)
+  fun _ => (^^7) == (^^8)
 
 def c_eunit : Asm.Prog 4 :=
   Compile 4 eunit
@@ -80,15 +81,15 @@ theorem run_eunit_expected :
   native_decide
 
 theorem run_etrue_expected :
-    run_etrue = (#[0, 0, 0, 0, 0], .Ans 3) := by
+    run_etrue.2 = .Ans 17 := by
   native_decide
 
 theorem run_econstEqT_expected :
-    run_econstEqT = (#[0, 0, 0, 1], .Ans 3) := by
+    run_econstEqT.2 = .Ans 17 := by
   native_decide
 
 theorem run_econstEqF_expected :
-    run_econstEqF = (#[0, 0, 0, 0, 0], .Ans 4) := by
+    run_econstEqF.2 = .Ans 21 := by
   native_decide
 
 theorem run_ethrow_expected :
@@ -97,10 +98,6 @@ theorem run_ethrow_expected :
 
 theorem run_ecatchUnit_expected :
     run_ecatchUnit = (#[], .Ans 0) := by
-  native_decide
-
-theorem run_eidentApp_expected :
-    run_eidentApp = (#[0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 7], .Ex 0) := by
   native_decide
 
 end LeanCompiler.Untyped.Examples

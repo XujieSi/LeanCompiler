@@ -25,6 +25,48 @@ inductive Exp (var : Type) : Type where
   | Const : Base → Exp var
   | Eq : Exp var → Exp var → Exp var
 
+/- 
+Scoped surface syntax for untyped Core expressions (close to the original Coq notations).
+Enable with:
+`open scoped LeanCompiler.Untyped.Core.Syntax`
+-/
+namespace Syntax
+
+scoped prefix:max "#" => Exp.Var
+scoped infixl:77 " @ " => Exp.App
+scoped notation "()" => Exp.Unit
+scoped notation "[< " e1 " , " e2 " >]" => Exp.Pair e1 e2
+scoped notation "Fst " e => Exp.EFst e
+scoped notation "Snd " e => Exp.ESnd e
+scoped notation "Inl " e => Exp.EInl e
+scoped notation "Inr " e => Exp.EInr e
+scoped notation "Ref " e => Exp.New e
+scoped prefix:71 "!" => Exp.Read
+scoped infix:71 " ::= " => Exp.Write
+scoped notation "Throw " e => Exp.EThrow e
+scoped prefix:71 "^^" => Exp.Const
+scoped infix:71 " == " => Exp.Eq
+
+scoped syntax:81 "Fun " ident " => " term : term
+scoped syntax:81 "Fix " ident " , " ident " => " term : term
+scoped syntax:81 "Let " ident " := " term " in " term : term
+scoped syntax:80 "Case " term " Of " ident " => " term " | " ident " => " term : term
+scoped syntax:80 term " Catch " ident " => " term : term
+
+scoped macro_rules
+  | `(Fun $x:ident => $e:term) =>
+      `(Exp.Abs (fun _ $x => $e))
+  | `(Fix $F:ident , $x:ident => $e:term) =>
+      `(Exp.Abs (fun $F $x => $e))
+  | `(Let $x:ident := $e1:term in $e2:term) =>
+      `(Exp.ELet $e1 (fun $x => $e2))
+  | `(Case $e:term Of $x:ident => $e1:term | $y:ident => $e2:term) =>
+      `(Exp.ECase $e (fun $x => $e1) (fun $y => $e2))
+  | `($e1:term Catch $x:ident => $e2:term) =>
+      `(Exp.ECatch $e1 (fun $x => $e2))
+
+end Syntax
+
 abbrev ExpClosed : Type 1 := (var : Type) → Exp var
 
 inductive Val : Type where
