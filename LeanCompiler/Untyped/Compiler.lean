@@ -412,41 +412,12 @@ theorem compRLoose_ccRLoose_flattenRLoose_codegenR_to_compR
                     (compLoose_ccLoose_flattenLoose_codegen_to_comp
                       (h := h) hCompCoreCpsV hCompCcV hCompFlatV hCompCodegenV)
 
-theorem cpsCc_loose_of_nil_specs
-    (hCpsify : CPSifyCorrect.CpsExpCorrectNilSpec)
-    (hCpsToClosedLoose : CCCorrect.CpsToClosedNilBridgeLooseSpec) :
-    ∀ (e : Core.ExpClosed) (sCore : Core.Closures) (hCore : Core.Heap) (rCore : Core.Result),
-      Core.Eval [] [] (e Core.Val) sCore hCore rCore →
-        ∃ (rCps : CPS.Result) (rClosed : Closed.Result),
-          CPSifyCorrect.CompRLoose rCore rCps ∧
-          Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) rClosed ∧
-          CCCorrect.CompRLoose rCps rClosed := by
-  intro e sCore hCore rCore hEval
-  rcases hCpsify e sCore hCore rCore hEval with ⟨rCps, hEvalCps, hCompR⟩
-  rcases hCpsToClosedLoose e rCore rCps hCompR hEvalCps with
-    ⟨rClosed, hEvalClosed, hCompCc⟩
-  exact ⟨rCps, rClosed, hCompR, hEvalClosed, hCompCc⟩
-
 theorem cpsExpCorrectNil_of_wf_spec
     (hCpsify : CPSifyCorrect.CpsExpCorrectWfSpec)
     (core_wf : ∀ (e : Core.ExpClosed), Core.ExpWf e) :
     CPSifyCorrect.CpsExpCorrectNilSpec := by
   intro e sCore hCore rCore hEval
   exact hCpsify e sCore hCore rCore hEval (core_wf e)
-
-theorem cpsCc_loose_of_cpsify_wf_spec
-    (hCpsify : CPSifyCorrect.CpsExpCorrectWfSpec)
-    (core_wf : ∀ (e : Core.ExpClosed), Core.ExpWf e)
-    (hCpsToClosedLoose : CCCorrect.CpsToClosedNilBridgeLooseSpec) :
-    ∀ (e : Core.ExpClosed) (sCore : Core.Closures) (hCore : Core.Heap) (rCore : Core.Result),
-      Core.Eval [] [] (e Core.Val) sCore hCore rCore →
-        ∃ (rCps : CPS.Result) (rClosed : Closed.Result),
-          CPSifyCorrect.CompRLoose rCore rCps ∧
-          Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) rClosed ∧
-          CCCorrect.CompRLoose rCps rClosed := by
-  exact cpsCc_loose_of_nil_specs
-    (cpsExpCorrectNil_of_wf_spec hCpsify core_wf)
-    hCpsToClosedLoose
 
 theorem cpsCc_full_loose_of_nil_specs
     (hCpsify : CPSifyCorrect.CpsExpCorrectNilSpec)
@@ -479,19 +450,6 @@ theorem cpsCc_full_loose_of_cpsify_wf_spec
     (cpsExpCorrectNil_of_wf_spec hCpsify core_wf)
     hCpsToClosedFullLoose
     hWf
-
-theorem cpsCc_loose_of_core_wf
-    (core_wf : ∀ (e : Core.ExpClosed), Core.ExpWf e) :
-    ∀ (e : Core.ExpClosed) (sCore : Core.Closures) (hCore : Core.Heap) (rCore : Core.Result),
-      Core.Eval [] [] (e Core.Val) sCore hCore rCore →
-        ∃ (rCps : CPS.Result) (rClosed : Closed.Result),
-          CPSifyCorrect.CompRLoose rCore rCps ∧
-          Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) rClosed ∧
-          CCCorrect.CompRLoose rCps rClosed := by
-  exact cpsCc_loose_of_cpsify_wf_spec
-    CPSifyCorrect.CpsExp_correct
-    core_wf
-    (CCCorrect.cpsToClosedNilBridgeLoose_of_specs CCCorrect.CcProg_correct_nil_loose)
 
 theorem cpsCc_full_loose_of_core_wf
     (core_wf : ∀ (e : Core.ExpClosed), Core.ExpWf e)

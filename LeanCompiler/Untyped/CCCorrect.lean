@@ -9468,12 +9468,6 @@ def CcProgCorrectNilStrictSpec : Prop :=
         CompR rCps rClosed
 
 /--
-Legacy placeholder for the strict `CompR`-based theorem.
--/
-theorem CcProg_correct_nil_strict : CcProgCorrectNilStrictSpec := by
-  sorry
-
-/--
 Legacy strict correctness shape for full closure conversion (`CC.Full.CcProgFull`).
 -/
 def CcProgFullCorrectNilStrictSpec : Prop :=
@@ -9482,12 +9476,6 @@ def CcProgFullCorrectNilStrictSpec : Prop :=
       ∃ (rClosed : Closed.Result),
         Closed.EvalPr [] (CC.Full.CcProgFull E hWf Closed.Val) rClosed ∧
         CompR rCps rClosed
-
-/--
-Legacy placeholder for the strict full-CC theorem.
--/
-theorem CcProgFull_correct_nil_strict : CcProgFullCorrectNilStrictSpec := by
-  sorry
 
 /--
 Weak Coq-aligned closure-conversion correctness shape:
@@ -9579,24 +9567,6 @@ theorem CcProgFull_correct_nil_of_expWf :
       (r := rClosed)
       hEvalBody
   exact ⟨rClosed, ccProgFull_lift_enough E hWf rClosed hEvalPr, hCompClosed⟩
-
-/--
-Primary placeholder theorem (Coq-aligned): `CompRLoose` post-condition.
--/
-theorem CcProg_correct_nil : CcProgCorrectNilSpec := by
-  sorry
-
-/--
-Primary full-CC placeholder theorem (Coq-aligned): `CompRLoose` post-condition.
--/
-theorem CcProgFull_correct_nil : CcProgFullCorrectNilSpec := by
-  sorry
-
-theorem CcProg_correct_nil_loose : CcProgCorrectNilLooseSpec := by
-  exact CcProg_correct_nil
-
-theorem CcProgFull_correct_nil_loose : CcProgFullCorrectNilLooseSpec := by
-  exact CcProgFull_correct_nil
 
 /--
 Concrete counterexample showing `CcProgCorrectNilStrictSpec` is not derivable from the
