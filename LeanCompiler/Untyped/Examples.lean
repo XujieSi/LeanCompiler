@@ -32,28 +32,28 @@ def econstEqF : Core.ExpClosed :=
   fun _ => (^^7) == (^^8)
 
 def c_eunit : Asm.Prog 4 :=
-  Compile 4 eunit
+  CompileCore 4 eunit
 
 def c_etrue : Asm.Prog 4 :=
-  Compile 4 etrue
+  CompileCore 4 etrue
 
 def c_eidentApp : Asm.Prog 4 :=
-  Compile 4 eidentApp
+  CompileCore 4 eidentApp
 
 def c_ethrow : Asm.Prog 4 :=
-  Compile 4 ethrow
+  CompileCore 4 ethrow
 
 def c_ecatchUnit : Asm.Prog 4 :=
-  Compile 4 ecatchUnit
+  CompileCore 4 ecatchUnit
 
 def c_econstEqT : Asm.Prog 4 :=
-  Compile 4 econstEqT
+  CompileCore 4 econstEqT
 
 def c_econstEqF : Asm.Prog 4 :=
-  Compile 4 econstEqF
+  CompileCore 4 econstEqF
 
 def runCompiled (e : Core.ExpClosed) : Asm.Heap 4 × Asm.Result :=
-  Asm.runPr (Compile 4 e)
+  Asm.runPr (CompileCore 4 e)
 
 def run_eunit : Asm.Heap 4 × Asm.Result :=
   runCompiled eunit

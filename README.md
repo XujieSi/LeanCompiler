@@ -1,67 +1,85 @@
 # LeanCompiler
 
-Lean 4 port scaffold of `ltamer-2026/examples/STLC` with PHOAS-style embeddings.
+LeanCompiler is a Lean 4 project for building and proving a compiler pipeline.
 
-## Repository setup
+This work is inspired by:
+- the original Lambda Tamer project: [https://ltamer.sourceforge.net](https://ltamer.sourceforge.net)
+- Anthropic's compiler-engineering writeup: [https://www.anthropic.com/engineering/building-c-compiler](https://www.anthropic.com/engineering/building-c-compiler)
 
-- Main repo: this directory (`LeanCompiler`)
-- Coq reference repo as submodule: `ltamer-2026` at commit `bd3c01b0a209eef439d6e765a4efb5defdb33735`
+In that Anthropic post, they used vibe coding to implement a C compiler with GCC as a behavioral reference. LeanCompiler takes a different route: we still implement a practical compiler pipeline, but we also formalize semantics and correctness statements in Lean.
 
-## Implemented Lean modules
+## What This Repository Teaches
 
-- `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/STLC/Source.lean`
-  - Source STLC PHOAS syntax (`var : Ty -> Type`), denotation, and term-equivalence interface.
-- `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/STLC/CPS.lean`
-  - CPS language, denotation, and equivalence interface.
-- `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/STLC/CC.lean`
-  - Closure-converted target language and denotation.
-- `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/STLC/CPSify.lean`
-  - CPS type/term translation and logical relation (`LR`).
-  - `splice_correct`, `CpsTerm_correct`, and `CpsTerm_correct_bool` are proved.
-- `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/STLC/CCify.lean`
-  - Closure conversion computation pass (`CcTerm`) with environment packing/unpacking and function hoisting utilities (`splice*`, `inside`, `mapFuncs`).
-  - Uses typed de Bruijn-style reification (`NatVar`) and well-formedness witnesses (`WfTerm`, `WfPrimop`).
-  - Includes proved semantic lemmas for splicing and env pack/unpack helpers (`splicePrim_correct`, `spliceTerm_correct`, `spliceFuncs*_correct`, `inside_correct`, `packTerm_correct`, `unpackTerm_correct`).
-  - `ptermWf` is derived from CPS term equivalence.
-  - `CcTerm_correct` remains an axiom placeholder.
-- `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/STLC/Compile.lean`
-  - `compile` pipeline and `compile_correct` theorem based on `CpsTerm` and `CcTerm`.
-- `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/STLC/Examples.lean`
-  - Ported STLC examples (`fals`, `tru`, `ident`, `first`, `second`, etc.), CPS artifacts, and compile-level sanity lemmas.
+LeanCompiler is designed as an educational codebase for:
+- representing languages with binders (de Bruijn and PHOAS styles)
+- defining executable compiler passes
+- writing relational semantics
+- proving pass-level and end-to-end correctness statements
+- keeping implementation and proof development moving together
 
-### Untyped pipeline (work in progress)
+## High-Level Architecture
 
-- `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/Untyped/Core.lean`
-  - Untyped source-like PHOAS core syntax and big-step relational semantics.
-  - Includes an optional scoped surface syntax layer:
-    - enable with `open scoped LeanCompiler.Untyped.Core.Syntax`
-    - provides forms like `Fun x => e`, `Fix F, x => e`, `Let x := e1 in e2`,
-      `Case e Of x => e1 | y => e2`, `Throw e`, `e Catch x => h`, `^^n`, `e1 == e2`, etc.
-- `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/Untyped/CPS.lean`
-  - CPS language and relational semantics.
-- `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/Untyped/CPSify.lean`
-  - Computational CPS translation.
-- `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/Untyped/CC.lean`
-  - Initial closure-conversion pass scaffold with executable transformation.
-- `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/Untyped/CSE.lean`
-  - Common-subexpression elimination computation over symbolic values.
-- `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/Untyped/Flatten.lean`
-  - Conversion from closed CPS to flat slot-based IR.
-- `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/Untyped/RegAlloc.lean`
-  - Liveness/interference-driven register allocation computation.
-- `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/Untyped/Codegen.lean`
-  - Flat-to-assembly code generation.
-- `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/Untyped/Compiler.lean`
-  - End-to-end compile pipeline wiring.
-- `/Users/six/Projects/lean-repos/LeanCompiler/LeanCompiler/Untyped/Examples.lean`
-  - Untyped example terms, compiled artifacts, and executable smoke outputs.
+The untyped path (the current main focus) is:
 
-Current caveats:
-- Some semantic-correctness theorems are still placeholders.
-- Closure conversion is still an initial executable scaffold, not yet proof-level faithful to the original Coq development.
+`Source` -> `PHOASify` -> `Core` -> `CPSify` -> `CC` -> `CSE` -> `Flatten` -> `RegAlloc` -> `Codegen` -> `Asm`
 
-## Build
+Key distinction:
+- `Source` is first-order de Bruijn syntax.
+- `Core` is PHOAS syntax for easier semantic reasoning.
+- `Compile` is the source-level compiler entrypoint.
+- `CompileCore` is the core-level entrypoint (useful for internal testing/proofs).
+
+## Repository Tour
+
+### Untyped compiler and proofs
+
+- `LeanCompiler/Untyped/Source.lean`
+  - de Bruijn source language, substitution/renaming, source semantics.
+- `LeanCompiler/Untyped/PHOASify.lean`
+  - bridge from `Source` to `Core`, with semantic preservation lemmas.
+- `LeanCompiler/Untyped/Core.lean`
+  - PHOAS language and semantics.
+  - includes optional surface syntax via:
+    - `open scoped LeanCompiler.Untyped.Core.Syntax`
+- `LeanCompiler/Untyped/CPS.lean`, `CPSify.lean`, `CPSifyCorrect.lean`
+  - CPS IR, transformation, and correctness lemmas.
+- `LeanCompiler/Untyped/CC.lean`, `CCWf.lean`, `CCCorrect.lean`
+  - closure conversion and related correctness/well-formedness results.
+- `LeanCompiler/Untyped/CSE.lean`
+  - common subexpression elimination.
+- `LeanCompiler/Untyped/Flat.lean`, `Flatten.lean`
+  - flattened IR and translation from closed terms.
+- `LeanCompiler/Untyped/RegAlloc.lean`
+  - register-allocation dataflow and transformation logic.
+- `LeanCompiler/Untyped/Codegen.lean`, `CodegenCorrect.lean`, `Asm.lean`
+  - assembly generation, machine semantics, and correctness relation.
+- `LeanCompiler/Untyped/Compiler.lean`
+  - full pipeline composition and top-level correctness theorem (`Compile_correct`).
+- `LeanCompiler/Untyped/Examples.lean`
+  - executable sanity examples.
+
+### Typed track (STLC / SysF / STLCPlus / Compose)
+
+These directories provide additional formal-language and compiler experiments in Lean:
+- `LeanCompiler/STLC`
+- `LeanCompiler/SysF`
+- `LeanCompiler/STLCPlus`
+- `LeanCompiler/Compose`
+
+## Build and Run
+
+Build everything:
 
 ```bash
 lake build
 ```
+
+Build untyped examples only:
+
+```bash
+lake build LeanCompiler.Untyped.Examples
+```
+
+## Current Status
+
+The implementation pipeline is largely complete and executable. Some proof surfaces still contain placeholders in parts of the development, so treat this as an actively maintained verified-compiler project rather than a fully closed proof artifact.

@@ -29,10 +29,10 @@ open LeanCompiler.Untyped.Codegen
 open LeanCompiler.Untyped.CodegenCorrect
 open LeanCompiler.Untyped.Asm
 
-def compileFlat (e : Core.ExpClosed) : Flat.Prog :=
+def compileFlatCore (e : Core.ExpClosed) : Flat.Prog :=
   FlattenProg (CseProg (CcProg (CpsExp e)))
 
-noncomputable def compileFlatFull (e : Core.ExpClosed) (hWf : CC.Full.wfE 0 (CpsExp e Nat)) : Flat.Prog :=
+noncomputable def compileFlatCoreFull (e : Core.ExpClosed) (hWf : CC.Full.wfE 0 (CpsExp e Nat)) : Flat.Prog :=
   FlattenProg (CseProg (CC.Full.CcProgFull (CpsExp e) hWf))
 
 /--
@@ -50,37 +50,30 @@ Source compilation pipeline:
 `Flatten ∘ CSE ∘ CcProgFull ∘ CpsExp ∘ Phoasify`,
 with wf evidence constructed from `Phoasify_wf` and `CpsExp_wf`.
 -/
-noncomputable def compileFlatSourceAligned (e : Source.ExpClosed) : Flat.Prog :=
-  compileFlatFull (Phoasify e) (ccFull_wf_of_phoasify e)
+noncomputable def compileFlat (e : Source.ExpClosed) : Flat.Prog :=
+  compileFlatCoreFull (Phoasify e) (ccFull_wf_of_phoasify e)
 
-def Compile (nRegs : Nat) (e : Core.ExpClosed) : Asm.Prog nRegs :=
+def CompileCore (nRegs : Nat) (e : Core.ExpClosed) : Asm.Prog nRegs :=
+  genProg nRegs (compileFlatCore e)
+
+noncomputable def CompileCoreFull (nRegs : Nat) (e : Core.ExpClosed) (hWf : CC.Full.wfE 0 (CpsExp e Nat)) :
+    Asm.Prog nRegs :=
+  genProg nRegs (compileFlatCoreFull e hWf)
+
+noncomputable def Compile (nRegs : Nat) (e : Source.ExpClosed) : Asm.Prog nRegs :=
   genProg nRegs (compileFlat e)
 
-noncomputable def CompileFull (nRegs : Nat) (e : Core.ExpClosed) (hWf : CC.Full.wfE 0 (CpsExp e Nat)) :
-    Asm.Prog nRegs :=
-  genProg nRegs (compileFlatFull e hWf)
-
-def CompileSource (nRegs : Nat) (e : Source.ExpClosed) : Asm.Prog nRegs :=
-  Compile nRegs (Phoasify e)
-
-/--
-Source-level compiler entrypoint used by `Compile_correct`.
--/
-noncomputable def CompileSourceAligned (nRegs : Nat) (e : Source.ExpClosed) : Asm.Prog nRegs :=
-  genProg nRegs (compileFlatSourceAligned e)
-
-noncomputable def CompileSourceFull (nRegs : Nat) (e : Source.ExpClosed)
+noncomputable def CompileFull (nRegs : Nat) (e : Source.ExpClosed)
     (hWf : CC.Full.wfE 0 (CpsExp (Phoasify e) Nat)) : Asm.Prog nRegs :=
-  CompileFull nRegs (Phoasify e) hWf
+  CompileCoreFull nRegs (Phoasify e) hWf
 
-@[simp] theorem compileFlatSourceAligned_eq_compileFlatFull_phoasify
+@[simp] theorem compileFlat_eq_compileFlatCoreFull_phoasify
     (e : Source.ExpClosed) :
-    compileFlatSourceAligned e = compileFlatFull (Phoasify e) (ccFull_wf_of_phoasify e) := rfl
+    compileFlat e = compileFlatCoreFull (Phoasify e) (ccFull_wf_of_phoasify e) := rfl
 
-@[simp] theorem CompileSourceAligned_eq_CompileSourceFull
+@[simp] theorem Compile_eq_CompileFull
     (nRegs : Nat) (e : Source.ExpClosed) :
-    CompileSourceAligned nRegs e =
-      CompileSourceFull nRegs e (ccFull_wf_of_phoasify e) := by
+    Compile nRegs e = CompileFull nRegs e (ccFull_wf_of_phoasify e) := by
   rfl
 
 theorem flattenCseProg_correct
@@ -799,7 +792,7 @@ theorem compileFull_correct_aux
     (nRegs : Nat) (e : Core.ExpClosed) (s : Core.Closures) (h1 : Core.Heap) (rCore : Core.Result) :
     Core.Eval [] [] (e Core.Val) s h1 rCore →
       ∃ (h2 : Asm.Heap nRegs) (rAsm : Asm.Result),
-        Asm.EvalPr (CompileFull nRegs e (hWf e)) h2 rAsm ∧ CompR h2 rCore rAsm := by
+        Asm.EvalPr (CompileCoreFull nRegs e (hWf e)) h2 rAsm ∧ CompR h2 rCore rAsm := by
   intro hEval
   rcases cpsCc_full_loose e s h1 rCore hEval with ⟨rCps, rClosed, hCompRLoose, hCc, hCompCc⟩
   have hCse :
@@ -810,21 +803,21 @@ theorem compileFull_correct_aux
       (ccFull_wf e)
       hCc
   have hFlat :
-      Flat.evalPr (compileFlatFull e (hWf e)) (toFlatResult rClosed) := by
-    simpa [compileFlatFull] using
+      Flat.evalPr (compileFlatCoreFull e (hWf e)) (toFlatResult rClosed) := by
+    simpa [compileFlatCoreFull] using
       (flattenCseProg_correct
         (P := CC.Full.CcProgFull (CpsExp e) (hWf e))
         (r := rClosed)
         (ccFull_wf e)
         hCse)
-  rcases codegen_correct_rel nRegs (compileFlatFull e (hWf e)) (toFlatResult rClosed) hFlat with
+  rcases codegen_correct_rel nRegs (compileFlatCoreFull e (hWf e)) (toFlatResult rClosed) hFlat with
     ⟨h2, rAsm, hAsm, hCompCodegen⟩
   have hCompFlat : Flatten.CompRLoose rClosed (toFlatResult rClosed) :=
     Flatten.compRLoose_toFlatResult rClosed
   have hCompCoreAsm : CompR h2 rCore rAsm :=
     compRLoose_ccRLoose_flattenRLoose_codegenR_to_compR
       (h := h2) hCompRLoose hCompCc hCompFlat hCompCodegen
-  exact ⟨h2, rAsm, by simpa [CompileFull] using hAsm, hCompCoreAsm⟩
+  exact ⟨h2, rAsm, by simpa [CompileCoreFull] using hAsm, hCompCoreAsm⟩
 
 theorem ccFull_wf_of_cps_wf
     (cps_wf : ∀ (e : Core.ExpClosed), CPS.ExpWf (CpsExp e)) :
@@ -852,12 +845,12 @@ theorem ccClosed_wf_of_core_wf
   intro e
   exact CC.Full.CcProgFull_wf (E := CpsExp e) ((ccFull_wf_of_core_wf core_wf) e)
 
-theorem CompileFull_correct_of_core_wf
+theorem CompileCoreFull_correct_of_core_wf
     (core_wf : ∀ (e : Core.ExpClosed), Core.ExpWf e)
     (nRegs : Nat) (e : Core.ExpClosed) (s : Core.Closures) (h1 : Core.Heap) (r1 : Core.Result) :
     Core.Eval [] [] (e Core.Val) s h1 r1 →
       ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
-        Asm.EvalPr (CompileFull nRegs e ((ccFull_wf_of_core_wf core_wf) e)) h2 r2 ∧ CompR h2 r1 r2 := by
+        Asm.EvalPr (CompileCoreFull nRegs e ((ccFull_wf_of_core_wf core_wf) e)) h2 r2 ∧ CompR h2 r1 r2 := by
   intro hEval
   exact compileFull_correct_aux
     (hWf := ccFull_wf_of_core_wf core_wf)
@@ -869,12 +862,12 @@ theorem CompileFull_correct_of_core_wf
     (nRegs := nRegs) (e := e) (s := s) (h1 := h1) (rCore := r1)
     hEval
 
-theorem CompileSourceFull_correct
+theorem CompileFull_correct
     (nRegs : Nat) (e : Source.ExpClosed) (hOut : Source.Heap) (rSrc : Source.Result) :
     Source.Eval [] e hOut rSrc →
     Source.isSource e →
       ∃ (h2 : Asm.Heap nRegs) (rAsm : Asm.Result),
-        Asm.EvalPr (CompileSourceFull nRegs e (ccFull_wf_of_phoasify e)) h2 rAsm ∧
+        Asm.EvalPr (CompileFull nRegs e (ccFull_wf_of_phoasify e)) h2 rAsm ∧
         CompRS h2 rSrc rAsm := by
   intro hEval hSource
   rcases Phoasify_correct e hOut rSrc hEval hSource with
@@ -903,8 +896,8 @@ theorem CompileSourceFull_correct
       hCcWf
       hCc
   have hFlat :
-      Flat.evalPr (compileFlatSourceAligned e) (toFlatResult rClosed) := by
-    simpa [compileFlatSourceAligned, compileFlatFull] using
+      Flat.evalPr (compileFlat e) (toFlatResult rClosed) := by
+    simpa [compileFlat, compileFlatCoreFull] using
       (flattenCseProg_correct
         (P := CC.Full.CcProgFull (CpsExp (Phoasify e)) (ccFull_wf_of_phoasify e))
         (r := rClosed)
@@ -913,7 +906,7 @@ theorem CompileSourceFull_correct
   rcases
       (codegen_correct_rel_of_ported_placeholder
         (nRegs := nRegs)
-        (pr := compileFlatSourceAligned e)
+        (pr := compileFlat e)
         (rFlat := toFlatResult rClosed)
         hFlat) with
     ⟨h2, rAsm, hAsm, hCompCodegen⟩
@@ -927,7 +920,7 @@ theorem CompileSourceFull_correct
       hCompFlat
       hCompCodegen
   refine ⟨h2, rAsm, ?_, ?_⟩
-  · simpa [CompileSourceFull, CompileFull, compileFlatSourceAligned] using hAsm
+  · simpa [CompileFull, CompileCoreFull, compileFlat] using hAsm
   · exact compR_trans (h := h2) hCompSrcCore hCompCoreAsm
 
 theorem Compile_correct
@@ -935,11 +928,11 @@ theorem Compile_correct
     Source.Eval [] e hOut rSrc →
     Source.isSource e →
       ∃ (h2 : Asm.Heap nRegs) (rAsm : Asm.Result),
-        Asm.EvalPr (CompileSourceAligned nRegs e) h2 rAsm ∧
+        Asm.EvalPr (Compile nRegs e) h2 rAsm ∧
         CompRS h2 rSrc rAsm := by
   intro hEval hSource
   rcases
-      (CompileSourceFull_correct
+      (CompileFull_correct
         (nRegs := nRegs)
         (e := e)
         (hOut := hOut)
@@ -947,7 +940,7 @@ theorem Compile_correct
         hEval hSource) with
     ⟨h2, rAsm, hAsm, hComp⟩
   refine ⟨h2, rAsm, ?_, hComp⟩
-  simpa [CompileSourceAligned_eq_CompileSourceFull] using hAsm
+  simpa [Compile_eq_CompileFull] using hAsm
 
 end Correctness
 
