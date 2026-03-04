@@ -1098,6 +1098,14 @@ theorem ccomp_ref_eq {nRegs : Nat}
   cases hComp
   rfl
 
+theorem ccomp_base_eq {nRegs : Nat}
+    {fs : List Flat.Func} {scratch top : Nat} {hf : List Flat.Val} {ha : Asm.Heap nRegs}
+    {b : LeanCompiler.Untyped.Base.Base} {w : Nat}
+    (hComp : CComp fs scratch top hf ha (.VBase b) w) :
+    w = LeanCompiler.Untyped.Base.encode b := by
+  cases hComp
+  rfl
+
 theorem ccomp_pair_left {nRegs : Nat}
     {fs : List Flat.Func} {scratch top : Nat} {hf : List Flat.Val} {ha : Asm.Heap nRegs}
     {v1 v2 : Flat.Val} {a : Nat}
@@ -2275,6 +2283,551 @@ theorem stateOk_after_genPrimop_inr {nRegs : Nat}
           simpa using
             (evalIs_cons_inl
               (rs := rs) (h := ha2) (rs' := st.1) (h' := st.2)
+              (i := .Assgn (genSlotL nRegs dst) (.RReg (hptr nRegs)))
+              (is := [.Inc (hptr nRegs) 4]) hEval3)
+        rw [hStep3]
+        have hStep4 :
+            Asm.evalIs st.1 st.2 [.Inc (hptr nRegs) 4] =
+            Asm.evalIs (Asm.setReg st.1 (hptr nRegs) (top + 4)) st.2 [] := by
+          simpa using
+            (evalIs_cons_inl
+              (rs := st.1) (h := st.2)
+              (rs' := Asm.setReg st.1 (hptr nRegs) (top + 4)) (h' := st.2)
+              (i := .Inc (hptr nRegs) 4) (is := []) hEval4)
+        rw [hStep4]
+        rfl
+  constructor
+  · rw [hEval]
+  · rw [hEval]
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    · rw [Asm.setReg_size]
+      exact hSizeSt
+    · exact Asm.getReg_setReg_eq
+        (rs := st.1) (r := hptr nRegs) (v := top + 4) (by
+          simpa [hptr, hSizeSt] using (show 0 < st.1.size by
+            rw [hSizeSt]
+            omega))
+    · rw [Asm.getReg_setReg_ne (rs := st.1) (r := hptr nRegs) (s := rptr nRegs) (v := top + 4) (by
+        intro hEq
+        have : (0 : Nat) = 1 := by
+          simpa [hptr, rptr] using congrArg Fin.val hEq
+        omega)]
+      exact hRptrSt
+    · simpa using stateOk_slotsLen hState
+    · have := stateOk_heapBase_le_top hState
+      omega
+    · have hMod := stateOk_top_mod hState
+      omega
+    · exact slotsOk_after_setHptr (hSlots := hSlotsTop) (hLe := Nat.le_refl _)
+    · exact hHeapTop
+
+set_option maxHeartbeats 800000 in
+theorem stateOk_after_genPrimop_eq_true {nRegs : Nat}
+    {fs : List Flat.Func} {scratch top : Nat} {hf : List Flat.Val}
+    {sls : List (Option Flat.Val)} {rs : Asm.Regs nRegs} {ha : Asm.Heap nRegs}
+    {dst : Nat} {x y : Flat.Var} {b : LeanCompiler.Untyped.Base.Base}
+    (hState : StateOk fs scratch top hf sls rs ha)
+    (hDst : dst < sls.length)
+    (hGetX : Flat.get sls x = some (.VBase b))
+    (hGetY : Flat.get sls y = some (.VBase b)) :
+    (Asm.evalIs rs ha (genPrimop nRegs fs (genSlotL nRegs dst) (.Eq x y))).2.2 = none ∧
+    StateOk fs scratch (top + 4) hf (Flat.updateAt sls dst (some (.VInr .VUnit)))
+      (Asm.evalIs rs ha (genPrimop nRegs fs (genSlotL nRegs dst) (.Eq x y))).1
+      (Asm.evalIs rs ha (genPrimop nRegs fs (genSlotL nRegs dst) (.Eq x y))).2.1 := by
+  let rs1 := Asm.setReg rs (tmp nRegs) 1
+  let ha1 := Asm.heapSet ha top 1
+  let st := Asm.set rs1 ha1 (genSlotL nRegs dst) top
+  have hCompX :
+      CComp fs scratch top hf ha (.VBase b) (Asm.get rs ha (genVar nRegs fs x)) :=
+    ccomp_of_genVar (hState := hState) hGetX
+  have hCompY :
+      CComp fs scratch top hf ha (.VBase b) (Asm.get rs ha (genVar nRegs fs y)) :=
+    ccomp_of_genVar (hState := hState) hGetY
+  have hEncX : Asm.get rs ha (genVar nRegs fs x) = LeanCompiler.Untyped.Base.encode b :=
+    ccomp_base_eq hCompX
+  have hEncY : Asm.get rs ha (genVar nRegs fs y) = LeanCompiler.Untyped.Base.encode b :=
+    ccomp_base_eq hCompY
+  have hState1 : StateOk fs scratch top hf sls rs1 ha := by
+    dsimp [rs1]
+    exact stateOk_after_setTmp hState 1
+  have hState2 : StateOk fs scratch top hf sls rs1 ha1 := by
+    dsimp [ha1]
+    exact stateOk_after_heapSet_nonref (hState := hState1) (hGe := Nat.le_refl _) (by
+      intro hZero
+      have hMod := stateOk_top_mod hState1
+      omega)
+  have hDstSlot : dst < scratch :=
+    Nat.lt_of_lt_of_le hDst (stateOk_slotsLen hState)
+  have hResComp : CComp fs scratch (top + 4) hf ha1 (.VInr .VUnit) top := by
+    dsimp [ha1]
+    exact ccomp_inr_unit_at_top
+      (hBase := stateOk_heapBase_le_top hState)
+      (hMod := stateOk_top_mod hState)
+  have hSlotsTop :
+      SlotsOk fs scratch (top + 4) hf (Flat.updateAt sls dst (some (.VInr .VUnit)))
+        st.1 st.2 := by
+    dsimp [st]
+    exact slotsOk_after_setSlot_at_top
+      (hSlots := stateOk_slotsOk hState2)
+      (hSize := stateOk_regsSize hState2)
+      (hLt := hDst) (hSlot := hDstSlot) (hTopLe := show top ≤ top + 4 by omega) hResComp
+  have hHeapOld : HeapOk fs scratch top hf st.2 := by
+    dsimp [st]
+    exact heapOk_after_setSlot (hHeap := stateOk_heapOk hState2) (hSlot := hDstSlot)
+  have hHeapTop : HeapOk fs scratch (top + 4) hf st.2 :=
+    heapOk_increase_top (hHeap := hHeapOld) (hLe := by omega)
+  have hSizeSt : st.1.size = 4 + nRegs := by
+    simpa [st] using
+      (show (Asm.set rs1 ha1 (genSlotL nRegs dst) top).1.size = 4 + nRegs by
+        rw [regsSize_after_setSlot]
+        exact stateOk_regsSize hState2)
+  have hRptrSt : Asm.getReg st.1 (rptr nRegs) = refAddr scratch hf.length := by
+    simpa [st] using
+      (show Asm.getReg (Asm.set rs1 ha1 (genSlotL nRegs dst) top).1 (rptr nRegs) =
+          refAddr scratch hf.length by
+        rw [rptr_after_setSlot]
+        exact stateOk_rptr hState2)
+  have hEval :
+      Asm.evalIs rs ha (genPrimop nRegs fs (genSlotL nRegs dst) (.Eq x y)) =
+        (Asm.setReg st.1 (hptr nRegs) (top + 4), st.2, none) := by
+    have hTopReg : rs[0]?.getD 0 = top := by
+      simpa [Asm.getReg, hptr] using stateOk_hptr hState
+    have hTopReg1 : rs1[0]?.getD 0 = top := by
+      simpa [rs1, Asm.getReg, hptr] using stateOk_hptr hState1
+    have hTmpReg1 : Asm.getReg rs1 (tmp nRegs) = 1 := by
+      dsimp [rs1]
+      exact Asm.getReg_setReg_eq
+        (rs := rs) (r := tmp nRegs) (v := 1) (by
+          simpa [tmp, stateOk_regsSize hState] using (show 2 < rs.size by
+            rw [stateOk_regsSize hState]
+            omega))
+    have hTmpReg1' : rs1[2]?.getD 0 = 1 := by
+      simpa [Asm.getReg, tmp] using hTmpReg1
+    have hEqVals : Asm.get rs ha (genVar nRegs fs x) = Asm.get rs ha (genVar nRegs fs y) := by
+      rw [hEncX, hEncY]
+    have hEqVals' :
+        (match
+            match x with
+            | .FuncVar l => Asm.Rval.RImm (genLabel fs l)
+            | .Slot sl =>
+                match genSlotAux nRegs sl with
+                | some f => Asm.Rval.RReg ⟨4 + f.1, Nat.add_lt_add_left f.2 4⟩
+                | none => Asm.Rval.RMemImm (sl - nRegs)
+          with
+          | .RImm l => l
+          | .RReg r => rs[↑r]?.getD 0
+          | .RMemReg r n => ha[rs[↑r]?.getD 0 + n]?.getD 0
+          | .RMemImm n => ha[n]?.getD 0) =
+        (match
+            match y with
+            | .FuncVar l => Asm.Rval.RImm (genLabel fs l)
+            | .Slot sl =>
+                match genSlotAux nRegs sl with
+                | some f => Asm.Rval.RReg ⟨4 + f.1, Nat.add_lt_add_left f.2 4⟩
+                | none => Asm.Rval.RMemImm (sl - nRegs)
+          with
+          | .RImm l => l
+          | .RReg r => rs[↑r]?.getD 0
+          | .RMemReg r n => ha[rs[↑r]?.getD 0 + n]?.getD 0
+          | .RMemImm n => ha[n]?.getD 0) := by
+      simpa [Asm.get, genVar, genSlotR] using hEqVals
+    have hEval1 :
+        Asm.evalI rs ha (.Eq (tmp nRegs) (genVar nRegs fs x) (genVar nRegs fs y)) = .inl (rs1, ha) := by
+      dsimp [rs1]
+      have hBit :
+          (if
+              (match
+                  match x with
+                  | .FuncVar l => Asm.Rval.RImm (genLabel fs l)
+                  | .Slot sl =>
+                      match genSlotAux nRegs sl with
+                      | some f => Asm.Rval.RReg ⟨4 + f.1, Nat.add_lt_add_left f.2 4⟩
+                      | none => Asm.Rval.RMemImm (sl - nRegs)
+                with
+                | .RImm l => l
+                | .RReg r => rs[↑r]?.getD 0
+                | .RMemReg r n => ha[rs[↑r]?.getD 0 + n]?.getD 0
+                | .RMemImm n => ha[n]?.getD 0) =
+                match
+                  match y with
+                  | .FuncVar l => Asm.Rval.RImm (genLabel fs l)
+                  | .Slot sl =>
+                      match genSlotAux nRegs sl with
+                      | some f => Asm.Rval.RReg ⟨4 + f.1, Nat.add_lt_add_left f.2 4⟩
+                      | none => Asm.Rval.RMemImm (sl - nRegs)
+                with
+                | .RImm l => l
+                | .RReg r => rs[↑r]?.getD 0
+                | .RMemReg r n => ha[rs[↑r]?.getD 0 + n]?.getD 0
+                | .RMemImm n => ha[n]?.getD 0 then
+            1
+          else
+            0) = 1 := by
+        simpa [if_pos hEqVals']
+      simp [Asm.evalI]
+      exact congrArg (Array.setIfInBounds rs 2) hBit
+    have hEval2 :
+        Asm.evalI rs1 ha (.Assgn (.LMemReg (hptr nRegs) 0) (.RReg (tmp nRegs))) = .inl (rs1, ha1) := by
+      dsimp [ha1]
+      simp [Asm.evalI, Asm.set, hTopReg1, hTmpReg1']
+    cases hdst : genSlot' nRegs dst with
+    | some f =>
+        have hdst' : genSlotAux nRegs dst = some f := by
+          simpa [genSlot'] using hdst
+        have hHptrSt : Asm.getReg st.1 (hptr nRegs) = top := by
+          simpa [st, genSlotL, genSlot', hdst', Asm.set] using
+            (show Asm.getReg (Asm.setReg rs1 (regOfSlot nRegs f) top) (hptr nRegs) = top by
+              rw [Asm.getReg_setReg_ne (rs := rs1) (r := regOfSlot nRegs f) (s := hptr nRegs)
+                (v := top) (by simpa [eq_comm] using regOfSlot_ne_hptr f)]
+              exact stateOk_hptr hState1)
+        have hEval3 :
+            Asm.evalI rs1 ha1 (.Assgn (genSlotL nRegs dst) (.RReg (hptr nRegs))) = .inl st := by
+          dsimp [st]
+          simp [Asm.evalI, Asm.set, genSlotL, genSlot', hdst', hTopReg1]
+        have hEval4 :
+            Asm.evalI st.1 st.2 (.Inc (hptr nRegs) 4) =
+              .inl (Asm.setReg st.1 (hptr nRegs) (top + 4), st.2) := by
+          simp [Asm.evalI]
+          simpa [Asm.setReg, Asm.getReg, hptr] using
+            congrArg (fun n => Array.setIfInBounds st.1 0 (n + 4)) hHptrSt
+        change Asm.evalIs rs ha
+            [ .Eq (tmp nRegs) (genVar nRegs fs x) (genVar nRegs fs y)
+            , .Assgn (.LMemReg (hptr nRegs) 0) (.RReg (tmp nRegs))
+            , .Assgn (genSlotL nRegs dst) (.RReg (hptr nRegs))
+            , .Inc (hptr nRegs) 4
+            ] =
+          (Asm.setReg st.1 (hptr nRegs) (top + 4), st.2, none)
+        rw [evalIs_cons_inl hEval1, evalIs_cons_inl hEval2]
+        have hStep3 :
+            Asm.evalIs rs1 ha1
+              [ .Assgn (genSlotL nRegs dst) (.RReg (hptr nRegs))
+              , .Inc (hptr nRegs) 4
+              ] =
+            Asm.evalIs st.1 st.2 [.Inc (hptr nRegs) 4] := by
+          simpa using
+            (evalIs_cons_inl
+              (rs := rs1) (h := ha1) (rs' := st.1) (h' := st.2)
+              (i := .Assgn (genSlotL nRegs dst) (.RReg (hptr nRegs)))
+              (is := [.Inc (hptr nRegs) 4]) hEval3)
+        rw [hStep3]
+        have hStep4 :
+            Asm.evalIs st.1 st.2 [.Inc (hptr nRegs) 4] =
+            Asm.evalIs (Asm.setReg st.1 (hptr nRegs) (top + 4)) st.2 [] := by
+          simpa using
+            (evalIs_cons_inl
+              (rs := st.1) (h := st.2)
+              (rs' := Asm.setReg st.1 (hptr nRegs) (top + 4)) (h' := st.2)
+              (i := .Inc (hptr nRegs) 4) (is := []) hEval4)
+        rw [hStep4]
+        rfl
+    | none =>
+        have hdst' : genSlotAux nRegs dst = none := by
+          simpa [genSlot'] using hdst
+        have hHptrSt : Asm.getReg st.1 (hptr nRegs) = top := by
+          simpa [st, genSlotL, genSlot', hdst', Asm.set] using stateOk_hptr hState1
+        have hEval3 :
+            Asm.evalI rs1 ha1 (.Assgn (genSlotL nRegs dst) (.RReg (hptr nRegs))) = .inl st := by
+          dsimp [st]
+          simp [Asm.evalI, Asm.set, genSlotL, genSlot', hdst', hTopReg1]
+        have hEval4 :
+            Asm.evalI st.1 st.2 (.Inc (hptr nRegs) 4) =
+              .inl (Asm.setReg st.1 (hptr nRegs) (top + 4), st.2) := by
+          simp [Asm.evalI]
+          simpa [Asm.setReg, Asm.getReg, hptr] using
+            congrArg (fun n => Array.setIfInBounds st.1 0 (n + 4)) hHptrSt
+        change Asm.evalIs rs ha
+            [ .Eq (tmp nRegs) (genVar nRegs fs x) (genVar nRegs fs y)
+            , .Assgn (.LMemReg (hptr nRegs) 0) (.RReg (tmp nRegs))
+            , .Assgn (genSlotL nRegs dst) (.RReg (hptr nRegs))
+            , .Inc (hptr nRegs) 4
+            ] =
+          (Asm.setReg st.1 (hptr nRegs) (top + 4), st.2, none)
+        rw [evalIs_cons_inl hEval1, evalIs_cons_inl hEval2]
+        have hStep3 :
+            Asm.evalIs rs1 ha1
+              [ .Assgn (genSlotL nRegs dst) (.RReg (hptr nRegs))
+              , .Inc (hptr nRegs) 4
+              ] =
+            Asm.evalIs st.1 st.2 [.Inc (hptr nRegs) 4] := by
+          simpa using
+            (evalIs_cons_inl
+              (rs := rs1) (h := ha1) (rs' := st.1) (h' := st.2)
+              (i := .Assgn (genSlotL nRegs dst) (.RReg (hptr nRegs)))
+              (is := [.Inc (hptr nRegs) 4]) hEval3)
+        rw [hStep3]
+        have hStep4 :
+            Asm.evalIs st.1 st.2 [.Inc (hptr nRegs) 4] =
+            Asm.evalIs (Asm.setReg st.1 (hptr nRegs) (top + 4)) st.2 [] := by
+          simpa using
+            (evalIs_cons_inl
+              (rs := st.1) (h := st.2)
+              (rs' := Asm.setReg st.1 (hptr nRegs) (top + 4)) (h' := st.2)
+              (i := .Inc (hptr nRegs) 4) (is := []) hEval4)
+        rw [hStep4]
+        rfl
+  constructor
+  · rw [hEval]
+  · rw [hEval]
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    · rw [Asm.setReg_size]
+      exact hSizeSt
+    · exact Asm.getReg_setReg_eq
+        (rs := st.1) (r := hptr nRegs) (v := top + 4) (by
+          simpa [hptr, hSizeSt] using (show 0 < st.1.size by
+            rw [hSizeSt]
+            omega))
+    · rw [Asm.getReg_setReg_ne (rs := st.1) (r := hptr nRegs) (s := rptr nRegs) (v := top + 4) (by
+        intro hEq
+        have : (0 : Nat) = 1 := by
+          simpa [hptr, rptr] using congrArg Fin.val hEq
+        omega)]
+      exact hRptrSt
+    · simpa using stateOk_slotsLen hState
+    · have := stateOk_heapBase_le_top hState
+      omega
+    · have hMod := stateOk_top_mod hState
+      omega
+    · exact slotsOk_after_setHptr (hSlots := hSlotsTop) (hLe := Nat.le_refl _)
+    · exact hHeapTop
+
+set_option maxHeartbeats 800000 in
+theorem stateOk_after_genPrimop_eq_false {nRegs : Nat}
+    {fs : List Flat.Func} {scratch top : Nat} {hf : List Flat.Val}
+    {sls : List (Option Flat.Val)} {rs : Asm.Regs nRegs} {ha : Asm.Heap nRegs}
+    {dst : Nat} {x y : Flat.Var}
+    {b1 b2 : LeanCompiler.Untyped.Base.Base}
+    (hState : StateOk fs scratch top hf sls rs ha)
+    (hDst : dst < sls.length)
+    (hGetX : Flat.get sls x = some (.VBase b1))
+    (hGetY : Flat.get sls y = some (.VBase b2))
+    (hNe : b1 ≠ b2) :
+    (Asm.evalIs rs ha (genPrimop nRegs fs (genSlotL nRegs dst) (.Eq x y))).2.2 = none ∧
+    StateOk fs scratch (top + 4) hf (Flat.updateAt sls dst (some (.VInl .VUnit)))
+      (Asm.evalIs rs ha (genPrimop nRegs fs (genSlotL nRegs dst) (.Eq x y))).1
+      (Asm.evalIs rs ha (genPrimop nRegs fs (genSlotL nRegs dst) (.Eq x y))).2.1 := by
+  let rs1 := Asm.setReg rs (tmp nRegs) 0
+  let ha1 := Asm.heapSet ha top 0
+  let st := Asm.set rs1 ha1 (genSlotL nRegs dst) top
+  have hCompX :
+      CComp fs scratch top hf ha (.VBase b1) (Asm.get rs ha (genVar nRegs fs x)) :=
+    ccomp_of_genVar (hState := hState) hGetX
+  have hCompY :
+      CComp fs scratch top hf ha (.VBase b2) (Asm.get rs ha (genVar nRegs fs y)) :=
+    ccomp_of_genVar (hState := hState) hGetY
+  have hEncX : Asm.get rs ha (genVar nRegs fs x) = LeanCompiler.Untyped.Base.encode b1 :=
+    ccomp_base_eq hCompX
+  have hEncY : Asm.get rs ha (genVar nRegs fs y) = LeanCompiler.Untyped.Base.encode b2 :=
+    ccomp_base_eq hCompY
+  have hState1 : StateOk fs scratch top hf sls rs1 ha := by
+    dsimp [rs1]
+    exact stateOk_after_setTmp hState 0
+  have hState2 : StateOk fs scratch top hf sls rs1 ha1 := by
+    dsimp [ha1]
+    exact stateOk_after_heapSet_nonref (hState := hState1) (hGe := Nat.le_refl _) (by
+      intro hZero
+      have hMod := stateOk_top_mod hState1
+      omega)
+  have hDstSlot : dst < scratch :=
+    Nat.lt_of_lt_of_le hDst (stateOk_slotsLen hState)
+  have hResComp : CComp fs scratch (top + 4) hf ha1 (.VInl .VUnit) top := by
+    dsimp [ha1]
+    exact ccomp_inl_unit_at_top
+      (hBase := stateOk_heapBase_le_top hState)
+      (hMod := stateOk_top_mod hState)
+  have hSlotsTop :
+      SlotsOk fs scratch (top + 4) hf (Flat.updateAt sls dst (some (.VInl .VUnit)))
+        st.1 st.2 := by
+    dsimp [st]
+    exact slotsOk_after_setSlot_at_top
+      (hSlots := stateOk_slotsOk hState2)
+      (hSize := stateOk_regsSize hState2)
+      (hLt := hDst) (hSlot := hDstSlot) (hTopLe := show top ≤ top + 4 by omega) hResComp
+  have hHeapOld : HeapOk fs scratch top hf st.2 := by
+    dsimp [st]
+    exact heapOk_after_setSlot (hHeap := stateOk_heapOk hState2) (hSlot := hDstSlot)
+  have hHeapTop : HeapOk fs scratch (top + 4) hf st.2 :=
+    heapOk_increase_top (hHeap := hHeapOld) (hLe := by omega)
+  have hSizeSt : st.1.size = 4 + nRegs := by
+    simpa [st] using
+      (show (Asm.set rs1 ha1 (genSlotL nRegs dst) top).1.size = 4 + nRegs by
+        rw [regsSize_after_setSlot]
+        exact stateOk_regsSize hState2)
+  have hRptrSt : Asm.getReg st.1 (rptr nRegs) = refAddr scratch hf.length := by
+    simpa [st] using
+      (show Asm.getReg (Asm.set rs1 ha1 (genSlotL nRegs dst) top).1 (rptr nRegs) =
+          refAddr scratch hf.length by
+        rw [rptr_after_setSlot]
+        exact stateOk_rptr hState2)
+  have hEval :
+      Asm.evalIs rs ha (genPrimop nRegs fs (genSlotL nRegs dst) (.Eq x y)) =
+        (Asm.setReg st.1 (hptr nRegs) (top + 4), st.2, none) := by
+    have hTopReg : rs[0]?.getD 0 = top := by
+      simpa [Asm.getReg, hptr] using stateOk_hptr hState
+    have hTopReg1 : rs1[0]?.getD 0 = top := by
+      simpa [rs1, Asm.getReg, hptr] using stateOk_hptr hState1
+    have hTmpReg1 : Asm.getReg rs1 (tmp nRegs) = 0 := by
+      dsimp [rs1]
+      exact Asm.getReg_setReg_eq
+        (rs := rs) (r := tmp nRegs) (v := 0) (by
+          simpa [tmp, stateOk_regsSize hState] using (show 2 < rs.size by
+            rw [stateOk_regsSize hState]
+            omega))
+    have hTmpReg1' : rs1[2]?.getD 0 = 0 := by
+      simpa [Asm.getReg, tmp] using hTmpReg1
+    have hEncNe : LeanCompiler.Untyped.Base.encode b1 ≠ LeanCompiler.Untyped.Base.encode b2 := by
+      intro hEq
+      apply hNe
+      exact LeanCompiler.Untyped.Base.encode_inj hEq
+    have hNeVals : Asm.get rs ha (genVar nRegs fs x) ≠ Asm.get rs ha (genVar nRegs fs y) := by
+      rw [hEncX, hEncY]
+      exact hEncNe
+    have hNeVals' :
+        (match
+            match x with
+            | .FuncVar l => Asm.Rval.RImm (genLabel fs l)
+            | .Slot sl =>
+                match genSlotAux nRegs sl with
+                | some f => Asm.Rval.RReg ⟨4 + f.1, Nat.add_lt_add_left f.2 4⟩
+                | none => Asm.Rval.RMemImm (sl - nRegs)
+          with
+          | .RImm l => l
+          | .RReg r => rs[↑r]?.getD 0
+          | .RMemReg r n => ha[rs[↑r]?.getD 0 + n]?.getD 0
+          | .RMemImm n => ha[n]?.getD 0) ≠
+        (match
+            match y with
+            | .FuncVar l => Asm.Rval.RImm (genLabel fs l)
+            | .Slot sl =>
+                match genSlotAux nRegs sl with
+                | some f => Asm.Rval.RReg ⟨4 + f.1, Nat.add_lt_add_left f.2 4⟩
+                | none => Asm.Rval.RMemImm (sl - nRegs)
+          with
+          | .RImm l => l
+          | .RReg r => rs[↑r]?.getD 0
+          | .RMemReg r n => ha[rs[↑r]?.getD 0 + n]?.getD 0
+          | .RMemImm n => ha[n]?.getD 0) := by
+      simpa [Asm.get, genVar, genSlotR] using hNeVals
+    have hEval1 :
+        Asm.evalI rs ha (.Eq (tmp nRegs) (genVar nRegs fs x) (genVar nRegs fs y)) = .inl (rs1, ha) := by
+      dsimp [rs1]
+      have hBit :
+          (if
+              (match
+                  match x with
+                  | .FuncVar l => Asm.Rval.RImm (genLabel fs l)
+                  | .Slot sl =>
+                      match genSlotAux nRegs sl with
+                      | some f => Asm.Rval.RReg ⟨4 + f.1, Nat.add_lt_add_left f.2 4⟩
+                      | none => Asm.Rval.RMemImm (sl - nRegs)
+                with
+                | .RImm l => l
+                | .RReg r => rs[↑r]?.getD 0
+                | .RMemReg r n => ha[rs[↑r]?.getD 0 + n]?.getD 0
+                | .RMemImm n => ha[n]?.getD 0) =
+                match
+                  match y with
+                  | .FuncVar l => Asm.Rval.RImm (genLabel fs l)
+                  | .Slot sl =>
+                      match genSlotAux nRegs sl with
+                      | some f => Asm.Rval.RReg ⟨4 + f.1, Nat.add_lt_add_left f.2 4⟩
+                      | none => Asm.Rval.RMemImm (sl - nRegs)
+                with
+                | .RImm l => l
+                | .RReg r => rs[↑r]?.getD 0
+                | .RMemReg r n => ha[rs[↑r]?.getD 0 + n]?.getD 0
+                | .RMemImm n => ha[n]?.getD 0 then
+            1
+          else
+            0) = 0 := by
+        simpa [if_neg hNeVals']
+      simp [Asm.evalI]
+      exact congrArg (Array.setIfInBounds rs 2) hBit
+    have hEval2 :
+        Asm.evalI rs1 ha (.Assgn (.LMemReg (hptr nRegs) 0) (.RReg (tmp nRegs))) = .inl (rs1, ha1) := by
+      dsimp [ha1]
+      simp [Asm.evalI, Asm.set, hTopReg1, hTmpReg1']
+    cases hdst : genSlot' nRegs dst with
+    | some f =>
+        have hdst' : genSlotAux nRegs dst = some f := by
+          simpa [genSlot'] using hdst
+        have hHptrSt : Asm.getReg st.1 (hptr nRegs) = top := by
+          simpa [st, genSlotL, genSlot', hdst', Asm.set] using
+            (show Asm.getReg (Asm.setReg rs1 (regOfSlot nRegs f) top) (hptr nRegs) = top by
+              rw [Asm.getReg_setReg_ne (rs := rs1) (r := regOfSlot nRegs f) (s := hptr nRegs)
+                (v := top) (by simpa [eq_comm] using regOfSlot_ne_hptr f)]
+              exact stateOk_hptr hState1)
+        have hEval3 :
+            Asm.evalI rs1 ha1 (.Assgn (genSlotL nRegs dst) (.RReg (hptr nRegs))) = .inl st := by
+          dsimp [st]
+          simp [Asm.evalI, Asm.set, genSlotL, genSlot', hdst', hTopReg1]
+        have hEval4 :
+            Asm.evalI st.1 st.2 (.Inc (hptr nRegs) 4) =
+              .inl (Asm.setReg st.1 (hptr nRegs) (top + 4), st.2) := by
+          simp [Asm.evalI]
+          simpa [Asm.setReg, Asm.getReg, hptr] using
+            congrArg (fun n => Array.setIfInBounds st.1 0 (n + 4)) hHptrSt
+        change Asm.evalIs rs ha
+            [ .Eq (tmp nRegs) (genVar nRegs fs x) (genVar nRegs fs y)
+            , .Assgn (.LMemReg (hptr nRegs) 0) (.RReg (tmp nRegs))
+            , .Assgn (genSlotL nRegs dst) (.RReg (hptr nRegs))
+            , .Inc (hptr nRegs) 4
+            ] =
+          (Asm.setReg st.1 (hptr nRegs) (top + 4), st.2, none)
+        rw [evalIs_cons_inl hEval1, evalIs_cons_inl hEval2]
+        have hStep3 :
+            Asm.evalIs rs1 ha1
+              [ .Assgn (genSlotL nRegs dst) (.RReg (hptr nRegs))
+              , .Inc (hptr nRegs) 4
+              ] =
+            Asm.evalIs st.1 st.2 [.Inc (hptr nRegs) 4] := by
+          simpa using
+            (evalIs_cons_inl
+              (rs := rs1) (h := ha1) (rs' := st.1) (h' := st.2)
+              (i := .Assgn (genSlotL nRegs dst) (.RReg (hptr nRegs)))
+              (is := [.Inc (hptr nRegs) 4]) hEval3)
+        rw [hStep3]
+        have hStep4 :
+            Asm.evalIs st.1 st.2 [.Inc (hptr nRegs) 4] =
+            Asm.evalIs (Asm.setReg st.1 (hptr nRegs) (top + 4)) st.2 [] := by
+          simpa using
+            (evalIs_cons_inl
+              (rs := st.1) (h := st.2)
+              (rs' := Asm.setReg st.1 (hptr nRegs) (top + 4)) (h' := st.2)
+              (i := .Inc (hptr nRegs) 4) (is := []) hEval4)
+        rw [hStep4]
+        rfl
+    | none =>
+        have hdst' : genSlotAux nRegs dst = none := by
+          simpa [genSlot'] using hdst
+        have hHptrSt : Asm.getReg st.1 (hptr nRegs) = top := by
+          simpa [st, genSlotL, genSlot', hdst', Asm.set] using stateOk_hptr hState1
+        have hEval3 :
+            Asm.evalI rs1 ha1 (.Assgn (genSlotL nRegs dst) (.RReg (hptr nRegs))) = .inl st := by
+          dsimp [st]
+          simp [Asm.evalI, Asm.set, genSlotL, genSlot', hdst', hTopReg1]
+        have hEval4 :
+            Asm.evalI st.1 st.2 (.Inc (hptr nRegs) 4) =
+              .inl (Asm.setReg st.1 (hptr nRegs) (top + 4), st.2) := by
+          simp [Asm.evalI]
+          simpa [Asm.setReg, Asm.getReg, hptr] using
+            congrArg (fun n => Array.setIfInBounds st.1 0 (n + 4)) hHptrSt
+        change Asm.evalIs rs ha
+            [ .Eq (tmp nRegs) (genVar nRegs fs x) (genVar nRegs fs y)
+            , .Assgn (.LMemReg (hptr nRegs) 0) (.RReg (tmp nRegs))
+            , .Assgn (genSlotL nRegs dst) (.RReg (hptr nRegs))
+            , .Inc (hptr nRegs) 4
+            ] =
+          (Asm.setReg st.1 (hptr nRegs) (top + 4), st.2, none)
+        rw [evalIs_cons_inl hEval1, evalIs_cons_inl hEval2]
+        have hStep3 :
+            Asm.evalIs rs1 ha1
+              [ .Assgn (genSlotL nRegs dst) (.RReg (hptr nRegs))
+              , .Inc (hptr nRegs) 4
+              ] =
+            Asm.evalIs st.1 st.2 [.Inc (hptr nRegs) 4] := by
+          simpa using
+            (evalIs_cons_inl
+              (rs := rs1) (h := ha1) (rs' := st.1) (h' := st.2)
               (i := .Assgn (genSlotL nRegs dst) (.RReg (hptr nRegs)))
               (is := [.Inc (hptr nRegs) 4]) hEval3)
         rw [hStep3]
