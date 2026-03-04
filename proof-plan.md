@@ -19,6 +19,11 @@ Goal: prove a general (assumption-free) correctness theorem for `CompileSourceAl
 ## 3. Prove full-CC semantic correctness
 - Eliminate placeholders in `CCCorrect` for full closure conversion correctness (`CcProgFull_correct_nil` and dependencies).
 - This is a core prerequisite for assumption-free downstream composition.
+- Trusted-path cleanup: `CompileFull`/`CompileSourceAligned` now route through
+  `CcProgFull_correct_nil_of_expWf` + `core_wf`, so the aligned end-to-end proof
+  no longer depends on `CcProgFull_correct_nil*` placeholder theorems.
+- Cleanup result: full/core-wf wrappers now also drop redundant strict `codegen_correct`
+  assumptions on this path; the route is driven by the loose/full composition.
 
 ## 4. Derive full-CC well-formedness automatically
 - Remove the external `ccFull_wf` assumption by proving the needed `Closed.ProgWf` fact from existing wf witnesses.
@@ -38,5 +43,4 @@ Goal: prove a general (assumption-free) correctness theorem for `CompileSourceAl
 - The executable evaluator remains available as `Asm.runPr` for testing/demo use.
 
 ## Critical Path
-- Highest-risk remaining step is 3.
-- Steps 4 and 5 are mostly integration once Step 3 is established.
+- Highest-risk remaining work is now Steps 4 and 5 (wf/flatten integration).
