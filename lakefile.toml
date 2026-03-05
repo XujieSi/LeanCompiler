@@ -4,3 +4,4 @@ defaultTargets = ["LeanCompiler"]
 
 [[lean_lib]]
 name = "LeanCompiler"
+leanOptions = { weak.linter.unnecessarySimpa = false, weak.linter.unusedSimpArgs = false, weak.linter.unusedVariables = false, warn.sorry = false }
