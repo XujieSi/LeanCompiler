@@ -51,7 +51,7 @@ inductive CompR : Closed.Result → Flat.Result → Prop where
       CompR (.Ex v1) (.Ex v2)
 
 /--
-Coq-style weak Closed→Flat relation:
+Weak Closed→Flat relation:
 continuations and refs are related to any Flat value.
 -/
 inductive CompLoose : Closed.Val → Flat.Val → Prop where

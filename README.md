@@ -29,6 +29,19 @@ Key distinction:
 - `Compile` is the source-level compiler entrypoint.
 - `CompileCore` is the core-level entrypoint (useful for internal testing/proofs).
 
+## Source Language Features
+
+`Source` is best described as an untyped, call-by-value functional language with imperative effects.
+
+- Functional core: variables, lambdas, application, and let-binding.
+- Recursion: function values carry a self binder (the basis for `Fix`-style recursion).
+- Algebraic data: unit, pairs (`Pair/Fst/Snd`), sums (`Inl/Inr/Case`).
+- Imperative state: mutable references (`New`, `Read`, `Write`).
+- Exceptions: `Throw` and `Catch`.
+- Base values: natural-number constants and equality test.
+- Binding style: de Bruijn indices (`Fin n`) in `Source`; PHOAS is introduced later in `Core`.
+- Not object-oriented: no classes, objects, methods, inheritance, or dynamic dispatch features.
+
 ## Repository Tour
 
 ### Untyped compiler and proofs
@@ -83,3 +96,12 @@ lake build LeanCompiler.Untyped.Examples
 ## Current Status
 
 The implementation pipeline is largely complete and executable. Some proof surfaces still contain placeholders in parts of the development, so treat this as an actively maintained verified-compiler project rather than a fully closed proof artifact.
+
+## Known Proof Gaps
+
+Remaining admitted obligations are currently only termination proofs (`decreasing_by`) for recursive transformation definitions:
+- `LeanCompiler/Untyped/CPSify.lean` (`cpsExp`)
+- `LeanCompiler/Untyped/CC.lean` (`ccExp`, `ccPrimop`)
+- `LeanCompiler/Untyped/CSE.lean` (`cseExp`, `cseProg`)
+
+No `sorry` remains in the top-level compiler-correctness theorems themselves. In particular, `Compile_correct` in `LeanCompiler/Untyped/Compiler.lean` proves semantic preservation from source evaluation to assembly evaluation, assuming the above termination obligations.

@@ -77,7 +77,7 @@ theorem lookup_toClosedHeap
       · simpa [CPS.updateAt, Closed.updateAt, toClosedHeap, hTop] using ih n
 
 /--
-First-order-ish closure conversion payloads from Coq `CCCorrect.v`.
+First-order-ish closure conversion payloads.
 These are scaffolding objects for proving full closure-conversion correctness.
 -/
 structure Pcl' where
@@ -290,7 +290,6 @@ mutual
 end
 
 /--
-List-based analogue of Coq `envTuple` from `CCCorrect.v`.
 Build a nested pair carrying exactly the variables selected by usage mask `ue`.
 -/
 def envTuple : CC.Full.Fvs → List Closed.Val → Closed.Val
@@ -313,9 +312,9 @@ theorem envTuple_nil :
           simp [envTuple]
 
 /--
-Coq-aligned helper (`supplyEnv_correct`): if `k` evaluates under a selected
-environment list `eE`, then deconstructing `envTuple ue eE` with `supplyEnv`
-and continuing with `k` also evaluates to the same result.
+Helper (`supplyEnv_correct`): if `k` evaluates under a selected environment
+list `eE`, then deconstructing `envTuple ue eE` with `supplyEnv` and continuing
+with `k` also evaluates to the same result.
 -/
 theorem supplyEnv_correct :
     ∀ (s : Closed.Closures) (h : Closed.Heap) (r : Closed.Result)
@@ -382,9 +381,9 @@ theorem supplyEnv_correct :
                 hSnd
 
 /--
-Coq-aligned helper (`makeEnv_correct`): if `k` evaluates when fed the tuple
-`envTuple ue eE`, then building that tuple with `makeEnv` and continuing with
-`k` also evaluates to the same result.
+Helper (`makeEnv_correct`): if `k` evaluates when fed the tuple `envTuple ue eE`,
+then building that tuple with `makeEnv` and continuing with `k` also evaluates
+to the same result.
 -/
 theorem makeEnv_correct :
     ∀ (s : Closed.Closures) (h : Closed.Heap) (r : Closed.Result)
@@ -2996,9 +2995,8 @@ inductive CompR : CPS.Result → Closed.Result → Prop where
       CompR (.Ex v) (.Ex w)
 
 /--
-Coq-style weak CPS→Closed value relation:
+Weak CPS→Closed value relation:
 continuations and refs are related to any Closed value.
-This is the relation used by `examples/Untyped/CCCorrect.v`.
 -/
 inductive CompLoose : CPS.Val → Closed.Val → Prop where
   | CompCont : ∀ (l : Nat) (v : Closed.Val),
@@ -3134,7 +3132,7 @@ theorem heapCompLoose_toClosedHeap :
 
 /--
 Masked environment lookup relation, parameterized by a CPS→Closed value relation.
-This is the list-based replacement for Coq's dependent `varOk`.
+This is a list-based replacement for a dependent masked-lookup relation.
 -/
 def VarRel
     (R : CPS.Val → Closed.Val → Prop)
@@ -3345,7 +3343,7 @@ theorem varRelIfPresent_pushMember
 
 /--
 The body expression for a continuation-related source closure under a `Γ`-sized
-context. This mirrors the `f2 (S G) G` shape from the Coq proof.
+context. This follows the `f2 (G + 1) G` shape used by the closure relation.
 -/
 def ccContBody (G : Nat) (f : Nat → Nat → CPS.Exp Nat) : CPS.Exp Nat :=
   f (G + 1) G
@@ -3403,9 +3401,9 @@ def ccContVal
     (Closed.Val.VCont er.sE.length)
 
 /-
-Closure-sensitive CPS→Closed value relation (Coq `cr`-aligned) used inside the
-eventual `ccExp'_correct` proof. Unlike `CompLoose`, continuation values are
-tracked as concrete closure pairs produced by `ccExp'`.
+Closure-sensitive CPS→Closed value relation used inside the eventual
+`ccExp'_correct` proof. Unlike `CompLoose`, continuation values are tracked as
+concrete closure pairs produced by `ccExp'`.
 `CrEnv` is the positivity-safe recursive environment relation needed for
 captured continuation environments.
 -/
@@ -3654,8 +3652,8 @@ theorem crr_extend
 
 /--
 Closure-sensitive heap relation used by the eventual `ccPrimop'_correct` /
-`ccExp'_correct` port. This is the list-based analogue of Coq's
-`sall (cr s1 s2)`.
+`ccExp'_correct` port. This is the list-based analogue of a heap-wise relation
+over `Cr`.
 -/
 inductive HeapCr (s1 : CPS.Closures) (s2 : Closed.Closures) :
     CPS.Heap → Closed.Heap → Prop where
@@ -9457,7 +9455,7 @@ theorem compRLoose_of_compR :
 /--
 Legacy strict closure-conversion correctness shape:
 `CcProg` preserves CPS evaluation from `nil/nil`, up to `CompR`.
-This is intentionally stronger than the original Coq relation and is kept only
+This is intentionally stronger than the weak relation and is kept only
 for backwards-compatibility wrappers.
 -/
 def CcProgCorrectNilStrictSpec : Prop :=
@@ -9478,7 +9476,7 @@ def CcProgFullCorrectNilStrictSpec : Prop :=
         CompR rCps rClosed
 
 /--
-Weak Coq-aligned closure-conversion correctness shape:
+Weak closure-conversion correctness shape:
 `CcProg` preserves CPS evaluation from `nil/nil`, up to `CompRLoose`.
 -/
 def CcProgCorrectNilLooseSpec : Prop :=
@@ -9489,7 +9487,7 @@ def CcProgCorrectNilLooseSpec : Prop :=
         CompRLoose rCps rClosed
 
 /--
-Weak Coq-aligned correctness shape for full closure conversion (`CC.Full.CcProgFull`).
+Weak correctness shape for full closure conversion (`CC.Full.CcProgFull`).
 -/
 def CcProgFullCorrectNilLooseSpec : Prop :=
   ∀ (E : CPS.ExpClosed) (hWf : CC.Full.wfE 0 (E Nat)) (rCps : CPS.Result),
@@ -9499,7 +9497,7 @@ def CcProgFullCorrectNilLooseSpec : Prop :=
         CompRLoose rCps rClosed
 
 /--
-Primary CC correctness spec aliases (Coq-aligned): use the loose relation.
+Primary CC correctness spec aliases: use the loose relation.
 -/
 abbrev CcProgCorrectNilSpec : Prop := CcProgCorrectNilLooseSpec
 abbrev CcProgFullCorrectNilSpec : Prop := CcProgFullCorrectNilLooseSpec
@@ -9805,8 +9803,8 @@ def CpsToClosedBridgeSpec (toClosed : Core.Result → Closed.Result) : Prop :=
       Closed.EvalPr [] (CcProg (CpsExp e) Closed.Val) (toClosed rCore)
 
 /--
-Coq-aligned bridge shape: consume a weak Core↔CPS result relation and a
-`nil/nil` CPS evaluation of `CpsExp`, producing a Closed evaluation.
+Bridge shape: consume a weak Core↔CPS result relation and a `nil/nil` CPS
+evaluation of `CpsExp`, producing a Closed evaluation.
 -/
 def CpsToClosedNilBridgeSpec (toClosed : Core.Result → Closed.Result) : Prop :=
   ∀ (e : Core.ExpClosed) (rCore : Core.Result) (rCps : CPS.Result),

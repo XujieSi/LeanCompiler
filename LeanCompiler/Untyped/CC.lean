@@ -38,8 +38,7 @@ def CcProg (E : CPS.ExpClosed) : Closed.ProgClosed :=
 namespace Full
 
 /-
-Coq-aligned well-formedness predicates over first-orderized CPS terms (`var = Nat`).
-These mirror `wfE` / `wfP` from `examples/Untyped/CC.v`.
+Well-formedness predicates over first-orderized CPS terms (`var = Nat`).
 -/
 mutual
   def wfE : Nat → CPS.Exp Nat → Prop
@@ -66,25 +65,25 @@ end
 
 abbrev Fvs := List Bool
 
-/-- `none` in Coq: no variable is marked as used. -/
+/-- `noneFvs`: no variable is marked as used. -/
 def noneFvs : Nat → Fvs
   | 0 => []
   | G + 1 => false :: noneFvs G
 
-/-- `one` in Coq: mark exactly variable `x` (if in range) in a `G`-sized context. -/
+/-- `oneFvs`: mark exactly variable `x` (if in range) in a `G`-sized context. -/
 def oneFvs (x : Nat) : Nat → Fvs
   | 0 => []
   | G + 1 => decide (x = G) :: oneFvs x G
 
-/-- Pointwise boolean-or (`merge` in Coq) over same-length usage vectors. -/
+/-- Pointwise boolean-or over same-length usage vectors. -/
 def mergeFvs : Fvs → Fvs → Fvs
   | [], _ => []
   | _, [] => []
   | b1 :: t1, b2 :: t2 => (b1 || b2) :: mergeFvs t1 t2
 
 /-
-Coq-aligned free-variable usage analysis (`usedP` / `usedE`) on first-orderized CPS terms.
-Heads correspond to the newest in-scope variable, matching the original encoding.
+Free-variable usage analysis (`usedP` / `usedE`) on first-orderized CPS terms.
+Heads correspond to the newest in-scope variable.
 -/
 mutual
   def usedP : Nat → CPS.Primop Nat → Fvs
@@ -132,8 +131,7 @@ def oneE? {var : Type} (x : Nat) : Fvs → List var → Option var
         oneE? x ue (if b then eE.drop 1 else eE)
 
 /--
-List-based analogue of Coq's `unmerge1`: project the left mask payload from a
-payload encoded with `mergeFvs`.
+Project the left mask payload from an environment encoded with `mergeFvs`.
 -/
 def unmerge1 {var : Type} : Fvs → Fvs → List var → List var
   | [], _ue2, _eE => []
@@ -151,8 +149,7 @@ def unmerge1 {var : Type} : Fvs → Fvs → List var → List var
         unmerge1 ue1 ue2 eE
 
 /--
-List-based analogue of Coq's `unmerge2`: project the right mask payload from a
-payload encoded with `mergeFvs`.
+Project the right mask payload from an environment encoded with `mergeFvs`.
 -/
 def unmerge2 {var : Type} : Fvs → Fvs → List var → List var
   | [], _ue2, _eE => []
@@ -169,13 +166,12 @@ def unmerge2 {var : Type} : Fvs → Fvs → List var → List var
       else
         unmerge2 ue1 ue2 eE
 
-/-- List-based analogue of Coq's `push'`/`push`: extend with a new binder. -/
+/-- Extend the environment with a new binder when `b = true`. -/
 def pushEnv {var : Type} (x : var) (b : Bool) (eE : List var) : List var :=
   if b then x :: eE else eE
 
 /--
 Build an environment tuple value from currently in-scope variables and a usage mask.
-This is the list-based Lean analogue of Coq's `makeEnv`.
 -/
 def makeEnv {var : Type} : Fvs → List var → (var → Closed.Exp var) → Closed.Exp var
   | [], _eE, k =>
@@ -189,7 +185,6 @@ def makeEnv {var : Type} : Fvs → List var → (var → Closed.Exp var) → Clo
 
 /--
 Deconstruct an environment tuple according to the usage mask.
-This is the list-based Lean analogue of Coq's `supplyEnv`.
 -/
 def supplyEnv {var : Type} : Fvs → var → (List var → Closed.Exp var) → Closed.Exp var
   | [], _p, k =>
@@ -221,7 +216,7 @@ def withTwoE {var : Type}
 
 mutual
   /--
-  Port of Coq `ccPrimop`, using list-based filtered environments.
+  Closure-conversion translation for CPS primops, using list-based filtered environments.
   It may introduce fresh code blocks (`Closed.Prog.Abs`) for CPS `Abs`.
   -/
   def ccPrimop (G : Nat) (p : CPS.Primop Nat) {var : Type} :
@@ -308,7 +303,7 @@ mutual
       sorry
 
   /--
-  Port of Coq `ccExp`, using list-based filtered environments.
+  Closure-conversion translation for CPS expressions, using list-based filtered environments.
   -/
   def ccExp (G : Nat) (e : CPS.Exp Nat) {var : Type} :
       (((List var → Closed.Exp var) → Closed.Prog var) → Closed.Prog var) :=
@@ -383,8 +378,8 @@ noncomputable def CcProgFull (E : CPS.ExpClosed) (_hWf : wfE 0 (E Nat)) : Closed
   fun var => ccProg (var := var) (E Nat)
 
 /--
-Coq-aligned bridge theorem (`CC.v` theorem `WfE`): closed CPS parametric
-well-formedness implies first-order well-formedness at `Nat`.
+Bridge theorem: closed CPS parametric well-formedness implies first-order
+well-formedness at `Nat`.
 -/
 private theorem bound_cons
     {Γ : List (Nat × Nat)} {a b : Nat}

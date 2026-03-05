@@ -26,7 +26,7 @@ inductive Exp (var : Type) : Type where
   | Eq : Exp var → Exp var → Exp var
 
 /- 
-Scoped surface syntax for untyped Core expressions (close to the original Coq notations).
+Scoped surface syntax for untyped Core expressions.
 Enable with:
 `open scoped LeanCompiler.Untyped.Core.Syntax`
 -/

@@ -63,7 +63,7 @@ inductive CompR (sCore : Core.Closures) (sCps : CPS.Closures) : Core.Result → 
         CompR sCore sCps (.Ex vCore) (.Ex vCps)
 
 /--
-Coq-style weak Core→CPS value relation:
+Weak Core→CPS value relation:
 functions and references are related to any CPS value.
 -/
 inductive CompLoose : Core.Val → CPS.Val → Prop where
@@ -918,7 +918,7 @@ theorem cpsExp_correct_app_body_of_ih
     (fun y => .Call (.VCont (Nat.succ sCpsArg.length)) y)
 
 /--
-Coq-style generalized CPS simulation spec (`cpsExp_correct` in `CPSifyCorrect.v`):
+Generalized CPS simulation spec:
 the statement is continuation-parametric and threads closure/heap extensions.
 -/
 def CpsExpCorrectGeneralSpec : Prop :=
@@ -5463,7 +5463,7 @@ theorem compRLoose_of_compRW :
       exact CompRLoose.CompEx vCore vCps (compLoose_of_compW h)
 
 /--
-Coq-aligned `nil/nil` CPSification correctness shape:
+`nil/nil` CPSification correctness shape:
 the result relation is weak on function/ref labels.
 -/
 def CpsExpCorrectNilLooseSpec : Prop :=
@@ -5474,12 +5474,12 @@ def CpsExpCorrectNilLooseSpec : Prop :=
         CompRLoose rCore rCps
 
 /--
-Primary CPSify nil correctness spec alias (Coq-aligned).
+Primary CPSify nil correctness spec alias.
 -/
 abbrev CpsExpCorrectNilSpec : Prop := CpsExpCorrectNilLooseSpec
 
 /--
-Coq-aligned top-level theorem shape from `CPSifyCorrect.v`:
+Top-level theorem shape:
 `Core.ExpWf` is explicit and the post-condition uses the weak result relation.
 -/
 def CpsExpCorrectWfSpec : Prop :=

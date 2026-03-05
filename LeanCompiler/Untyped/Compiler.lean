@@ -304,7 +304,7 @@ theorem compR_of_codegenCompR (h : Asm.Heap nRegs) :
       | CompEx _ w hComp =>
           exact CompR.CompEx v w (comp_of_codegenComp (h := h) hComp)
 
-theorem codegen_correct_of_ported_placeholder :
+theorem codegen_correct_of_flat_eval :
     ∀ (nRegs : Nat) (pr : Flat.Prog) (r1 : Core.Result),
       Flat.evalPr pr (coreToFlatResult r1) →
         ∃ (h2 : Asm.Heap nRegs) (r2 : Asm.Result),
@@ -314,7 +314,7 @@ theorem codegen_correct_of_ported_placeholder :
     ⟨h2, r2, hAsm, hCompR⟩
   exact ⟨h2, r2, hAsm, compR_of_codegenCompR (h := h2) hCompR⟩
 
-theorem codegen_correct_rel_of_ported_placeholder :
+theorem codegen_correct_rel_of_flat_eval :
     ∀ (nRegs : Nat) (pr : Flat.Prog) (rFlat : Flat.Result),
       Flat.evalPr pr rFlat →
         ∃ (h2 : Asm.Heap nRegs) (rAsm : Asm.Result),
@@ -585,7 +585,7 @@ theorem CompileCoreFull_correct_of_core_wf
       (core_wf := core_wf)
       (hWf := ccFull_wf_of_core_wf core_wf))
     (ccFull_wf := ccClosed_wf_of_core_wf core_wf)
-    (codegen_correct_rel := codegen_correct_rel_of_ported_placeholder)
+    (codegen_correct_rel := codegen_correct_rel_of_flat_eval)
     (nRegs := nRegs) (e := e) (s := s) (h1 := h1) (rCore := r1)
     hEval
 
@@ -631,7 +631,7 @@ theorem CompileFull_correct
         hCcWf
         hCse)
   rcases
-      (codegen_correct_rel_of_ported_placeholder
+      (codegen_correct_rel_of_flat_eval
         (nRegs := nRegs)
         (pr := compileFlat e)
         (rFlat := toFlatResult rClosed)
