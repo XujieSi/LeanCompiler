@@ -95,13 +95,4 @@ lake build LeanCompiler.Untyped.Examples
 
 ## Current Status
 
-The implementation pipeline is largely complete and executable. Some proof surfaces still contain placeholders in parts of the development, so treat this as an actively maintained verified-compiler project rather than a fully closed proof artifact.
-
-## Known Proof Gaps
-
-Remaining admitted obligations are currently only termination proofs (`decreasing_by`) for recursive transformation definitions:
-- `LeanCompiler/Untyped/CPSify.lean` (`cpsExp`)
-- `LeanCompiler/Untyped/CC.lean` (`ccExp`, `ccPrimop`)
-- `LeanCompiler/Untyped/CSE.lean` (`cseExp`, `cseProg`)
-
-No `sorry` remains in the top-level compiler-correctness theorems themselves. In particular, `Compile_correct` in `LeanCompiler/Untyped/Compiler.lean` proves semantic preservation from source evaluation to assembly evaluation, assuming the above termination obligations.
+The implementation pipeline is complete and executable. The untyped compiler development now builds end to end without admitted termination obligations, and `Compile_correct` in `LeanCompiler/Untyped/Compiler.lean` proves semantic preservation from source evaluation to assembly evaluation.
