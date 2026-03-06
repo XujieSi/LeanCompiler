@@ -28,9 +28,7 @@ def ccExp {var : Type} : CPS.Exp var → Closed.Exp var
       .ECase x (fun y => ccExp (e1 y)) (fun y => ccExp (e2 y))
   | .Bind p e =>
       .Bind (ccPrimop p) (fun u => ccExp (e u))
-termination_by e => sizeOf e
-decreasing_by
-  all_goals sorry
+termination_by structural e => e
 
 def CcProg (E : CPS.ExpClosed) : Closed.ProgClosed :=
   fun var => .EBody (ccExp (E var))
@@ -297,10 +295,7 @@ mutual
           k (fun eEnv k' =>
             withTwoE x1 ux1 x2 ux2 eEnv (fun v1 v2 =>
               Closed.Exp.Bind (Closed.Primop.Eq v1 v2) k'))
-  termination_by sizeOf p
-  decreasing_by
-    all_goals
-      sorry
+  termination_by structural p
 
   /--
   Closure-conversion translation for CPS expressions, using list-based filtered environments.
@@ -366,10 +361,7 @@ mutual
                       let eR0 := unmerge2 ue1 ue2 eR
                       let eR' := pushEnv z (headFlag ue2Body) eR0
                       k2 eR')))))
-  termination_by sizeOf e
-  decreasing_by
-    all_goals
-      sorry
+  termination_by structural e
 end
 noncomputable def ccProg {var : Type} (e : CPS.Exp Nat) : Closed.Prog var :=
   ccExp 0 e (var := var) (fun k => Closed.Prog.EBody (k []))
