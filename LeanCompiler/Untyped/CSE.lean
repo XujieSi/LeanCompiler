@@ -86,9 +86,16 @@ def cseExp {var : Type} :
           | none => default
           | some x' => cseExp (e2 (x', sv)) xs
       | _ => default
-termination_by e _ => sizeOf e
-decreasing_by
-  all_goals sorry
+termination_by structural e => e
+
+@[simp] theorem cseExp_halt {var : Type} (x : var × SVal) (xs : List (var × SVal)) :
+    cseExp (.EHalt x) xs = .EHalt x.1 := rfl
+
+@[simp] theorem cseExp_uncaught {var : Type} (x : var × SVal) (xs : List (var × SVal)) :
+    cseExp (.EUncaught x) xs = .EUncaught x.1 := rfl
+
+@[simp] theorem cseExp_call {var : Type} (f x : var × SVal) (xs : List (var × SVal)) :
+    cseExp (.Call f x) xs = .Call f.1 x.1 := rfl
 
 def cseProg {var : Type} :
     Closed.Prog (var × SVal) → List (var × SVal) → Closed.Prog var
@@ -101,11 +108,27 @@ def cseProg {var : Type} :
         (fun f =>
           let f' : var × SVal := (f, .SVar xs.length)
           cseProg (pr' f') (f' :: xs))
-  | .EBody e, xs =>
-      .EBody (cseExp e xs)
-termination_by pr _ => sizeOf pr
-decreasing_by
-  all_goals sorry
+  | .EBody e, xs => .EBody (cseExp e xs)
+termination_by structural pr => pr
+
+@[simp] theorem cseProg_abs {var : Type}
+    (e : (var × SVal) → (var × SVal) → Closed.Exp (var × SVal))
+    (pr' : (var × SVal) → Closed.Prog (var × SVal))
+    (xs : List (var × SVal)) :
+    cseProg (.Abs e pr') xs =
+      .Abs
+        (fun F x =>
+          let x' : var × SVal := (x, .SVar xs.length)
+          let F' : var × SVal := (F, .SVar (Nat.succ xs.length))
+          cseExp (e F' x') (F' :: x' :: xs))
+        (fun f =>
+          let f' : var × SVal := (f, .SVar xs.length)
+          cseProg (pr' f') (f' :: xs)) := rfl
+
+@[simp] theorem cseProg_body {var : Type}
+    (e : Closed.Exp (var × SVal))
+    (xs : List (var × SVal)) :
+    cseProg (.EBody e) xs = .EBody (cseExp e xs) := rfl
 
 def CseProg (Pr : Closed.ProgClosed) : Closed.ProgClosed :=
   fun var => cseProg (Pr (var × SVal)) []
