@@ -39,7 +39,15 @@ def cpsExp :
               .Call f p)
             ke)
         ke
-  | .Abs e', k, _ => .Bind (.Abs (cpsFunc' cpsExp e')) k
+  | .Abs e', k, _ =>
+      .Bind
+        (.Abs (fun F p =>
+          x <-# CPS.Primop.EFst p;
+          p' <-# CPS.Primop.ESnd p;
+          k' <-# CPS.Primop.EFst p';
+          ke' <-# CPS.Primop.ESnd p';
+          cpsExp (e' F x) (fun r => .Call k' r) (fun r => .Call ke' r)))
+        k
 
   | .ELet e1 e2, k, ke =>
       cpsExp e1 (fun x => cpsExp (e2 x) k ke) ke
@@ -127,9 +135,7 @@ def cpsExp :
               k p)
             ke)
         ke
-termination_by e _ _ => sizeOf e
-decreasing_by
-  all_goals sorry
+termination_by structural e => e
 
 def cpsFunc (e' : var → var → Core.Exp var) : var → var → CPS.Exp var :=
   cpsFunc' cpsExp e'
@@ -261,7 +267,6 @@ theorem cpsExp_wf :
       apply CPS.ExpEquiv.EqBind
       · apply CPS.PrimopEquiv.EqAbs
         intro F1 F2 p1 p2
-        simp [cpsFunc']
         apply CPS.ExpEquiv.EqBind
         · exact CPS.PrimopEquiv.EqFst _ p1 p2 (by simp)
         · intro x1 x2
